@@ -33,7 +33,9 @@ In degrees, `sin(u)` becomes `sin(u × π/180)` and `sin^-1(u)` becomes `sin^-1(
 
 ## 2.4 Differentiating and tidying
 
-`differentiate` uses the standard rules for every `Expr` kind. `u^v`: use the power rule when `v` has no variable, `a^v ln a × v'` when `u` has none, and `u^v (v' ln u + v u'/u)` otherwise. `|u|` gives `u' × u/|u|`, which has no value where u = 0.
+`differentiate` uses the standard rules for every `Expr` kind. `u^v`: use the power rule when `v` has no variable, `a^v ln a × v'` when `u` has none, and `u^v (v' ln u + v u'/u)` otherwise. `|u|` gives `u' × u/|u|`, which has no value where u = 0. Two exceptions keep a gradient that really exists there: where u can never be negative, `|u|` is differentiated as `u`; and `u × |u|` gives `2|u| × u'`.
+
+**Size.** A derivative of more than 2,000 parts is given up: `differentiate` returns an expression with no value anywhere, `isGivenUp` says so, and `expandReferences` reports `too-big`. Whoever uses a derivative must check `isGivenUp` before concluding anything from it, such as "no turning points". A second derivative a student would meet has a few hundred parts at most.
 
 A derivative can have values where the function has none (`1/x` for `ln x` with x < 0). Whoever draws a gradient graph draws it only where the function itself has a value: sample the tree f' + 0 × f, built after simplifying and not simplified again. NaN spreads, so it is blank wherever f is.
 
