@@ -43,6 +43,8 @@ const CASES: readonly { readonly text: string; readonly from?: number; readonly 
   { text: 'tanh^-1 x', features: [root(0), yIntercept(0), inflection(0, 0), vertical(-1), vertical(1)] },
   { text: 'x^(-1/3)', features: [vertical(0), end(0, 0, 'both')] },
   { text: 'x + ln x', features: [root(0.5671432904097838), vertical(0)] },
+  { text: 'cos|x|', from: -3, to: 3, features: [root(-PI / 2), root(PI / 2), yIntercept(1), turning('maximum', 0, 1), inflection(-PI / 2, 0), inflection(PI / 2, 0)] },
+  { text: '|x|^3', features: [root(0, true), yIntercept(0), turning('minimum', 0, 0)] },
   { text: 'x^2 - 0.0001', features: [root(-0.01), root(0.01), yIntercept(-0.0001), turning('minimum', 0, -0.0001)] },
 ];
 
