@@ -1,10 +1,10 @@
 // Finds the places where a curve may break and works out what happens at each (spec 2.5).
 import { levelsOf, type CurveLevel } from './find-zeros-levels.ts';
-import { paddingFor, scanForZeros, searchableRange, type Scan } from './find-zeros-scan.ts';
+import { paddingFor, scanForZeros, searchableRange, snapped, X_ROUNDING, type Scan } from './find-zeros-scan.ts';
 import { compile } from './evaluate.ts';
 import { innerParts, type Reading } from './trouble-spots-reading.ts';
 import { approachOf, type Approach } from './trouble-spots-limit.ts';
-import { suspectsIn } from './trouble-spots-suspects.ts';
+import { suspectsIn, zeroOfLine } from './trouble-spots-suspects.ts';
 import { substituteParameters } from './references.ts';
 import type { TroubleKind } from './trouble-spots.ts';
 import type { Expr, ParameterValues, RealFunction, VariableName } from './types.ts';
@@ -38,6 +38,8 @@ export interface Survey {
   /** Every place looked at, whether or not anything is wrong there, left to right. */
   readonly cuts: readonly number[];
   readonly spots: readonly Spot[];
+  /** True if some part of the curve may break but no place where it does could be found, so there is no telling what kind of break it is. */
+  readonly hasUnseenBreaks: boolean;
   /** The gaps between cuts on which the curve has values. */
   readonly valued: readonly ValuedStretch[];
   /** False when there are too many spots to find them all. */
@@ -64,9 +66,12 @@ const SHORTEST_LIMIT = 60;
 const WORK_FOR_EACH_PART = 20_000;
 /** The work allowed for finding all the places, in additions: about a tenth of a second. */
 const PLACES_WORK = 20_000_000;
-/** A search with too much in it is tried again on this share of the range, and this share of that. */
-const SMALLER_SHARE = 1e-3;
-const SMALLER_ATTEMPTS = 3;
+/** The same for finding the breaks along the whole x-axis, which are few unless there is no end to them. */
+const BREAKS_WORK = 3_000_000;
+/** A search with too much in it is tried again on these shares of the range. The last makes the whole x-axis into -50 to 50. */
+const SMALLER_SHARES = [1e-3, 1e-6, 1e-9, 5e-11];
+/** Enough to find the zeros of a wave such as sin x from -50 to 50. */
+const LEAST_WORK = 1_200_000;
 /** Looking into one place takes about as much work as this many values. Together they set how many can be looked into. */
 const INSPECTION_WORK = 60_000;
 const LEAST_PLACES = 50;
@@ -117,29 +122,53 @@ function zerosOfSuspect(levels: readonly CurveLevel[], from: number, to: number,
   const whole = scanForZeros(levels, from, to, cuts, workLimit);
   if (whole.isComplete) return { zeros: zerosIn(whole), isComplete: true };
   const middle = middleOf(from, to);
-  for (let attempt = 1; attempt <= SMALLER_ATTEMPTS; attempt += 1) {
-    const halfWidth = ((to - from) / 2) * SMALLER_SHARE ** attempt;
+  for (const share of SMALLER_SHARES) {
+    const halfWidth = ((to - from) / 2) * share;
     const [near, far] = [Math.max(from, middle - halfWidth), Math.min(to, middle + halfWidth)];
-    const part = scanForZeros(levels, near, far, cuts.filter((cut) => cut > near && cut < far), workLimit / SMALLER_ATTEMPTS);
+    const part = scanForZeros(levels, near, far, cuts.filter((cut) => cut > near && cut < far), Math.max(LEAST_WORK, workLimit / SMALLER_SHARES.length));
     if (part.isComplete) return { zeros: zerosIn(part), isComplete: false };
   }
   return { zeros: zerosIn(whole), isComplete: false };
 }
 
-function findPlaces(expr: Expr, variable: VariableName, from: number, to: number, mostPlaces: number): { readonly places: readonly Place[]; readonly isComplete: boolean } {
+/** The zero of a line, at the exact value beside it if the line is no further from 0 there. */
+function placeOfZero(line: Expr, variable: VariableName, zero: number): Place {
+  const heightAt = compile(line, variable, {});
+  const exact = snapped(zero);
+  return { x: Math.abs(heightAt(exact)) <= Math.abs(heightAt(zero)) ? exact : zero, xError: X_ROUNDING * Math.abs(zero) };
+}
+
+/** Where a curve may break, over the whole of the x-axis. */
+export interface Breaks {
+  /** Some of them, if there is no end to them. */
+  readonly places: readonly number[];
+  readonly isComplete: boolean;
+}
+
+interface FoundPlaces { readonly places: readonly Place[]; readonly isComplete: boolean; readonly hasUnseenBreaks: boolean }
+
+function findPlaces(expr: Expr, variable: VariableName, from: number, to: number, mostPlaces: number, work = PLACES_WORK): FoundPlaces {
   let places: readonly Place[] = [];
   let isComplete = true;
+  let hasUnseenBreaks = false;
   const suspects = suspectsIn(expr);
-  const workForEach = PLACES_WORK / suspects.length;
+  const workForEach = work / suspects.length;
   const partLimit = Math.min(LONGEST_DERIVATIVE, Math.max(SHORTEST_LIMIT, workForEach / WORK_FOR_EACH_PART));
   for (const suspect of suspects) {
+    const onlyZero = zeroOfLine(suspect);
+    if (onlyZero !== null) {
+      const padding = paddingFor(from, to);
+      if (onlyZero > from - padding && onlyZero < to + padding) places = mergePlaces([...places, placeOfZero(suspect, variable, onlyZero)]);
+      continue;
+    }
     const { levels } = levelsOf(suspect, variable, 2, partLimit);
     if (places.length > mostPlaces) break;
     const found = zerosOfSuspect(levels, from, to, places.map((place) => place.x), workForEach);
     isComplete &&= found.isComplete;
+    hasUnseenBreaks ||= !found.isComplete && found.zeros.length === 0;
     places = mergePlaces([...places, ...found.zeros]);
   }
-  return places.length > mostPlaces ? { places: nearestPlaces(places, mostPlaces, middleOf(from, to)), isComplete: false } : { places, isComplete };
+  return places.length > mostPlaces ? { places: nearestPlaces(places, mostPlaces, middleOf(from, to)), isComplete: false, hasUnseenBreaks } : { places, isComplete, hasUnseenBreaks };
 }
 
 const isValued = ({ value, error, gap }: Reading): boolean => gap === null && error <= MOST_VALUE_ERROR * Math.max(1, Math.abs(value));
@@ -178,7 +207,8 @@ function inspect(levels: readonly CurveLevel[], place: Place, roomBefore: number
   const height = ownHeight === null || !Number.isNaN(ownHeight.value) ? ownHeight : { value: own.value, error: own.error };
   const spot = (kind: TroubleKind, found: Partial<Spot> = {}): Spot => ({ x, kind, ownHeight: height, holeHeight: null, slope: null, ...found });
 
-  if (before.kind === 'grows' || after.kind === 'grows') return spot('asymptote', { ownHeight: null });
+  // x^0.01 is as steep at 0 as anything that can be typed, but it has a value there, so it goes no further.
+  if (height === null && (before.kind === 'grows' || after.kind === 'grows')) return spot('asymptote');
   if (before.kind === 'no-values' || after.kind === 'no-values') return spot('edge');
 
   const sizeNearby = (read: CurveLevel['read']): number =>
@@ -235,7 +265,7 @@ export function surveyOf(expr: Expr, parameters: ParameterValues, range: { reado
   const { levels, isGivenUp } = levelsOf(curve, variable, derivativesWanted);
   const workAtPlace = costOf(levels.slice(0, 2).filter(({ cost }) => cost <= LONGEST_DERIVATIVE_FOR_SLOPES));
   const mostPlaces = Math.min(MOST_PLACES, Math.max(LEAST_PLACES, Math.round(INSPECTION_WORK / workAtPlace)));
-  const { places, isComplete } = findPlaces(curve, variable, from, to, mostPlaces);
+  const { places, isComplete, hasUnseenBreaks } = findPlaces(curve, variable, from, to, mostPlaces);
 
   const padding = paddingFor(from, to);
   const edges = [from - padding, ...places.map((place) => place.x), to + padding];
@@ -252,10 +282,11 @@ export function surveyOf(expr: Expr, parameters: ParameterValues, range: { reado
     const hasValues = startSeen < endSeen ? hasValuesBetween(f, startSeen, endSeen) : hasValuesBetween(f, start, edge);
     return hasValues ? [{ from: start, to: edge }] : [];
   });
-  return { variable, from, to, levels, isGivenUp, cuts: places.map((place) => place.x), spots, valued, isComplete };
+  return { variable, from, to, levels, isGivenUp, cuts: places.map((place) => place.x), spots, hasUnseenBreaks, valued, isComplete };
 }
 
-/** Every place out to a distance on both sides where the curve might break. The expression must have no sliders in it. */
-export function breaksAlong(curve: Expr, variable: VariableName, distance: number): readonly number[] {
-  return findPlaces(curve, variable, -distance, distance, MOST_PLACES).places.map((place) => place.x);
+/** Every place on the x-axis where the curve might break, out to a distance. The expression must have no sliders in it. */
+export function breaksAlong(curve: Expr, variable: VariableName, distance: number): Breaks {
+  const { places, isComplete } = findPlaces(curve, variable, -distance, distance, MOST_PLACES, BREAKS_WORK);
+  return { places: places.map((place) => place.x), isComplete };
 }

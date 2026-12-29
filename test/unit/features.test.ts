@@ -2,9 +2,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findFeatures, findIntersections } from '../../src/core/analyse.ts';
+import { tidied } from '../../src/core/analyse-ends.ts';
 import { normaliseAngles } from '../../src/core/evaluate.ts';
 import { findZeros } from '../../src/core/find-zeros.ts';
+import { scanForZeros } from '../../src/core/find-zeros-scan.ts';
 import { restrictTo } from '../../src/core/references.ts';
+import { readerOf } from '../../src/core/trouble-spots-reading.ts';
 import { findTroubleSpots, stretchesWithValues } from '../../src/core/trouble-spots.ts';
 import type { AngleUnit, Expr, Feature, Interval, ParameterValues } from '../../src/core/types.ts';
 import { assertClose, between, statementOf } from '../support/helpers.ts';
@@ -158,7 +161,7 @@ test('fractions built from chosen roots give back exactly those roots, holes and
 
 test('where two curves meet', () => {
   const meet = (first: string, second: string): readonly string[] =>
-    findIntersections(curveOf(first), curveOf(second), {}, between(-10, 10)).map(({ x, y }) => `${rounded(x)} ${rounded(y)}`);
+    findIntersections(curveOf(first), curveOf(second), {}, between(-10, 10)).points.map(({ x, y }) => `${rounded(x)} ${rounded(y)}`);
   assert.deepEqual(meet('x^2', '2x - 1'), ['1 1']);
   assert.deepEqual(meet('\u221A(4 - x^2)', 'x - 2'), ['2 0']);
   assert.deepEqual(meet('(x + 1)^2', 'x^2 + 2x + 1'), [], 'the same curve');
@@ -169,7 +172,7 @@ test('where two curves meet', () => {
 
 test('findZeros: a cut can be a zero, but a pole is not one', () => {
   const zeros = (f: (x: number) => number, derivative: (x: number) => number, cuts: readonly number[]): readonly { x: number; changesSign: boolean }[] =>
-    findZeros(f, derivative, between(-5, 5), cuts);
+    findZeros(f, derivative, between(-5, 5), cuts).zeros;
   assert.deepEqual(zeros(Math.abs, Math.sign, [0]), [{ x: 0, changesSign: false }]);
   assert.deepEqual(zeros((x) => 1 / x, (x) => -1 / x ** 2, [0]), []);
   const poles = [-1.5, -0.5, 0.5, 1.5].map((turns) => turns * Math.PI);
@@ -181,7 +184,7 @@ test('findZeros: a cut can be a zero, but a pole is not one', () => {
 });
 
 test('findZeros has no limit on how many', () => {
-  assert.equal(findZeros(Math.sin, Math.cos, between(0, 3000), []).length, 955);
+  assert.equal(findZeros(Math.sin, Math.cos, between(0, 3000), []).zeros.length, 955);
 });
 
 test('stretches with values stop where the curve does, even if it starts again beyond the range', () => {
@@ -195,7 +198,7 @@ test('stretches with values stop where the curve does, even if it starts again b
 test('a curve drawn sideways or in theta is searched along its own letter', () => {
   const sideways = statementOf('x = 1/(y - 2)');
   assert.ok(sideways.kind === 'sideways');
-  assert.deepEqual(findTroubleSpots(sideways.body, {}, between(-10, 10)), [{ x: 2, kind: 'asymptote' }]);
+  assert.deepEqual(findTroubleSpots(sideways.body, {}, between(-10, 10)).spots, [{ x: 2, kind: 'asymptote' }]);
 });
 
 test('no range and no line, however strange, stops it or slows it down for long', () => {
@@ -211,4 +214,205 @@ test('no range and no line, however strange, stops it or slows it down for long'
     }
   }
   assert.deepEqual(findFeatures(curveOf('x^2'), {}, between(5, -5)), { features: [], tooMany: [] });
+});
+
+/** What is found of the kinds named, in short, with "?" and the kind for any that could not be searched for fully. */
+function foundOf(kinds: readonly Feature['kind'][], text: string, { range = between(-10, 10), parameters = {}, unit = 'radians' }: Look = {}): readonly string[] {
+  const { features, tooMany } = findFeatures(curveOf(text, unit), parameters, range);
+  return [...features.filter(({ kind }) => kinds.includes(kind)).map(inShort), ...tooMany.filter((kind) => kinds.includes(kind)).map((kind) => `? ${kind}`)];
+}
+
+/** Each curve with all that should be found of these kinds. */
+function assertFound(kinds: readonly Feature['kind'][], expected: readonly (readonly [string, readonly string[]])[], look: Look = {}): void {
+  for (const [text, features] of expected) assert.deepEqual(foundOf(kinds, text, look), features, text);
+}
+
+test('where a curve settles, at each end', () => {
+  assertFound(['end-asymptote'], [
+    ['ln(x + \u221A(x^2 + 1))', []],
+    ['x + 1/x + (sin x)/x^2', ['asymptote y = 1x + 0 both']],
+    ['ln(2^x + 3^x)', ['asymptote y = 0.693147x + 0 left', 'asymptote y = 1.09861x + 0 right']],
+    ['e^(x - 600)/(1 + e^(x - 600))', ['asymptote y = 0x + 0 left', 'asymptote y = 0x + 1 right']],
+    ['(1 + 1/x)^x', ['asymptote y = 0x + 2.71828 both']],
+    ['x + e^(-0.5(x - 3)^2)', ['asymptote y = 1x + 0 both']],
+    ['(x^4 + 10.8x^3 + 35.8x^2 + 32.4x - 8)/(3x^4 + 13.5x^3 + 18x^2 + 13.5x + 15)', ['asymptote y = 0x + 0.333333 both']],
+  ]);
+});
+
+test('a wave that dies away settles, and one that does not is known not to', () => {
+  assertFound(['end-asymptote'], [
+    ['(sin x)/x', ['asymptote y = 0x + 0 both']],
+    ['x + sin x', []],
+    ['sin(e^x)', ['asymptote y = 0x + 0 left']],
+    ['\u221A(sin x)/x', []],
+    ['\u221A(cos(x/3) + 0.5)/x', []],
+    ['|sin x|/x', ['asymptote y = 0x + 0 both']],
+    // Poles for ever, so it never settles.
+    ['(tan x)/x', []],
+    ['1/(x sin x)', []],
+  ]);
+});
+
+test('an end that cannot be judged is said to be so, and the other end is not shown alone', () => {
+  // This goes to 2, but so slowly that it is still 0.004 away at x = 1e100.
+  assertFound(['end-asymptote'], [
+    ['2 + 1/(ln x)', ['? end-asymptote']],
+    // To the right the numbers are too large to hold before the pole is passed. To the left it does settle on 0.
+    ['e^x/(1 + e^x) + 1/(x - 517)', ['? end-asymptote']],
+  ]);
+});
+
+test('a number too large to hold is not taken for the size of something worked out from it', () => {
+  assertFound(['end-asymptote'], [
+    ['1/tan^-1(e^x)', ['asymptote y = 0x + 0.63662 right']],
+    ['1/(e^x/(1 + e^x))', ['asymptote y = 0x + 1 right']],
+    ['1/(sin(e^x) + 2)', ['asymptote y = 0x + 0.5 left']],
+    ['e^(100x - x^2)', ['asymptote y = 0x + 0 both']],
+    ['1/(1 + e^(100x - x^2))', ['asymptote y = 0x + 1 both']],
+    ['e^(100x - x^2) + 1/(x - 20)', ['asymptote y = 0x + 0 both']],
+    // Flat on the axis from 10 to 400, and only then on its way to y = x. That cannot be judged, so the left is not shown alone.
+    ['x/(1 + e^(400x - x^2))', ['? end-asymptote']],
+    ['x + 1/(1 + e^(x^9))', ['asymptote y = 1x + 1 left', 'asymptote y = 1x + 0 right']],
+    ['e^(e^x)', ['asymptote y = 0x + 1 left']],
+    ['e^(300x)/(1 + e^(300x))', ['asymptote y = 0x + 0 left', 'asymptote y = 0x + 1 right']],
+    ['1/(e^x e^-x + 1/(x^2 + 1))', ['asymptote y = 0x + 1 both']],
+    ['cosh(3x + 3)/(x/2 - 3)', []],
+  ]);
+  assertFound(['hole'], [['1/(1 + e^(1/x^2))', ['hole 0 0']], ['1/e^(1/x^2)', ['hole 0 0']]]);
+});
+
+test('a reading says whether a number is too large, or has only come from one that is', () => {
+  const gapAt = (text: string, x: number): string | null => readerOf(curveOf(text), 'x', false)(x, 0).gap;
+  // e^800 is too large to hold.
+  for (const text of ['e^x', '3 - e^x', '2e^x', 'e^x e^x', 'e^x/0.5', '(e^x)^2', '|e^x|', 'cosh(e^x)', '-e^x', 'cosh x']) assert.equal(gapAt(text, 800), 'overflow', text);
+  for (const text of ['e^x - e^(2x)', '0.5e^x', 'e^x e^-x', 'e^x/2', 'e^x/e^(2x)', '(e^x)^0.01', '(e^x)^(-1)', 'sin(e^x)', 'ln(e^x)', '\u221A(e^x)']) assert.equal(gapAt(text, 800), 'after-overflow', text);
+  assert.equal(readerOf(curveOf('5/e^x'), 'x', false)(800, 0).value, 0);
+});
+
+test('an angle too large to know says nothing about where on the wave it is', () => {
+  const read = (text: string) => readerOf(curveOf(text), 'x', false)(1e30, 0);
+  assert.deepEqual(read('sin(x/3)'), { value: 0, error: 1, gap: null });
+  assert.equal(read('tan(x/3)').gap, 'uncertain');
+});
+
+test('a pole far out, on either side, does not change where the curve settles', () => {
+  for (const pole of [47, 331, 54_321, 100_000_000]) {
+    for (const nearPole of [`1/(x - ${pole})`, `1/(x + ${pole})`, `5/(x - ${pole})^2`]) {
+      const curves = [
+        [`2x + 1 + ${nearPole}`, ['asymptote y = 2x + 1 both']],
+        [`|x| + ${nearPole}`, ['asymptote y = -1x + 0 left', 'asymptote y = 1x + 0 right']],
+        [`(x^2 + 1)/(x + 3) + ${nearPole}`, ['asymptote y = 1x + -3 both']],
+      ] as const;
+      for (const [text, expected] of curves) {
+        const found = foundOf(['end-asymptote'], text);
+        // Beyond a very distant pole rounding can hide the last of the approach. Then it must say so.
+        if (pole < 1000 || found[0] !== '? end-asymptote') assert.deepEqual(found, expected, text);
+      }
+    }
+  }
+  assertFound(['end-asymptote'], [
+    ['1/(x - 1000) + |sin x|/x^2', ['asymptote y = 0x + 0 both']],
+    ['e^x + 1/(x - 100000000)', ['asymptote y = 0x + 0 left']],
+    // The numbers are too large to hold before the pole is reached.
+    ['e^x + 1/(x - 1000)', ['asymptote y = 0x + 0 left']],
+    ['e^x + 1/(x - 517)', ['asymptote y = 0x + 0 left']],
+  ]);
+});
+
+test('a height found from afar is put right only when its fraction could not be luck', () => {
+  const heightOf = (text: string): number | undefined => findFeatures(curveOf(text), {}, between(-10, 10)).features.flatMap((feature) => (feature.kind === 'hole' ? [feature.y] : []))[0];
+  assert.equal(heightOf('(sin x - x)/x^3'), -1 / 6);
+  assert.deepEqual(findFeatures(curveOf('(x^2 + 1)/(x - 2500)'), {}, between(-10, 10)).features.at(-1), { kind: 'end-asymptote', gradient: 1, intercept: 2500, side: 'both' });
+  assert.deepEqual(tidied({ value: 0.33334, error: 1e-5 }), { value: 0.33334, error: 1e-5 });
+  assert.equal(tidied({ value: 1 / 3 + 1e-10, error: 1e-9 }).value, 1 / 3);
+  assert.equal(tidied({ value: 25_000 + 1e-5, error: 1e-4 }).value, 25_000);
+});
+
+test('what happens at a break is told from the curve on both sides of it', () => {
+  assertFound(['corner', 'hole', 'vertical-asymptote'], [
+    ['|x| - x', ['corner 0 0']],
+    ['\u221A((x + |x|)/2)', ['corner 0 0']],
+    ['4cosh^-1(x + 1)', []],
+    ['(cos^-1(x - 1))^2 - 2', []],
+    // This has a hole at (0, 0), but goes there too slowly to say where it is. A wrong height is worse than none.
+    ['1/ln|x|', ['asymptote x = -1', 'asymptote x = 1']],
+  ]);
+  assertFound(['vertical-asymptote'], [['x e^(1/x)', ['asymptote x = 0']]]);
+  assert.deepEqual(findTroubleSpots(curveOf('1 + tan^-1(1/x)/100'), {}, between(-10, 10)).spots, [{ x: 0, kind: 'jump' }]);
+});
+
+test('a wave with no end to it near a point is not mistaken for a curve that settles or grows there', () => {
+  const kinds = ['corner', 'hole', 'vertical-asymptote'] as const;
+  for (const unit of ['radians', 'degrees'] as const) {
+    for (const speed of [1, 5, 10, 12, 16, 20, 26, 57, 68]) {
+      const waves = [`sin(${speed}ln|x|)`, `sin(${speed}/x)`, `cos(${speed}/x + 5) + x`, `(1/x)sin(${speed}/x) + 3`];
+      assertFound(kinds, waves.map((text) => [text, []]), { range: between(-1, 1), unit });
+    }
+  }
+});
+
+test('the numbers in a typed curve come back exactly', () => {
+  assertFound(['root', 'turning-point'], [
+    ['x^6 - 3x^4', ['root -1.73205', 'root 0 touches', 'root 1.73205', 'minimum -1.41421 -4', 'maximum 0 0', 'minimum 1.41421 -4']],
+    ['x^4 e^-x', ['root 0 touches', 'minimum 0 0', 'maximum 4 4.6888']],
+  ]);
+  const rootsOf = (text: string): readonly number[] => findFeatures(curveOf(text), {}, between(-10, 10)).features.flatMap((feature) => (feature.kind === 'root' ? [feature.x] : []));
+  assert.deepEqual(rootsOf('x^2 - 0.3x + 0.02'), [0.1, 0.2]);
+  assert.deepEqual(rootsOf('(x - 2.23)^2(x - 2.231)^3'), [2.23, 2.231]);
+});
+
+test('a zero that rounding hides is left out, not guessed at', () => {
+  /** Every root shown must be one of these. Some may be missing. */
+  const assertOnlyRoots = (text: string, range: Interval, roots: readonly number[]): void => {
+    const found = findFeatures(curveOf(text), {}, range).features.flatMap((feature) => (feature.kind === 'root' ? [feature.x] : []));
+    assert.ok(found.every((x) => roots.some((root) => Math.abs(x - root) < 1e-8)), `${text}: ${found.join()}`);
+  };
+  // (x - 1000)^3 and (x + 1.5)(x + 1.99)^2(x + 2)^3, multiplied out.
+  assertOnlyRoots('x^3 - 3000x^2 + 3000000x - 1000000000', between(990, 1010), [1000]);
+  assertOnlyRoots('x^6 + 11.47x^5 + 54.7153x^4 + 138.922249x^3 + 197.9662945x^2 + 150.08779x + 47.283594', between(-10, 10), [-1.5, -1.99, -2]);
+  // (x - 2)^2(x - 2.01)^2(x - 2.02)^2, multiplied out.
+  const [lowest] = findFeatures(curveOf('x^6 - 12.06x^5 + 60.6012x^4 - 162.409608x^3 + 244.828848x^2 - 196.838496x + 65.939264'), {}, between(-5, 5.5))
+    .features.flatMap((feature) => (feature.kind === 'turning-point' ? [feature.x] : []));
+  assertClose(lowest ?? NaN, 2.01, 1e-7, 'turning point');
+});
+
+test('a small feature is found in a very wide range', () => {
+  const kinds = ['turning-point', 'inflection'] as const;
+  assertFound(kinds, [['e^(-x^2)', ['maximum 0 1', 'inflection -0.707107 0.606531', 'inflection 0.707107 0.606531']]], { range: between(-100_000, 100_000) });
+});
+
+test('a search says when it may have missed something', () => {
+  const spots = (text: string, range: Interval): boolean => findTroubleSpots(curveOf(text), {}, range).isComplete;
+  assert.equal(spots('1/(x - 1)', between(-10, 10)), true);
+  assert.equal(spots('tan x', between(-1000, 1000)), true);
+  assert.equal(spots('1/(x - 1)', between(-1e300, 1e300)), false, 'the range is not searched to its ends');
+  assert.equal(spots('1/(x - 1)', between(5, -5)), true, 'nothing in an empty range');
+  assert.equal(spots('1/sin(1000000000000000x)', between(-10, 10)), false);
+  assert.equal(spots('f(x)', between(-10, 10)), false, 'another curve that is not known here');
+
+  const zeros = (f: (x: number) => number, derivative: (x: number) => number, range: Interval): boolean => findZeros(f, derivative, range, []).isComplete;
+  assert.equal(zeros(Math.sin, Math.cos, between(-10, 10)), true);
+  assert.equal(zeros((x) => x - 1, () => 1, between(-1e300, 1e300)), false);
+  assert.equal(zeros((x) => Math.sin(1000 * x), (x) => 1000 * Math.cos(1000 * x), between(-10, 10)), false);
+
+  const levels = [{ valueAt: Math.sin, errorAt: () => 1e-16, cost: 1, knownZeros: [] }];
+  assert.equal(scanForZeros(levels, -10, 10, [], 1e6).isComplete, false, 'no derivative to show that the points follow the curve');
+  assertFound(['turning-point', 'inflection'], [[`${'sin('.repeat(38)}x${')'.repeat(38)}`, ['? inflection']]], { range: between(-1, 1) });
+
+  const meetings = (first: string, second: string, range: Interval): boolean => findIntersections(curveOf(first), curveOf(second), {}, range).isComplete;
+  assert.equal(meetings('x^2', 'x + 1', between(-10, 10)), true);
+  assert.equal(meetings('x^2', 'x + 1', between(-1e300, 1e300)), false);
+  assert.equal(meetings('f(x)', 'x', between(-10, 10)), false);
+});
+
+test('when there are too many breaks, the ones nearest the middle are given', () => {
+  const { spots, isComplete } = findTroubleSpots(curveOf('1/(sin x) + cos x + sin(2x)cos(3x)'), {}, between(-1000, 1000));
+  assert.equal(isComplete, false);
+  assert.ok(spots.length > 100);
+  assertClose(spots[0]?.x ?? NaN, -(spots.at(-1)?.x ?? NaN), 1e-9, 'as far to the left as to the right');
+});
+
+test('a kind of break that could not be looked for is reported as too many', () => {
+  assertFound(['vertical-asymptote'], [['1/sin(e^x)', ['? vertical-asymptote']]], { range: between(-3, 10) });
+  assertFound(['vertical-asymptote'], [['1/sin(500x)', ['? vertical-asymptote']]]);
 });

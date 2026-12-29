@@ -30,15 +30,13 @@ const LARGE_STEP = 1e-6;
 /** The largest share of a value that may be error if the value is to be used as a sign of growth. */
 const TRUSTED_ERROR_SHARE = 0.05;
 
-/**
- * Each growth is compared with the one before while the number of zeros in the distance doubles. For ln x each growth is
- * then twice the last, and for a curve that settles, even as slowly as x^(1/10), it is far less than the last.
- */
-const LEAST_GROWTH_RATIO = 0.8;
+/** A climb seen over fewer powers of 10 than this proves nothing. */
 const LEAST_POWERS_OF_TEN = 1.5;
 /** For ln x the climb stays as steep, for ln(ln x) it is about a quarter by the end, and for a curve that settles it is less. */
 const LEAST_STEEPNESS_LEFT = 0.2;
 const NEAR_LARGEST_NUMBER = 1e30;
+/** Not a half, which could fit a wave as well as the rungs do. */
+const SHARE_OF_THE_WAY_BETWEEN = 0.43;
 
 /** Not whole numbers, which could all fall at the same point of a wave: cos(pi x) is 1 at 100, 200 and 300. */
 const POLYNOMIAL_NODES = [1, 2.07, 3.13, 3.96, 5.11, 6.17];
@@ -47,9 +45,9 @@ const POLYNOMIAL_TRIES = 12;
 /** A curve that only nearly settles like a power, such as (ln x)/x, is further off than one estimate is from the next. */
 const POWER_ERROR_MARGIN = 10;
 
-function rungsBetween(readAt: ReadAt, largest: number, smallest: number): readonly Rung[] {
+function rungsBetween(readAt: ReadAt, largest: number, smallest: number, step: number): readonly Rung[] {
   const rungs: Rung[] = [];
-  for (let distance = largest; distance >= smallest; distance *= distance > FINE_STEP_LIMIT ? SMALL_STEP : LARGE_STEP) {
+  for (let distance = largest; distance >= smallest; distance *= distance > FINE_STEP_LIMIT ? step : LARGE_STEP) {
     rungs.push({ distance, reading: readAt(distance) });
   }
   return rungs;
@@ -57,7 +55,7 @@ function rungsBetween(readAt: ReadAt, largest: number, smallest: number): readon
 
 const isTrusted = ({ reading }: Rung): boolean => reading.gap === null && reading.error <= TRUSTED_ERROR_SHARE * Math.abs(reading.value);
 
-function directionOfGrowth(rungs: readonly Rung[]): 1 | -1 | null {
+function directionOfGrowth(readAt: ReadAt, rungs: readonly Rung[]): 1 | -1 | null {
   const trusted = rungs.filter(isTrusted);
   const coarsest = rungs[0];
   const finest = trusted.at(-1);
@@ -66,7 +64,8 @@ function directionOfGrowth(rungs: readonly Rung[]): 1 | -1 | null {
 
   const next = rungs[rungs.indexOf(finest) + 1];
   const finestSize = Math.abs(finest.reading.value);
-  if (next?.reading.gap === 'overflow' && finestSize > NEAR_LARGEST_NUMBER && finestSize > Math.abs(beforeFinest.reading.value)) {
+  const isNextTooLarge = next?.reading.gap === 'overflow' || next?.reading.gap === 'after-overflow';
+  if (isNextTooLarge && finestSize > NEAR_LARGEST_NUMBER && finestSize > Math.abs(beforeFinest.reading.value)) {
     return finest.reading.value > 0 ? 1 : -1;
   }
 
@@ -80,13 +79,16 @@ function directionOfGrowth(rungs: readonly Rung[]): 1 | -1 | null {
   const firstGrowth = middle.reading.value - start.reading.value;
   const secondGrowth = finest.reading.value - middle.reading.value;
   const direction = secondGrowth > 0 ? 1 : -1;
-  if (firstGrowth * direction <= 0 || Math.abs(secondGrowth) < LEAST_GROWTH_RATIO * Math.abs(firstGrowth)) return null;
+  if (firstGrowth * direction <= 0) return null;
   if (Math.abs(secondGrowth) <= 10 * (finest.reading.error + middle.reading.error)) return null;
-  // sin(1/x) could pass at three points by luck, but not at all of them.
   const climb = trusted.slice(trusted.indexOf(start));
-  const alwaysGrows = climb.every((rung, index) => {
-    const previous = climb[index - 1];
-    return previous === undefined || (rung.reading.value - previous.reading.value) * direction > 0;
+  // sin(1/x) could pass at three points by luck, but not at all of them. Every rung could still fall near the same point of a
+  // wave, as for sin(5 ln x), so look off the ladder as well.
+  const alwaysGrows = climb.slice(1).every((rung, index) => {
+    const previous = climb[index] ?? rung;
+    const between = readAt(previous.distance * (rung.distance / previous.distance) ** SHARE_OF_THE_WAY_BETWEEN);
+    const isPast = (from: Reading, to: Reading): boolean => (to.value - from.value) * direction >= -(from.error + to.error);
+    return between.gap !== null || (isPast(previous.reading, between) && isPast(between, rung.reading));
   });
   if (!alwaysGrows) return null;
   // Nor can the climb be dying away: a curve on its way to 0 also moves in one direction.
@@ -146,16 +148,6 @@ function powerEstimates(rungs: readonly Rung[]): readonly Estimate[] {
   });
 }
 
-/** Good for a curve that is already there, such as tanh x far out: a rung, compared with one half as many powers of 10 in. */
-function plainEstimates(rungs: readonly Rung[]): readonly Estimate[] {
-  const [coarsest] = rungs;
-  if (coarsest === undefined) return [];
-  return rungs.slice(RUNGS_COMPARED + 1).flatMap(({ distance, reading }) => {
-    const halfway = rungs.find((rung) => rung.distance <= Math.sqrt(distance * coarsest.distance));
-    return halfway === undefined ? [] : [{ height: reading.value, heightError: reading.error + Math.abs(reading.value - halfway.reading.value) }];
-  });
-}
-
 /** With larger errors than this, a curve that seems not to move at all may be moving. */
 const MOST_ERROR_IN_FLAT = 1e-4;
 
@@ -165,7 +157,8 @@ function isBorneOut({ height, heightError }: Estimate, valued: readonly Rung[]):
   const awayAtFirst = Math.max(...valued.slice(0, RUNGS_COMPARED).map(awayFrom));
   const isJustRounding = (rung: Rung): boolean => awayFrom(rung) <= 2 * (rung.reading.error + heightError);
   if (valued.every(isJustRounding) && valued.slice(0, RUNGS_COMPARED).every((rung) => rung.reading.error <= MOST_ERROR_IN_FLAT * Math.max(1, Math.abs(height)))) return true;
-  const clear = valued.filter((rung) => rung.reading.error <= 0.1 * awayAtFirst);
+  // One that is certainly somewhere else counts too: a curve can lie flat at first and only then move away.
+  const clear = valued.filter((rung) => rung.reading.error <= 0.1 * awayAtFirst || !isJustRounding(rung));
   const closest = clear.slice(RUNGS_COMPARED).slice(-RUNGS_COMPARED);
   return closest.length > 0 && closest.every((rung) => awayFrom(rung) <= 0.5 * awayAtFirst + 2 * (rung.reading.error + heightError));
 }
@@ -173,7 +166,7 @@ function isBorneOut({ height, heightError }: Estimate, valued: readonly Rung[]):
 /** The height the curve settles on, if every sign agrees that it does. */
 function settledHeight(readAt: ReadAt, rungs: readonly Rung[], largest: number, smallest: number): Estimate | null {
   const valued = rungs.filter((rung) => rung.reading.gap === null);
-  const estimates = [...polynomialEstimates(readAt, largest, smallest), ...powerEstimates(valued), ...plainEstimates(valued)];
+  const estimates = [...polynomialEstimates(readAt, largest, smallest), ...powerEstimates(valued)];
   const best = estimates.reduce<Estimate | null>((found, next) => (next.heightError < (found?.heightError ?? Infinity) ? next : found), null);
   if (best === null) return null;
   return isBorneOut(best, valued) ? best : null;
@@ -181,12 +174,12 @@ function settledHeight(readAt: ReadAt, rungs: readonly Rung[], largest: number, 
 
 /**
  * What the curve does as the distance shrinks from largest to smallest. Whether it has values at all is judged from the
- * larger distances: very close to the point, rounding alone can remove them.
+ * larger distances: very close to the point, rounding alone can remove them. step: each distance as a share of the last.
  */
-export function approachOf(readAt: ReadAt, largest: number, smallest: number): Approach {
-  const rungs = rungsBetween(readAt, largest, smallest);
+export function approachOf(readAt: ReadAt, largest: number, smallest: number, step = SMALL_STEP): Approach {
+  const rungs = rungsBetween(readAt, largest, smallest, step);
   if (rungs.every((rung) => rung.reading.gap === 'none')) return { kind: 'no-values' };
-  const direction = directionOfGrowth(rungs);
+  const direction = directionOfGrowth(readAt, rungs);
   if (direction !== null) return { kind: 'grows', direction };
   const settled = settledHeight(readAt, rungs, largest, smallest);
   return settled === null ? { kind: 'unclear' } : { kind: 'settles', ...settled };

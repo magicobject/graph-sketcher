@@ -44,7 +44,7 @@ export interface ScannedStretch {
 
 export interface Scan {
   readonly stretches: readonly ScannedStretch[];
-  /** False when the curve wiggles too fast to follow, so zeros have been missed. */
+  /** False when the curve wiggles too fast to follow, or could not be followed, so zeros may have been missed. */
   readonly isComplete: boolean;
 }
 
@@ -68,7 +68,8 @@ const DEEPEST_SPLIT = 40;
 const DEEPEST_SPLIT_AT_GAP = 6;
 const SPLITS_BEFORE_ROUNDING_CHECK = 2;
 
-const X_ROUNDING = 4 * Number.EPSILON;
+/** How far out a position worked out by a few steps may be, as a share of it. */
+export const X_ROUNDING = 4 * Number.EPSILON;
 /** A value counts as rounding if it is no more than this many times its error. */
 const ERROR_MARGIN = 2;
 const SNAP_TOLERANCE = 1e-12;
@@ -76,9 +77,6 @@ const SNAP_TOLERANCE = 1e-12;
 const ERRORS_AT_EDGE = 4;
 /** Nothing closer to a cut than this is looked at: it is the cut itself, seen through rounding. */
 const TOO_CLOSE_TO_CUT = 1e-10;
-/** At a zero the error is small beside the curve nearby. Next to a hole it is not, and the value there means nothing. */
-const MOST_ERROR_AT_ZERO = 1e-3;
-const STOPS_NEARBY = 8;
 /** Joining two points by a cubic has a rounding error of its own. */
 const CUBIC_ROUNDING = 1e-13;
 /** Near the smallest numbers a computer can hold, values move in steps: e^-745. There is nothing to follow there. */
@@ -102,6 +100,11 @@ export function searchableRange(range: Interval): { readonly from: number; reado
   const to = Math.min(range.to, FURTHEST_X);
   return from < to ? { from, to } : null;
 }
+
+export const isEmptyRange = ({ from, to }: Interval): boolean => !(from < to);
+
+/** False for a range that goes on further than searchableRange does. */
+export const canSearchAllOf = (range: Interval): boolean => isEmptyRange(range) || (range.from >= -FURTHEST_X && range.to <= FURTHEST_X);
 
 /** How far beyond each end of the range the search goes. */
 export function paddingFor(from: number, to: number): number {
@@ -245,7 +248,7 @@ function follow(levels: readonly Level[], starting: readonly Look[], from: numbe
 // ---------- Closing in ----------
 
 /** Brent's method: the zero between two points where f has opposite signs. null if f has a gap or a pole there instead. */
-export function closeInOnZero(f: RealFunction, from: number, to: number): number | null {
+function closeInOnZero(f: RealFunction, from: number, to: number): number | null {
   let [before, best] = [from, to];
   let [beforeValue, bestValue] = [f(from), f(to)];
   if (beforeValue === 0) return from;
@@ -299,27 +302,6 @@ export function closeInOnZero(f: RealFunction, from: number, to: number): number
   return null;
 }
 
-/** Where f is least between two points: for the last level, which has no derivative to say so. */
-function lowestPointBetween(f: RealFunction, from: number, to: number): number {
-  const section = 0.3819660112501051;
-  let [low, high] = [from, to];
-  let left = low + section * (high - low);
-  let right = high - section * (high - low);
-  let [leftHeight, rightHeight] = [f(left), f(right)];
-  for (let round = 0; round < 60 && high - low > X_ROUNDING * Math.abs(high); round += 1) {
-    if (leftHeight <= rightHeight) {
-      [high, right, rightHeight] = [right, left, leftHeight];
-      left = low + section * (high - low);
-      leftHeight = f(left);
-    } else {
-      [low, left, leftHeight] = [left, right, rightHeight];
-      right = high - section * (high - low);
-      rightHeight = f(right);
-    }
-  }
-  return (low + high) / 2;
-}
-
 // ---------- Reading off the zeros of one level ----------
 
 /** A place where the level may be zero: a zero of the next level, or one known from the way it is written. */
@@ -346,120 +328,103 @@ interface Stop { readonly x: number; readonly value: number; readonly candidate:
 /** How much more may be done. It is shared by every part of one scan. */
 interface Work { left: number }
 
-function levelOnStretch(level: Level, stops: readonly Stop[], slopeAt: RealFunction | null, work: Work): LevelOnStretch {
-  const errorOf = (stop: Stop): number => level.errorAt(stop.x, stop.candidate?.xError ?? 0);
-  const isSure = (stop: Stop): boolean => stop.value !== 0 && Math.abs(stop.value) > ERROR_MARGIN * errorOf(stop);
-  /** For a place that is not sure to be off the axis: whether it is sure to be on it. */
-  const isOnAxis = (stop: Stop, index: number): boolean => {
-    const nearby = stops.slice(Math.max(0, index - STOPS_NEARBY), index + STOPS_NEARBY + 1);
-    const largest = nearby.reduce((size, { value }) => Math.max(size, Math.abs(value) || 0), 0);
-    return Math.abs(stop.value) + errorOf(stop) <= MOST_ERROR_AT_ZERO * largest;
-  };
-  const signOf = (stop: Stop): Sign => (stop.value > 0 ? 1 : -1);
+/** Whether the level is clear of the axis there by more than rounding. */
+function isSureAt(level: Level, { x, value, candidate }: Stop): boolean {
+  return value !== 0 && Math.abs(value) > ERROR_MARGIN * level.errorAt(x, candidate?.xError ?? 0);
+}
 
+const signOf = (stop: Stop): Sign => (stop.value > 0 ? 1 : -1);
+
+/** The place that is zero to within rounding: one known exactly, or the only one. Several could be one zero, or more than one. */
+function onlyPlace(candidates: readonly Candidate[]): Candidate | null {
+  const known = candidates.filter(({ isKnown }) => isKnown);
+  const [only, ...others] = known.length > 0 ? known : candidates;
+  return only === undefined || others.length > 0 ? null : only;
+}
+
+/** The points between two sure ones that rounding could have put on either side of the axis. */
+interface Unsure {
+  readonly count: number;
+  /** Those of them where a zero is expected. */
+  readonly expected: readonly Candidate[];
+}
+
+function zeroAtCandidate(level: Level, { x, xError, isKnown }: Candidate, start: Stop, end: Stop): FoundZero {
+  const exact = snapped(x);
+  // The typed end of a domain is where it was typed, to the last digit.
+  const isBetter = !isKnown || Math.abs(level.valueAt(exact)) <= Math.abs(level.valueAt(x));
+  const position = isBetter && exact > start.x && exact < end.x ? exact : x;
+  return { x: position, xError, changesSign: signOf(start) !== signOf(end), signBefore: signOf(start), signAfter: signOf(end) };
+}
+
+/** The zero between two sure points, if there is one and it can be told where. */
+function zeroBetween(level: Level, slopeAt: RealFunction | null, start: Stop, end: Stop, unsure: Unsure): FoundZero | null {
+  const place = onlyPlace(unsure.expected);
+  if (place !== null) return zeroAtCandidate(level, place, start, end);
+  if (signOf(start) === signOf(end) || unsure.count > MOST_UNSURE_POINTS) return null;
+  const x = closeInOnZero(level.valueAt, start.x, end.x);
+  if (x === null) return null;
+  const slope = Math.abs(slopeAt === null ? (end.value - start.value) / (end.x - start.x) : slopeAt(x));
+  const fromSlope = level.errorAt(x, 0) / slope;
+  const xError = X_ROUNDING * Math.abs(x) + (Number.isFinite(fromSlope) ? Math.min(fromSlope, end.x - start.x) : 0);
+  return zeroAtCandidate(level, { x, xError, isKnown: false }, start, end);
+}
+
+function levelOnStretch(level: Level, stops: readonly Stop[], slopeAt: RealFunction | null, work: Work): LevelOnStretch {
+  const isSure = (stop: Stop): boolean => isSureAt(level, stop);
   const zeros: FoundZero[] = [];
   /** The points passed since the last gap with the same sign as the last of them, and which of them have been checked. */
   let passed: Stop[] = [];
   const checked = new Set<Stop>();
-  const onAxis = new Set<Stop>();
   let unsure: Stop[] = [];
+  let expected: Candidate[] = [];
   let firstSign: SignAtEnd = null;
   let isAtStart = true;
 
-  const addZero = ({ x, xError, isKnown }: Candidate, signBefore: Sign, signAfter: Sign, from: number, to: number): void => {
-    work.left -= ZERO_COST;
-    const exact = snapped(x);
-    // The typed end of a domain is where it was typed, to the last digit.
-    const isBetter = !isKnown || Math.abs(level.valueAt(exact)) <= Math.abs(level.valueAt(x));
-    const position = isBetter && exact > from && exact < to ? exact : x;
-    zeros.push({ x: position, xError, changesSign: signBefore !== signAfter, signBefore, signAfter });
-  };
-
-  /** The place that is zero to within rounding: one known exactly, or the only one. Several could be one zero, or more than one. */
-  const placeOnAxis = (): Candidate | null => {
-    const candidates = unsure.flatMap((stop) => (stop.candidate !== null && onAxis.has(stop) ? [stop.candidate] : []));
-    const known = candidates.filter(({ isKnown }) => isKnown);
-    const [only, ...others] = known.length > 0 ? known : candidates;
-    return only === undefined || others.length > 0 ? null : only;
-  };
-
-  const crossBetween = (start: Stop, end: Stop): void => {
-    const candidate = placeOnAxis();
-    if (candidate !== null) {
-      addZero(candidate, signOf(start), signOf(end), start.x, end.x);
-      return;
-    }
-    if (unsure.length > MOST_UNSURE_POINTS) return;
-    const x = closeInOnZero(level.valueAt, start.x, end.x);
-    if (x === null) return;
-    const slope = Math.abs(slopeAt === null ? (end.value - start.value) / (end.x - start.x) : slopeAt(x));
-    const fromSlope = level.errorAt(x, 0) / slope;
-    const xError = X_ROUNDING * Math.abs(x) + (Number.isFinite(fromSlope) ? Math.min(fromSlope, end.x - start.x) : 0);
-    addZero({ x, xError, isKnown: false }, signOf(start), signOf(end), start.x, end.x);
-  };
-
-  for (const [index, stop] of stops.entries()) {
-    if (work.left < 0) break;
-    if (Number.isNaN(stop.value)) {
-      passed = [];
-      unsure = [];
-      continue;
-    }
-    const last = passed.at(-1);
-    const needsCheck = last === undefined || unsure.length > 0 || stop.candidate !== null || stop.value === 0 || signOf(stop) !== signOf(last);
-    if (needsCheck) {
-      if (!isSure(stop)) {
-        unsure.push(stop);
-        if (stop.candidate !== null && isOnAxis(stop, index)) onAxis.add(stop);
-        continue;
-      }
-      checked.add(stop);
-    }
-    // The sign has changed, so make sure of the points before it too.
-    let start = last;
-    while (start !== undefined && signOf(start) !== signOf(stop) && !checked.has(start)) {
-      if (isSure(start)) {
-        checked.add(start);
-        break;
-      }
+  /** The sign has changed, so the points before it that were taken on trust are checked too. Gives the last sure one. */
+  const lastSureBefore = (stop: Stop): Stop | undefined => {
+    let start = passed.at(-1);
+    while (start !== undefined && signOf(start) !== signOf(stop) && !checked.has(start) && !isSure(start)) {
       passed.pop();
       unsure.push(start);
       start = passed.at(-1);
     }
-    if (start !== undefined && signOf(start) !== signOf(stop)) {
-      crossBetween(start, stop);
+    return start;
+  };
+
+  for (const stop of stops) {
+    if (work.left < 0) break;
+    if (Number.isNaN(stop.value)) {
       passed = [];
-    } else if (start !== undefined) {
-      const touching = placeOnAxis();
-      if (touching !== null) addZero(touching, signOf(stop), signOf(stop), start.x, stop.x);
+      unsure = [];
+      expected = [];
+      continue;
+    }
+    const last = passed.at(-1);
+    const needsCheck = last === undefined || unsure.length > 0 || stop.candidate !== null || stop.value === 0 || signOf(stop) !== signOf(last);
+    if (needsCheck && !isSure(stop)) {
+      unsure.push(stop);
+      if (stop.candidate !== null) expected.push(stop.candidate);
+      continue;
+    }
+    if (needsCheck) checked.add(stop);
+    const start = lastSureBefore(stop);
+    if (start !== undefined && (signOf(start) !== signOf(stop) || expected.length > 0)) {
+      work.left -= ZERO_COST;
+      const zero = zeroBetween(level, slopeAt, start, stop, { count: unsure.length, expected });
+      if (zero !== null) zeros.push(zero);
+      if (signOf(start) !== signOf(stop)) passed = [];
     }
     if (isAtStart) firstSign = unsure.length > MOST_UNSURE_POINTS_AT_CUT ? 0 : signOf(stop);
     isAtStart = false;
     passed.push(stop);
     unsure = [];
+    expected = [];
   }
   const lastStop = passed.at(-1);
   if (isAtStart && unsure.length > 0) firstSign = 0;
   if (unsure.length > MOST_UNSURE_POINTS_AT_CUT || (lastStop === undefined && unsure.length > 0)) return { zeros, firstSign, lastSign: 0 };
   return { zeros, firstSign, lastSign: lastStop === undefined ? null : signOf(lastStop) };
-}
-
-/** Between points where the size of the last level dips without a change of sign, where it is least. */
-function dipsIn(level: Level, stops: readonly Stop[]): readonly Candidate[] {
-  return stops.flatMap((stop, index) => {
-    const before = stops[index - 1];
-    const after = stops[index + 1];
-    if (before === undefined || after === undefined) return [];
-    const size = Math.abs(stop.value);
-    const [sizeBefore, sizeAfter] = [Math.abs(before.value), Math.abs(after.value)];
-    // At least one neighbour is much larger next to a zero. On a nearly flat stretch neither is.
-    const isDip = size < sizeBefore && size <= sizeAfter && size <= 0.5 * Math.max(sizeBefore, sizeAfter) && before.value * after.value > 0 && before.value * stop.value >= 0;
-    const isClear = ({ x, value }: Stop): boolean => Math.abs(value) > ERROR_MARGIN * level.errorAt(x, 0);
-    if (!isDip || !isClear(before) || !isClear(after)) return [];
-    // Below the axis if it goes there at all, which shows that there are two zeros and not one.
-    const x = lowestPointBetween((position) => Math.sign(before.value) * level.valueAt(position), before.x, after.x);
-    return [{ x, xError: Math.sqrt(Number.EPSILON) * Math.max(Math.abs(x), after.x - before.x), isKnown: false }];
-  });
 }
 
 /**
@@ -472,7 +437,8 @@ export function scanForZeros(levelsGiven: readonly Level[], from: number, to: nu
   const edges = [from - padding, ...cuts.filter((cut) => cut > from - padding && cut < to + padding), to + padding];
   const extra = extraPoints(from, to);
   const work: Work = { left: workLimit };
-  let isComplete = true;
+  // Without a derivative there is no telling whether the points follow the curve.
+  let isComplete = levelsGiven.length > 1;
   const levels = levelsGiven.map((level): Level => ({
     ...level,
     valueAt: (x) => {
@@ -506,7 +472,6 @@ export function scanForZeros(levelsGiven: readonly Level[], from: number, to: nu
       const level = levels[index];
       if (level === undefined) continue;
       const ordinary = followed.looks.map((look): Stop => ({ x: look.x, value: look.values[index] ?? NaN, candidate: null }));
-      if (index === levels.length - 1) candidates = dipsIn(level, ordinary);
       const known = level.knownZeros.map((x): Candidate => ({ x, xError: X_ROUNDING * Math.abs(x), isKnown: true }));
       const special = separateCandidates([...candidates, ...known])
         .filter(({ x }) => x > section.from + margin(section.from) && x < section.to - margin(section.to))

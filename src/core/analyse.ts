@@ -1,6 +1,6 @@
 import { findEndAsymptotes, tidied } from './analyse-ends.ts';
 import { levelsOf, type CurveLevel } from './find-zeros-levels.ts';
-import { isInRange, scanForZeros, zeroAtCut, type FoundZero, type LevelOnStretch, type Scan } from './find-zeros-scan.ts';
+import { canSearchAllOf, isEmptyRange, isInRange, X_ROUNDING, scanForZeros, zeroAtCut, type FoundZero, type LevelOnStretch, type Scan } from './find-zeros-scan.ts';
 import type { Zero } from './find-zeros.ts';
 import { substituteParameters } from './references.ts';
 import { breaksAlong, surveyOf, type Spot, type Survey } from './trouble-spots-survey.ts';
@@ -11,9 +11,8 @@ const MOST_OF_A_KIND = 40;
 const SEARCH_WORK = 20_000_000;
 /** The order features are reported in: that of the Feature type. */
 const KINDS_IN_ORDER: readonly Feature['kind'][] = ['root', 'y-intercept', 'turning-point', 'inflection', 'corner', 'hole', 'vertical-asymptote', 'end-asymptote'];
-const X_ROUNDING = 4 * Number.EPSILON;
-/** Corners and gaps are looked for this far out when deciding whether a curve lies on a line. */
-const FAR_BREAKS = 10_000;
+/** Poles, corners and gaps are looked for this far out before the ends of the curve are judged. */
+const FURTHEST_BREAK = 1e12;
 /** A gradient found from two sides is 0 if it is no more than this, or than its error. */
 const FLAT = 1e-9;
 /** The height of a hole must be right to the 3 figures the interface shows, or the hole is left out. */
@@ -68,7 +67,7 @@ function bendsBetweenSpots({ survey, curve, scan }: SearchedCurve, range: Interv
   const [, gradient] = survey.levels;
   return scan.stretches.flatMap((stretch) => {
     if (!survey.valued.some((valued) => valued.from === stretch.from && valued.to === stretch.to)) return [];
-    const isOnCurve = ({ x, xError, changesSign }: FoundZero): boolean => changesSign && isInRange(x, range, xError) && curve.read(x, xError).gap === null;
+    const isOnCurve = ({ x, xError, changesSign }: FoundZero): boolean => changesSign && isInRange(x, range, xError);
     const turns = (stretch.levels[1]?.zeros ?? []).filter(isOnCurve).map(({ x, xError, signBefore }) => turningPoint(curve, x, xError, signBefore));
     const inflections = (stretch.levels[2]?.zeros ?? []).filter(isOnCurve).map((zero): Feature =>
       ({ kind: 'inflection', stationary: gradient !== undefined && isZeroAt(gradient, zero), x: zero.x, y: heightAt(curve, zero.x, zero.xError) }));
@@ -130,7 +129,16 @@ const placeOf = (feature: Feature): number => {
   switch (feature.kind) {
     case 'y-intercept': return 0;
     case 'end-asymptote': return feature.side === 'right' ? 1 : 0;
-    default: return feature.x;
+    case 'root':
+    case 'turning-point':
+    case 'inflection':
+    case 'corner':
+    case 'hole':
+    case 'vertical-asymptote': return feature.x;
+    default: {
+      const unreachable: never = feature;
+      return unreachable;
+    }
   }
 };
 
@@ -138,7 +146,7 @@ const placeOf = (feature: Feature): number => {
 function isPartlyMissing(kind: Feature['kind'], { survey, scan }: SearchedCurve, countFound: number): boolean {
   const isDerivativeMissing = (order: number): boolean => survey.isGivenUp && survey.levels.length <= order;
   const isSearchCutShort = !scan.isComplete || (!survey.isComplete && countFound > 0);
-  const isSpotMissing = (spotKind: Spot['kind']): boolean => !survey.isComplete && survey.spots.some((spot) => spot.kind === spotKind);
+  const isSpotMissing = (spotKind: Spot['kind']): boolean => survey.hasUnseenBreaks || (!survey.isComplete && survey.spots.some((spot) => spot.kind === spotKind));
   switch (kind) {
     case 'root': return isSearchCutShort;
     case 'turning-point': return isSearchCutShort || isDerivativeMissing(1);
@@ -162,8 +170,7 @@ export function findFeatures(expr: Expr, parameters: ParameterValues, range: Int
   const { survey, curve } = searched;
   const spots = survey.spots.filter(({ x }) => isInRange(x, range));
 
-  const furthest = Math.max(FAR_BREAKS, Math.abs(survey.from), Math.abs(survey.to));
-  const lastBreakOn = (side: 1 | -1): number => side * Math.max(0, ...breaksAlong(curve.expr, survey.variable, furthest).map((x) => side * x));
+  const ends = findEndAsymptotes(curve, breaksAlong(curve.expr, survey.variable, FURTHEST_BREAK));
 
   const found: readonly Feature[] = [
     ...rootsOf(searched, range).map(({ x, changesSign }): Feature => ({ kind: 'root', x, touches: !changesSign })),
@@ -171,25 +178,29 @@ export function findFeatures(expr: Expr, parameters: ParameterValues, range: Int
     ...bendsBetweenSpots(searched, range),
     ...spots.flatMap((spot) => bendAtSpot(searched, spot)),
     ...spots.flatMap((spot) => featureOfSpot(curve, spot)),
-    ...findEndAsymptotes(curve, lastBreakOn),
+    ...ends.asymptotes,
   ];
 
   const features: Feature[] = [];
   const tooMany: Feature['kind'][] = [];
   for (const kind of KINDS_IN_ORDER) {
     const ofKind = found.filter((feature) => feature.kind === kind).sort((first, second) => placeOf(first) - placeOf(second));
-    if (ofKind.length > MOST_OF_A_KIND || isPartlyMissing(kind, searched, ofKind.length)) tooMany.push(kind);
+    if (ofKind.length > MOST_OF_A_KIND || isPartlyMissing(kind, searched, ofKind.length) || (kind === 'end-asymptote' && !ends.isComplete)) tooMany.push(kind);
     else features.push(...ofKind);
   }
   return { features, tooMany };
 }
 
+/** isComplete is false when some may be missing, because the curves wiggle too fast to follow. */
+export interface Intersections { readonly points: readonly Point[]; readonly isComplete: boolean }
+
 /** Where two curves meet, left to right. None if they are the same curve. */
-export function findIntersections(first: Expr, second: Expr, parameters: ParameterValues, range: Interval): readonly Point[] {
+export function findIntersections(first: Expr, second: Expr, parameters: ParameterValues, range: Interval): Intersections {
   const difference: Expr = { kind: 'binary', operator: 'subtract', left: first, right: second };
   const searched = searchCurve(difference, parameters, range, 2);
-  if (searched === null) return [];
+  if (searched === null) return { points: [], isComplete: isEmptyRange(range) };
   const [curve] = levelsOf(substituteParameters(first, parameters), searched.survey.variable, 0).levels;
-  if (curve === undefined) return [];
-  return rootsOf(searched, range).map(({ x }) => ({ x, y: heightAt(curve, x, X_ROUNDING * Math.abs(x)) }));
+  if (curve === undefined) return { points: [], isComplete: false };
+  const points = rootsOf(searched, range).map(({ x }) => ({ x, y: heightAt(curve, x, X_ROUNDING * Math.abs(x)) }));
+  return { points, isComplete: searched.survey.isComplete && searched.scan.isComplete && canSearchAllOf(range) };
 }

@@ -1,7 +1,9 @@
-import { isInRange, movementAround, scanForZeros, searchableRange, zeroAtCut, type Level } from './find-zeros-scan.ts';
+import { canSearchAllOf, isEmptyRange, isInRange, movementAround, scanForZeros, searchableRange, zeroAtCut, type Level } from './find-zeros-scan.ts';
 import type { Interval, RealFunction } from './types.ts';
 
 export interface Zero { readonly x: number; readonly changesSign: boolean }
+/** isComplete is false when some may be missing, because the function wiggles too fast to follow. */
+export interface Zeros { readonly zeros: readonly Zero[]; readonly isComplete: boolean }
 
 /** The cost of one value is not known here, so it is taken to be that of a short expression. */
 const COST_OF_VALUE = 20;
@@ -38,17 +40,17 @@ function isLowPoint(f: RealFunction, x: number): boolean {
 }
 
 /** Every zero of f in the range, left to right, with no limit on how many. cuts are places f must not be searched across. */
-export function findZeros(f: RealFunction, derivative: RealFunction, range: Interval, cuts: readonly number[]): readonly Zero[] {
+export function findZeros(f: RealFunction, derivative: RealFunction, range: Interval, cuts: readonly number[]): Zeros {
   const searched = searchableRange(range);
-  if (searched === null) return [];
+  if (searched === null) return { zeros: [], isComplete: isEmptyRange(range) };
   const level = levelOf(f);
   const sortedCuts = [...new Set(cuts)].filter((cut) => Number.isFinite(cut)).sort((first, second) => first - second);
-  const { stretches } = scanForZeros([level, levelOf(derivative)], searched.from, searched.to, sortedCuts, WORK_LIMIT);
+  const { stretches, isComplete } = scanForZeros([level, levelOf(derivative)], searched.from, searched.to, sortedCuts, WORK_LIMIT);
   const zeros = stretches.flatMap((stretch, index) => {
     const before = stretches[index - 1];
     const atCut = before === undefined || !isLowPoint(f, stretch.from) ? null : zeroAtCut(level, stretch.from, before.levels[0] ?? null, stretch.levels[0] ?? null);
     const between = (stretch.levels[0]?.zeros ?? []).filter(({ x, xError }) => isInRange(x, range, xError));
     return [...(atCut !== null && isInRange(atCut.x, range) ? [atCut] : []), ...between];
   });
-  return zeros.map(({ x, changesSign }) => ({ x, changesSign }));
+  return { zeros: zeros.map(({ x, changesSign }) => ({ x, changesSign })), isComplete: isComplete && canSearchAllOf(range) };
 }

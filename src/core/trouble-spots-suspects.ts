@@ -143,11 +143,15 @@ function lineOf(expr: Expr): { readonly slope: number; readonly height: number }
   }
 }
 
+/** Where a straight line such as 2x - 3 is zero, or null if the expression is not written as a line that crosses the axis. */
+export function zeroOfLine(expr: Expr): number | null {
+  const line = lineOf(expr);
+  const zero = line === null || line.slope === 0 ? NaN : -line.height / line.slope;
+  if (!Number.isFinite(zero)) return null;
+  return zero === 0 ? 0 : zero;
+}
+
 /** The zeros of the factors that are straight lines. No searching, so they are exact however often they are repeated. */
 export function zerosOfLineFactors(expr: Expr): readonly number[] {
-  return zeroFactorsOf(expr).flatMap((factor) => {
-    const line = lineOf(factor);
-    const zero = line === null || line.slope === 0 ? NaN : -line.height / line.slope;
-    return Number.isFinite(zero) ? [zero === 0 ? 0 : zero] : [];
-  });
+  return zeroFactorsOf(expr).flatMap((factor) => zeroOfLine(factor) ?? []);
 }
