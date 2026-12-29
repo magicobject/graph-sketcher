@@ -11,4 +11,4 @@
 9. **An honest gap beats a wrong answer.** If the app cannot work something out, it says so. It never shows a rounded number as exact.
 10. Words a student reads use British school English and exam terms: gradient, turning point, translation, stretch, scale factor, numerator, denominator. Write `2x` and `(x + 1)(x - 2)`, never `2 × x`. Inverse functions are `sin^-1`, `sinh^-1`.
 11. No personal name, address or phone number anywhere in this repo. Write "the owner".
-12. Every change is a branch named `claude/...` and a pull request. No agent reviews its own work. Merging is the owner's, unless the owner has said otherwise here.
+12. Every change is a branch named `claude/...` and a pull request. No agent reviews its own work. The lead merges a pull request once its checks are green and its independent review has passed (owner's decision, 29 December 2026). Builders and reviewers never merge.
