@@ -14,6 +14,12 @@ const SAME_MEANING: readonly (readonly [string, string])[] = [
   ['x sin x', 'x*sin(x)'], ['xsin x', 'x*sin(x)'], ['2sin(x)', '2*sin(x)'], ['ln 2x', 'ln(2x)'], ['log x', 'log_10(x)'], ['log_2 x', 'log_2(x)'],
   ['√x', 'sqrt(x)'], ['sqrt 2x', 'sqrt(2)*x'], ['∛x', 'cbrt(x)'], ['|x - 2|', 'abs(x - 2)'], ['2|x|', '2*abs(x)'], ['ln|x|', 'ln(abs(x))'], ['e^|x|', 'e^(abs(x))'], ['√|x|', 'sqrt(abs(x))'], ['exp(2x)', 'e^(2x)'], ['|x||x + 1|', 'abs(x)*abs(x + 1)'],
   ['pi x', 'π*x'], ['r = 1 + cos theta', 'r = 1 + cos(θ)'], ['1 + cos θ', 'r = 1 + cos(θ)'], ['2(x + 1', '2(x + 1)'],
+  // Added after the first review (spec 1.2 and 1.4).
+  ['ln sin x', 'ln(sin(x))'], ['ln -sin x', 'ln(-sin(x))'], ['ln f(x)', 'ln(f(x))'], ['√sin x', 'sqrt(sin(x))'], ['√f(x)', 'sqrt(f(x))'],
+  ['sin 60 cos x + cos 60 sin x', 'sin(60)*cos(x) + cos(60)*sin(x)'], ['y = +3x', 'y = 3x'], ['x^+2', 'x^2'],
+  ['|2|x| - 3|', 'abs(2*abs(x) - 3)'], ['|x^2 - 2|x| - 3|', 'abs(x^2 - 2*abs(x) - 3)'], ['|3|x| + 2|', 'abs(3*abs(x) + 2)'], ['|5 - 2|x||', 'abs(5 - 2*abs(x))'],
+  ['|x + 2|x||', 'abs(x + 2*abs(x))'], ['|3|x', 'abs(3)*x'], ['|2||x|', 'abs(2)*abs(x)'], ['|2|x| - 3', 'abs(2*abs(x) - 3)'],
+  ["f’(x)", "f'(x)"], ["f″(x)", "f''(x)"], ['x⁴', 'x^4'], ['x⁻¹', 'x^-1'], ['sin⁻¹ x', 'arcsin(x)'], ['[x + 1]^2', '(x + 1)^2'], ['y => 2x', 'y >= 2x'],
 ];
 
 for (const [typed, meaning] of SAME_MEANING) {
@@ -66,6 +72,9 @@ packageTest('WP1', 'a domain after "for"', () => {
 const MISTAKES: readonly (readonly [string, ParseErrorCode, number, number])[] = [
   ['', 'empty', 0, 0], ['y = 2x +', 'missing-value', 8, 8], ['y = blob', 'unknown-word', 4, 8], ['y = x & 2', 'unknown-symbol', 6, 7],
   ['y = 2x)', 'extra-bracket', 6, 7], ['y = x = 2', 'two-equals', 6, 7], ['y = x + t', 'mixed-variables', 8, 9],
+  ['h(x) = x^2', 'unsupported-form', 0, 4], ["f'(x) = 2x", 'unsupported-form', 0, 5], ['f(2) = 3', 'unsupported-form', 0, 4], ['dy/dx = 2x', 'unsupported-form', 0, 5],
+  ['y = fg(x)', 'unsupported-form', 4, 9], ['y = f^-1(x)', 'unsupported-form', 4, 11], ['r^2 = cos 2θ', 'unsupported-form', 0, 3], ['(x, x^2)', 'unsupported-form', 1, 2],
+  ['a = 3', 'unsupported-form', 0, 1], ['y = 1 000x', 'unsupported-form', 4, 9],
   ['x + y', 'missing-equals', 5, 5], ['y = x^2 for 3 < x < 1', 'bad-domain', 12, 21],
 ];
 
@@ -88,6 +97,8 @@ packageTest('WP1', 'over 200 characters is refused, and deep nesting does not cr
 
 const SUGGESTIONS: readonly (readonly [string, string])[] = [
   ['e^2x', 'e^(2x)'], ['e^-2x', 'e^(-2x)'], ['1/2x', '1/(2x)'], ['x^1/2', 'x^(1/2)'], ['sin x/2', 'sin(x/2)'], ['sqrt 2x', 'sqrt(2x)'],
+  ['e^2πx', 'e^(2πx)'], ['e^kx', 'e^(kx)'], ['√2πx', '√(2πx)'], ['1/2πx', '1/(2πx)'], ['x^-1/2', 'x^(-1/2)'],
+  ['ln 1/x', 'ln(1/x)'], ['sin 1/2x', 'sin(1/2x)'], ['ln 2sin x', 'ln(2sin x)'], ['asin(bx + c)', 'a sin(bx + c)'], ['sin x/2π', 'sin(x/2π)'],
 ];
 for (const [typed, replacement] of SUGGESTIONS) {
   packageTest('WP1', `"${typed}" offers "${replacement}"`, () => {
@@ -96,6 +107,30 @@ for (const [typed, replacement] of SUGGESTIONS) {
     assert.equal(result.suggestions[0]?.replacement, replacement);
   });
 }
+
+packageTest('WP1', 'what a suggestion says was read is the true reading', () => {
+  for (const [typed, reads] of [['1/e^2x', '(1/e^2)x'], ['x^-1/2x', '((x^-1)/2)x'], ['e^2x', '(e^2)x']] as const) {
+    const result = parseStatement(typed);
+    assert.ok(result.ok);
+    assert.equal(result.suggestions[0]?.reads, reads, typed);
+  }
+});
+
+packageTest('WP1', 'refusals tell the student what to type instead', () => {
+  const messageOf = (typed: string): string => {
+    const result = parseStatement(typed);
+    assert.ok(!result.ok, typed);
+    return result.message;
+  };
+  assert.match(messageOf('h(x) = x^2'), /Only f and g/);
+  assert.match(messageOf('r^2 = cos 2θ'), /r = sqrt/);
+  assert.match(messageOf('x = cos t, y = sin t'), /\(cos t, sin t\)/);
+  assert.match(messageOf('1 < x < 3'), /for 1 < x < 3/);
+  assert.match(messageOf('y = x^2, x > 1'), /for 1 < x < 3/);
+  assert.match(messageOf('t^2'), /pair/);
+  assert.match(messageOf('x^2 + y^2 = 4 for x > 0'), /only limit/);
+  assert.match(messageOf('y = x^2 for x > a'), /numbers here, not letters/);
+});
 
 packageTest('WP1', 'plain input offers nothing', () => {
   for (const typed of ['y = 2x + 3', 'sin 2x', 'x^2/4', '(1/2)x', 'e^(2x)']) {
