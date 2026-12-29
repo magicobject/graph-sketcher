@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -10,6 +9,7 @@ import { browserCommandFor, needsOpeningPage, openingPageHtml, startBrowser } fr
 import { parseCommand } from '../../src/core/command.ts';
 import { decodeState, defaultState, encodeState } from '../../src/core/link.ts';
 import { parseStatement } from '../../src/core/parse.ts';
+import { withTemporaryFolder } from './temporary-folder.ts';
 
 const LIVE = 'https://mathscourses.uk/graph-sketcher/';
 const LOCAL = 'file:///C:/graph-sketcher/dist/index.html';
@@ -170,8 +170,7 @@ test('--print prints the address the same way --local would', () => {
   assert.ok(printed.kind === 'print' && printed.url === urlOf(requestFromArguments(['x^2', '--local'], LIVE, LOCAL)));
 });
 
-test('running from another folder prints help, and a mistake exits 1 with its message on the error stream', () => {
-  const otherFolder = mkdtempSync(join(tmpdir(), 'sketch-'));
+test('running from another folder prints help, and a mistake exits 1 with its message on the error stream', () => withTemporaryFolder('sketch-', (otherFolder) => {
   const help = spawnSync(process.execPath, [SKETCH_SOURCE, '--help'], { cwd: otherFolder, encoding: 'utf8' });
   assert.equal(help.status, 0);
   assert.ok(help.stdout.startsWith(HELP_TEXT));
@@ -181,10 +180,9 @@ test('running from another folder prints help, and a mistake exits 1 with its me
   assert.equal(mistake.status, 1);
   assert.equal(mistake.stdout, '');
   assert.match(mistake.stderr.trimEnd(), MISTAKE_SHAPE);
-});
+}));
 
-test('from another folder, --print finds the built copy beside the command, or says to run npm run build', () => {
-  const otherFolder = mkdtempSync(join(tmpdir(), 'sketch-'));
+test('from another folder, --print finds the built copy beside the command, or says to run npm run build', () => withTemporaryFolder('sketch-', (otherFolder) => {
   const printed = spawnSync(process.execPath, [SKETCH_SOURCE, 'x^2', '--print'], { cwd: otherFolder, encoding: 'utf8' });
   if (existsSync(join(REPO_ROOT, 'dist', 'index.html'))) {
     assert.equal(printed.status, 0, printed.stderr);
@@ -195,9 +193,25 @@ test('from another folder, --print finds the built copy beside the command, or s
     assert.equal(printed.stdout, '');
     assert.match(printed.stderr, /npm run build/);
   }
-});
+}));
 
 test('a program that cannot be started is reported, and a started one is not', async () => {
   await assert.rejects(startBrowser({ program: 'graph-sketcher-no-such-program', programArguments: [] }));
   await startBrowser({ program: process.execPath, programArguments: ['-e', ''] });
+});
+
+test('a curve with letters such as pi or theta reads back unchanged, and the opener gets plain ASCII', () => {
+  for (const curve of ['y = \u03c0x', 'r = 1 + cos \u03b8']) {
+    const address = urlOf(requestFromArguments([curve], LIVE, LOCAL));
+    assert.deepEqual(decodeState(new URL(address).hash).lines, [curve]);
+    const command = browserCommandFor('win32', address);
+    assert.ok(command !== null);
+    const addressSentToBrowser = command.programArguments[1] ?? '';
+    assert.match(addressSentToBrowser, /^[\x20-\x7e]*$/);
+    assert.deepEqual(decodeState(new URL(addressSentToBrowser).hash).lines, [curve]);
+  }
+});
+
+test('an address the browser cannot be given, such as one that is not a URL, has no command', () => {
+  assert.equal(browserCommandFor('win32', 'not an address'), null);
 });

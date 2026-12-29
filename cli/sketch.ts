@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 // `sketch`: opens Graph sketcher with the curves typed after it (docs/spec/3-tools.md, section 9). The words are read by address.ts;
 // this file only reads the arguments, prints or opens, and sets the exit code.
 import { existsSync, writeFileSync } from 'node:fs';
@@ -36,10 +37,8 @@ async function runSketch(words: readonly string[]): Promise<number> {
     case 'open': {
       if (isBuiltCopyMissing(request.url, localAddress)) return reportMissingBuild();
       const addressToOpen = needsOpeningPage(request.url) ? writeOpeningPage(request.url) : request.url;
-      if (await openInBrowser(addressToOpen)) return 0;
-      process.stderr.write('Could not start your browser. Open this address in a browser yourself:\n');
-      process.stdout.write(`${request.url}\n`);
-      return 1;
+      if (addressToOpen !== null && (await openInBrowser(addressToOpen))) return 0;
+      return reportCannotOpen(request.url);
     }
     default: {
       const unhandled: never = request;
@@ -57,10 +56,24 @@ function reportMissingBuild(): number {
   return 1;
 }
 
-/** Writes dist/open.html for an address with a # on a file: address, and returns its own address (docs/spec/3-tools.md, L4a). */
-function writeOpeningPage(address: string): string {
-  writeFileSync(OPENING_PAGE_PATH, openingPageHtml(address), 'utf8');
-  return pathToFileURL(OPENING_PAGE_PATH).href;
+/** The browser could not be started, so the address is given to the person to open themselves. Exit code 1 (docs/spec/3-tools.md, L9). */
+function reportCannotOpen(address: string): number {
+  process.stderr.write('Could not start your browser. Open this address in a browser yourself:\n');
+  process.stdout.write(`${address}\n`);
+  return 1;
+}
+
+/**
+ * Writes dist/open.html for an address with a # on a file: address, and returns the address of that page (docs/spec/3-tools.md, L4a).
+ * null when the page cannot be written, for example because a folder has that name or the folder is read-only.
+ */
+function writeOpeningPage(address: string): string | null {
+  try {
+    writeFileSync(OPENING_PAGE_PATH, openingPageHtml(address), 'utf8');
+    return pathToFileURL(OPENING_PAGE_PATH).href;
+  } catch {
+    return null;
+  }
 }
 
 async function openInBrowser(address: string): Promise<boolean> {

@@ -1,7 +1,7 @@
 import { parseCommand } from '../src/core/command.ts';
-import { defaultAngleUnitFor, defaultState, encodeState } from '../src/core/link.ts';
+import { defaultAngleUnitFor, defaultState, encodeState, LEVELS, MAX_LINES } from '../src/core/link.ts';
 import { parseStatement } from '../src/core/parse.ts';
-import type { AngleUnit, AppState, Level } from '../src/core/types.ts';
+import type { AngleUnit, AppState } from '../src/core/types.ts';
 
 export type CliRequest =
   | { readonly kind: 'open' | 'print'; readonly url: string }
@@ -28,8 +28,6 @@ export const HELP_TEXT = [
 ].join('\n');
 
 const HELP_OPTION = '--help';
-const MAX_LINES = 6;
-const LEVELS: readonly Level[] = ['gcse', 'a-level', 'further'];
 const OPTIONS_SUMMARY = 'Options are --degrees, --radians, --level, --sketch, --print, --local and --help.';
 const LEVEL_MESSAGE = 'Type --level with gcse, a-level or further after it.';
 const TOO_MANY_LINES_MESSAGE = 'Use at most 6 lines.';

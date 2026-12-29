@@ -19,11 +19,12 @@ Type `y = x^2 - 4` and the graph appears, with its roots, turning points and asy
 
 ## From a terminal
 
-You can open the app with curves already drawn, straight from a terminal. It works on Windows, a Mac and Linux. It needs only Node 24 or later, which the rest of the project needs too.
+You can open the app with curves already drawn, straight from a terminal. It works on Windows, a Mac and Linux. Node 24 or later is needed, as for the rest of the project.
 
-First build the app on your computer, then make the `sketch` command available:
+In the project folder, run these three commands once, in order:
 
 ```
+npm ci                # installs the project's build tools
 npm run build         # makes dist/, the app, and dist-cli/sketch.js, the command
 npm link              # makes "sketch" available in any folder on this computer
 ```
@@ -41,7 +42,7 @@ The first draws two curves and shades the area between 0 and 3. The second draws
 Always put each curve in double quotes, because some characters mean something else to the terminal. Two cases need more care:
 
 - **PowerShell (Windows):** inside double quotes a `$` starts a variable and a backtick is an escape character. For a curve with either of them, use single quotes instead, where both are plain text.
-- **bash (Mac and Linux):** inside double quotes a `$` starts a variable and a backtick runs a command. For a curve with either of them, use single quotes instead, where both are plain text.
+- **bash or zsh (Mac and Linux):** inside double quotes a `$` starts a variable and a backtick runs a command. For a curve with either of them, use single quotes instead, where both are plain text.
 
 If a curve cannot be read, the command explains why in the terminal and opens nothing.
 

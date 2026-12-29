@@ -6,13 +6,27 @@ export interface BrowserCommand {
   readonly programArguments: readonly string[];
 }
 
-/** The command that opens an address in the default browser on this system. null where the system is not one of the three named in the spec. */
+/**
+ * The command that opens an address in the default browser on this system. null where the system is not one of the three named in the spec,
+ * or where the address is not a web or file address. The address is written as plain ASCII first (new URL(...).href), so a letter such as
+ * pi or theta cannot be damaged on its way to rundll32 (docs/spec/3-tools.md, L4).
+ */
 export function browserCommandFor(platform: NodeJS.Platform, address: string): BrowserCommand | null {
+  const asciiAddress = asciiAddressOf(address);
+  if (asciiAddress === null) return null;
   switch (platform) {
-    case 'win32': return { program: 'rundll32', programArguments: ['url.dll,FileProtocolHandler', address] };
-    case 'darwin': return { program: 'open', programArguments: [address] };
-    case 'linux': return { program: 'xdg-open', programArguments: [address] };
+    case 'win32': return { program: 'rundll32', programArguments: ['url.dll,FileProtocolHandler', asciiAddress] };
+    case 'darwin': return { program: 'open', programArguments: [asciiAddress] };
+    case 'linux': return { program: 'xdg-open', programArguments: [asciiAddress] };
     default: return null;
+  }
+}
+
+function asciiAddressOf(address: string): string | null {
+  try {
+    return new URL(address).href;
+  } catch {
+    return null;
   }
 }
 
