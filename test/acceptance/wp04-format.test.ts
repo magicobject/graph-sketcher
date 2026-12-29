@@ -55,7 +55,11 @@ packageTest('WP4', 'a minus sign stands in front of a fraction in MathML', () =>
   const collect = (node: MathNode): void => { if (node.tag === 'mfrac') fractions.push(node); node.children?.forEach(collect); };
   for (const typed of ['-1/x^2', '-(x - 3)/2', '-1/2x + 3', 'x + (-2/3)x']) collect(toMathNode(bodyOf(typed)));
   assert.equal(fractions.length, 4);
-  for (const fraction of fractions) assert.doesNotMatch(JSON.stringify(fraction.children?.[0]).slice(0, 80), /"[-\u2212]"/);
+  const firstSymbol = (node: MathNode | undefined): string | undefined => (node?.children?.length ? firstSymbol(node.children[0]) : node?.text);
+  for (const fraction of fractions) {
+    const first = firstSymbol(fraction.children?.[0]);
+    assert.ok(first !== undefined && first !== '-' && first !== '\u2212', JSON.stringify(fraction));
+  }
 });
 
 packageTest('WP4', 'common lines are short to hear, and never sound like another', () => {
