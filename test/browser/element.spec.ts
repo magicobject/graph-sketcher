@@ -152,8 +152,8 @@ test('refuses an address that is not #..., relative or https:, however it is wri
     'javascript:alert(1)', 'JavaScript:alert(1)', '  javascript:alert(1)', '\u0001javascript:alert(1)', 'java\tscript:alert(1)',
     'java\nscript:alert(1)', 'data:text/html,x', 'vbscript:x', 'http://example.org/', 'file:///C:/x', 'C:\\x',
     '//192.0.2.1/x', '\\\\192.0.2.1\\x', '/\t/192.0.2.1/x',
-    // The name the helper itself stands relative addresses on.
-    '//relative.invalid/', '/\\relative.invalid',
+    // The names the helper itself stands relative addresses on, now (one and two) and before.
+    '//one.invalid/', '//two.invalid/', '//relative.invalid/', '/\\relative.invalid',
   ];
   for (const address of bad) expect(await isRefused(page, 'element', 'a', { href: address }), JSON.stringify(address)).toBe(true);
   for (const name of ['HREF', 'xlink:href', 'Xlink:Href', 'action', 'FormAction', 'src']) {
