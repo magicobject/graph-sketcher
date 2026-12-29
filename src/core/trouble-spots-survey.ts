@@ -70,8 +70,9 @@ const PLACES_WORK = 20_000_000;
 const BREAKS_WORK = 3_000_000;
 /** A search with too much in it is tried again on these shares of the range. The last makes the whole x-axis into -50 to 50. */
 const SMALLER_SHARES = [1e-3, 1e-6, 1e-9, 5e-11];
-/** Enough to find the zeros of a wave such as sin x from -50 to 50. */
+/** Enough to find the zeros of a wave such as sin x from -50 to 50. A curve with more suspects than this cannot have so much for each. */
 const LEAST_WORK = 1_200_000;
+const MOST_SUSPECTS_FOR_LEAST_WORK = 8;
 /** Looking into one place takes about as much work as this many values. Together they set how many can be looked into. */
 const INSPECTION_WORK = 60_000;
 const LEAST_PLACES = 50;
@@ -117,7 +118,7 @@ function nearestPlaces(places: readonly Place[], count: number, middle: number):
 }
 
 /** The zeros of one suspect. If there are too many to find, those in a much smaller part of the range, to show what kind they are. */
-function zerosOfSuspect(levels: readonly CurveLevel[], from: number, to: number, cuts: readonly number[], workLimit: number): { readonly zeros: readonly Place[]; readonly isComplete: boolean } {
+function zerosOfSuspect(levels: readonly CurveLevel[], from: number, to: number, cuts: readonly number[], workLimit: number, leastWork: number): { readonly zeros: readonly Place[]; readonly isComplete: boolean } {
   const zerosIn = (scan: Scan): readonly Place[] => scan.stretches.flatMap((stretch) => stretch.levels[0]?.zeros ?? []);
   const whole = scanForZeros(levels, from, to, cuts, workLimit);
   if (whole.isComplete) return { zeros: zerosIn(whole), isComplete: true };
@@ -125,7 +126,7 @@ function zerosOfSuspect(levels: readonly CurveLevel[], from: number, to: number,
   for (const share of SMALLER_SHARES) {
     const halfWidth = ((to - from) / 2) * share;
     const [near, far] = [Math.max(from, middle - halfWidth), Math.min(to, middle + halfWidth)];
-    const part = scanForZeros(levels, near, far, cuts.filter((cut) => cut > near && cut < far), Math.max(LEAST_WORK, workLimit / SMALLER_SHARES.length));
+    const part = scanForZeros(levels, near, far, cuts.filter((cut) => cut > near && cut < far), Math.max(leastWork, workLimit / SMALLER_SHARES.length));
     if (part.isComplete) return { zeros: zerosIn(part), isComplete: false };
   }
   return { zeros: zerosIn(whole), isComplete: false };
@@ -153,6 +154,7 @@ function findPlaces(expr: Expr, variable: VariableName, from: number, to: number
   let hasUnseenBreaks = false;
   const suspects = suspectsIn(expr);
   const workForEach = work / suspects.length;
+  const leastWork = suspects.length <= MOST_SUSPECTS_FOR_LEAST_WORK ? LEAST_WORK : 0;
   const partLimit = Math.min(LONGEST_DERIVATIVE, Math.max(SHORTEST_LIMIT, workForEach / WORK_FOR_EACH_PART));
   for (const suspect of suspects) {
     const onlyZero = zeroOfLine(suspect);
@@ -163,7 +165,7 @@ function findPlaces(expr: Expr, variable: VariableName, from: number, to: number
     }
     const { levels } = levelsOf(suspect, variable, 2, partLimit);
     if (places.length > mostPlaces) break;
-    const found = zerosOfSuspect(levels, from, to, places.map((place) => place.x), workForEach);
+    const found = zerosOfSuspect(levels, from, to, places.map((place) => place.x), workForEach, leastWork);
     isComplete &&= found.isComplete;
     hasUnseenBreaks ||= !found.isComplete && found.zeros.length === 0;
     places = mergePlaces([...places, ...found.zeros]);
