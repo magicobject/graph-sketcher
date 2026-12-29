@@ -72,6 +72,7 @@ export type ParseErrorCode =
   | 'two-equals'
   | 'missing-equals'
   | 'bad-domain'
+  | 'unsupported-form'
   | 'mixed-variables'
   | 'too-long';
 
