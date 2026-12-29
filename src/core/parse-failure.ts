@@ -30,6 +30,8 @@ export const lettersInDomain = failureWith('bad-domain', 'Use numbers here, not 
 export const notACurveName = failureWith('unsupported-form', 'Only f and g can be functions here. Try f(x) = ...');
 export const onlyOfX = (name: CurveName, range: TextRange): ParseFailure =>
   new ParseFailure('unsupported-form', range, `On the left, ${name} can only be ${name}(x). Try ${name}(x) = ...`);
+export const onlyXInDefinition = (name: CurveName, range: TextRange): ParseFailure =>
+  new ParseFailure('unsupported-form', range, `After ${name}(x) = use only x.`);
 export const gradientNotation = failureWith('unsupported-form', 'I can\'t draw from dy/dx. Type y = ..., then use the Gradient tool.');
 export const functionsSideBySide = (outer: CurveName, inner: CurveName, range: TextRange): ParseFailure =>
   new ParseFailure('unsupported-form', range, `Write ${outer}${inner}(x) as ${outer}(${inner}(x)).`);

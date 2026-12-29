@@ -84,7 +84,8 @@ export function findSuggestions(text: string, tokens: readonly Token[], notes: R
     if (index === 0 || caret?.kind !== 'symbol' || caret.symbol !== '^' || caret.isSuperscript === true) return null;
     if (one?.kind !== 'number' || one.value !== 1 || !isSymbol(slash, '/') || bottom?.kind !== 'number') return null;
     const baseStart = isSymbol(tokens[index - 1], ')') ? partnerIndex(tokens, index - 1, -1) : index - 1;
-    return bracketing(baseStart, index + 1, lastSideBySide(oneAt + 2));
+    // Only the fraction goes in the bracket: x^1/2x is x^(1/2) times x.
+    return bracketing(baseStart, index + 1, lastWithPowers(oneAt + 2));
   };
 
   /** The function name in front of an argument. */

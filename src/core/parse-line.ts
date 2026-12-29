@@ -3,7 +3,7 @@ import { constantOfTokens } from './parse-constant.ts';
 import { readExpression, type Segment } from './parse-expression.ts';
 import {
   curveInT, domainNotAllowed, equationsInT, gradientNotation, lettersInDomain, lettersInPair, missingEquals, mixedVariables,
-  notACurveName, nothingToDraw, onlyOfX, ParseFailure, polarForm, settingSlider, twoEquals, twoSigns, unreadableDomain,
+  notACurveName, nothingToDraw, onlyOfX, onlyXInDefinition, ParseFailure, polarForm, settingSlider, twoEquals, twoSigns, unreadableDomain,
 } from './parse-failure.ts';
 import { isSymbol, isVariable, partnerIndex, type Token } from './parse-tokens.ts';
 import type { Interval, Relation, Statement, TextRange, VariableName } from './types.ts';
@@ -57,10 +57,19 @@ function refuseOtherUsesOfR(tokens: readonly Token[]): void {
   throw polarForm({ start: letter.start, end: exponent?.end ?? letter.end });
 }
 
+/** dy/dx and d^2y/dx^2 at the start of a line. */
 function refuseGradientNotation(tokens: readonly Token[]): void {
-  const [topD, y, slash, bottomD, x] = tokens;
   const isD = (token: Token | undefined): boolean => token?.kind === 'parameter' && token.name === 'd';
-  if (isD(topD) && isVariable(y, 'y') && isSymbol(slash, '/') && isD(bottomD) && isVariable(x, 'x')) throw gradientNotation(rangeOf(tokens.slice(0, 5)));
+  const isSquaredAt = (at: number): boolean => {
+    const exponent = tokens[at + 1];
+    return isSymbol(tokens[at], '^') && exponent?.kind === 'number' && exponent.value === 2;
+  };
+  const isSecond = isSquaredAt(1);
+  const yAt = isSecond ? 3 : 1;
+  const [y, slash, bottomD, x] = tokens.slice(yAt, yAt + 4);
+  if (!isD(tokens[0]) || !isVariable(y, 'y') || !isSymbol(slash, '/') || !isD(bottomD) || !isVariable(x, 'x')) return;
+  if (isSecond && !isSquaredAt(yAt + 4)) return;
+  throw gradientNotation(rangeOf(tokens.slice(0, isSecond ? yAt + 6 : yAt + 4)));
 }
 
 /** "(2, 3)" or "(cos t, sin t)", or null when the line is not one pair of brackets with a comma inside. */
@@ -126,7 +135,8 @@ function readEquation(left: Segment, right: Segment, line: readonly Token[]): Re
   const [first, second, third, fourth] = left.tokens;
   const isDefinition = left.tokens.length === 4 && first?.kind === 'reference' && isSymbol(second, '(') && isVariable(third, 'x') && isSymbol(fourth, ')');
   if (isDefinition) {
-    allowOnly(right.tokens, ['x'], line, 'x');
+    const other = variablesIn(right.tokens).find((token) => token.name !== 'x');
+    if (other !== undefined) throw onlyXInDefinition(first.name, { start: other.start, end: other.end });
     return { statement: { kind: 'cartesian', name: first.name, body: readExpression(right), domain: null }, domainVariable: 'x' };
   }
   const subject = left.tokens.length === 1 && first?.kind === 'variable' ? first.name : null;
