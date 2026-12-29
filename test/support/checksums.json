@@ -19,5 +19,5 @@
   "test/acceptance/wp08-transform-inverse.test.ts": "eb95c9d31deceeaad01d66fbbb14b2a2c9751d1774275c5fa7fa3465a8c3e389",
   "test/acceptance/wp09-view.test.ts": "9fc9aa1a7f629dc9668f53f363a5a372e3fa4814082072fc29a734473a6005eb",
   "test/acceptance/wp10-link-command.test.ts": "b84b268a38eb67fb7b26ab89fd04525b40e139dfcc4902ade2d2cec31408cd6e",
-  "test/acceptance/wp11-cli.test.ts": "446691fd43b5608f924acec23664d9016d05dc925b5e5e752237e72aa5ddcc31"
+  "test/acceptance/wp11-cli.test.ts": "3a9717356cf76c374ea730bd07c00ccbc9952d02db89196ba588964cdde109c2"
 }
