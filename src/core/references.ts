@@ -1,5 +1,5 @@
 import { containsVariable, countParts, differentiate, isGivenUp } from './differentiate.ts';
-import type { CurveName, Expr, Interval } from './types.ts';
+import type { CurveName, Expr, Interval, ParameterValues } from './types.ts';
 
 export type Expansion =
   | { readonly ok: true; readonly expr: Expr }
@@ -121,4 +121,9 @@ export function expandReferences(expr: Expr, definitions: Readonly<Partial<Recor
 /** Wraps a curve in x with its typed domain. null leaves it as it is. */
 export function restrictTo(expr: Expr, domain: Interval | null): Expr {
   return domain === null ? expr : { kind: 'restrict', operand: expr, argument: { kind: 'variable', name: 'x' }, domain };
+}
+
+/** Puts each slider's value into the expression, 1 for a slider with no value set (spec 2.4). Not simplified. */
+export function substituteParameters(_expr: Expr, _parameters: ParameterValues): Expr {
+  throw new Error('substituteParameters is not written yet');
 }

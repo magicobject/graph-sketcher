@@ -64,7 +64,7 @@ In release 1 only Explore exists. The other tabs are not shown, and the commands
 - **G5** Tangent and normal: their equations, in the form y = mx + c (x = k for an upright one).
 - **G6** Chord mode: a second point at distance h, with the gradient of the chord. Drag h to 0 and watch it settle: differentiation from first principles. At 0 itself the app shows the tangent and says there is no chord there.
 - **G7** Trig in degrees: "In calculus, angles are in radians. Here the gradient of sin x is (π/180) cos x." with a "Use radians" button.
-- **G8** f''(x) can be shown too. Where there is no gradient (a corner, an end), it says why.
+- **G8** f''(x) can be shown too. Where there is no gradient (a corner), it says why. At an end of the curve the derivative may still have a value; the app says "this is an end of the curve" and draws no tangent.
 
 ## 6. Area (A)
 

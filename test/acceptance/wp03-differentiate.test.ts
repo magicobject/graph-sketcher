@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import functions from '../../fixtures/functions.json' with { type: 'json' };
 import { differentiate, simplify } from '../../src/core/differentiate.ts';
 import { compile } from '../../src/core/evaluate.ts';
-import { expandReferences, restrictTo } from '../../src/core/references.ts';
+import { expandReferences, restrictTo, substituteParameters } from '../../src/core/references.ts';
 import type { AngleUnit, Expr } from '../../src/core/types.ts';
 import { packageTest } from '../support/package-test.ts';
 import { assertClose, assertSameFunction, bodyOf } from '../support/helpers.ts';
@@ -51,6 +51,34 @@ packageTest('WP3', 'the gradient of f in degrees keeps its π/180', () => {
   assertClose(compile(result.expr, 'x', {})(60), Math.PI / 360, 1e-12, 'gradient of sin x at 60 degrees');
 });
 
+packageTest('WP3', 'cancelling never fills a gap', () => {
+  const tidied = (text: string) => compile(simplify(bodyOf(text)), 'x', {});
+  for (const text of ['x/x', 'x^2/x', '(x - 1)/(x - 1)', 'sin(x)/sin(x)', '0/x', 'x^2/x + 1', 'x/x + ln(x + 1)']) {
+    const gapAt = text.includes('x - 1') ? 1 : 0;
+    assertClose(tidied(text)(gapAt), NaN, 0, text);
+  }
+  assertClose(tidied('2x/x^4')(2), 0.25, 1e-15, '2x/x^4');
+  assertClose(compile(simplify(bodyOf('x^(1/0.3333333333333333)')), 'x', {})(-2), compile(bodyOf('x^(1/0.3333333333333333)'), 'x', {})(-2), 0, 'a number as typed is not rounded');
+});
+
+packageTest('WP3', 'gradients that really exist have values', () => {
+  const gradient = (expr: Expr) => compile(differentiate(expr, 'x'), 'x', {});
+  assertClose(gradient(bodyOf('x|x|'))(0), 0, 0, 'x|x|');
+  assertClose(gradient(bodyOf('|x^2/4|'))(0), 0, 0, '|x^2/4|');
+  assertClose(gradient(restrictTo(bodyOf('x^2'), { from: -3, to: 3, includesFrom: true, includesTo: true }))(0), 0, 0, 'restricted');
+  const power = bodyOf('x^a');
+  assertClose(gradient(substituteParameters(power, { a: 0 }))(0), 0, 0, 'x^0');
+  assertClose(gradient(substituteParameters(power, {}))(0), 1, 0, 'a slider with no value is 1');
+  assertClose(gradient(differentiate(substituteParameters(power, { a: 1 }), 'x'))(0), 0, 0, 'second derivative of x');
+});
+
+packageTest('WP3', 'a derivative worked out once is not worked out again for every copy', () => {
+  const copies = (part: string): string => Array.from({ length: 28 }, () => part).join('+');
+  const started = performance.now();
+  expandReferences(bodyOf(copies("g''(x)")), { f: bodyOf('sin(x^2)/(x + 1)'), g: bodyOf(copies("f''(x)")) });
+  assert.ok(performance.now() - started < 100);
+});
+
 packageTest('WP3', 'a domain travels with the curve', () => {
   const f = restrictTo(bodyOf('x^2'), { from: 0, to: Infinity, includesFrom: true, includesTo: false });
   const moved = expandReferences(bodyOf('f(x + 2)'), { f });
@@ -64,7 +92,8 @@ packageTest('WP3', 'a domain travels with the curve', () => {
 packageTest('WP3', 'a derivative is as short as a student would write it', () => {
   const partsIn = (expr: Expr): number => 1 + Object.values(expr).reduce<number>((sum, part: unknown) => sum + (isExpr(part) ? partsIn(part) : 0), 0);
   const isExpr = (part: unknown): part is Expr => typeof part === 'object' && part !== null && 'kind' in part;
-  for (const [typed, written] of [['x^2 - 4x + 3', '2x - 4'], ['x^3 - 3x', '3x^2 - 3'], ['x^4/4', 'x^3'], ['cos x', '-sin(x)'], ['e^(2x)', '2e^(2x)'], ['ln x', '1/x'], ['1/x', '-1/x^2'], ['cosh x', 'sinh(x)']] as const) {
+  for (const [typed, written] of [['x^2 - 4x + 3', '2x - 4'], ['x^3 - 3x', '3x^2 - 3'], ['x^4/4', 'x^3'], ['cos x', '-sin(x)'], ['e^(2x)', '2e^(2x)'], ['ln x', '1/x'], ['1/x', '-1/x^2'], ['cosh x', 'sinh(x)'],
+    ['x ln x', 'ln(x) + 1'], ['1/x^2', '-2/x^3'], ['ln(x^2)', '2/x'], ['x^1.1', '1.1x^0.1']] as const) {
     assert.equal(partsIn(differentiate(bodyOf(typed), 'x')), partsIn(bodyOf(written)), `${typed} gives ${written}`);
   }
 });

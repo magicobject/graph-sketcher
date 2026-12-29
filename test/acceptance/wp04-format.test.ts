@@ -25,7 +25,7 @@ for (const { text, samples } of functions) {
 
 const DERIVATIVES: readonly (readonly [string, string])[] = [
   ['x^2 - 4x + 3', '2x - 4'], ['x^3 - 3x', '3x^2 - 3'], ['5', '0'], ['x^4/4', 'x^3'], ['sin x', 'cos(x)'], ['cos x', '-sin(x)'], ['e^(2x)', '2e^(2x)'],
-  ['ln x', '1/x'], ['1/x', '-1/x^2'], ['sinh x', 'cosh(x)'], ['cosh x', 'sinh(x)'],
+  ['ln x', '1/x'], ['1/x', '-1/x^2'], ['1/x^2', '-2/x^3'], ['x ln x', 'ln(x) + 1'], ['ln(x^2)', '2/x'], ['x^1.1', '1.1x^0.1'], ['sinh x', 'cosh(x)'], ['cosh x', 'sinh(x)'],
 ];
 for (const [typed, derivative] of DERIVATIVES) {
   packageTest('WP4', `the derivative of ${typed} is written ${derivative}`, () => assert.equal(toPlainText(differentiate(bodyOf(typed), 'x')), derivative));
