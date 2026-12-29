@@ -10,6 +10,8 @@ Everything in `src/core/` is pure: no page, no clock, no storage. Every function
 4. `restrictTo` with this line's own domain.
 5. `compile`, `differentiate`, `findFeatures`, `sample...`, `areaUnderCurve`.
 
+**Draw curves, and find their gaps, from the expression as typed, never from the result of `simplify`.** Collecting terms can move a value by a rounding error, which can put a value where there is none.
+
 `applySteps` and `findInverseFormula` start from the tree as typed (after 1), because their results are shown to the student. What they return goes through steps 2 to 5 like anything else.
 
 **Domains travel inside the expression.** `restrict(operand, argument, domain)` has the value of the operand where the argument is in the domain, and no value elsewhere. Putting x + 2 in place of x changes the operand and the argument together, so the domain of `f(x + 2)` moves by itself. Its derivative is the derivative of the operand, with the same restriction. When written out, only the operand is shown.
