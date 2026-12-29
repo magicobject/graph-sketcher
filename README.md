@@ -4,7 +4,7 @@ A free graph sketching app for GCSE, A-level and Further Maths. It runs in a web
 
 Type `y = x^2 - 4` and the graph appears, with its roots, turning points and asymptotes labelled exactly. Then drag it to see a transformation, slide along it to see its gradient, shade the area under it, or reflect it to see its inverse.
 
-**Status: planned, not built.** The design, the shared types and the tests are here. The app is not.
+**Status: being built.** `delivered/` lists the finished parts.
 
 | Read this | To find out |
 |---|---|
@@ -23,7 +23,9 @@ Node 24 or later.
 
 ```
 npm ci
-npm test
+npm test              # types, unit tests and repo rules, a few seconds
+npm run build         # makes dist/, the app
+npm run test:browser  # builds, then tests it in a browser
 ```
 
 Tests for parts that are not built yet are shown as skipped. The `delivered/` folder says which parts are finished. `npm run fixtures` remakes the answers the tests check against (needs Python with SymPy and mpmath); only the lead does that.

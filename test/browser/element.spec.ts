@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { build } from 'esbuild';
 import { join } from 'node:path';
 import { APP_PATH } from '../../scripts/test-server.ts';
-import type * as ElementModule from '../../src/app/element.ts';
+import type * as ElementModule from '../../src/draw/element.ts';
 
 declare global {
   // The bundle below puts the helper here, for the test only.
@@ -12,7 +12,7 @@ declare global {
 
 let helperScript = '';
 test.beforeAll(async () => {
-  const bundle = await build({ entryPoints: [join(import.meta.dirname, '..', '..', 'src', 'app', 'element.ts')], bundle: true, format: 'iife', globalName: 'elementModule', write: false });
+  const bundle = await build({ entryPoints: [join(import.meta.dirname, '..', '..', 'src', 'draw', 'element.ts')], bundle: true, format: 'iife', globalName: 'elementModule', write: false });
   helperScript = bundle.outputFiles[0]?.text ?? '';
 });
 

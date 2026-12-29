@@ -2,7 +2,7 @@
 
 ## Built
 - `npm run build` (`scripts/build.ts`): `dist/` with `index.html`, one hashed stylesheet, one hashed script, six Source Sans 3 files (Latin and Greek at 400, 600, 700) and their licence. `dist-cli/sketch.js` once `cli/sketch.ts` exists.
-- `src/app/element.ts`: `element`, `svgElement`, `mathElement`. Strings become text; `on...` and `srcdoc` attributes are refused.
+- `src/draw/element.ts`: `element`, `svgElement`, `mathElement`. Strings become text; `on...` and `srcdoc` attributes are refused.
 - `src/styles/base.css`, `src/index.html` and `src/main.ts` (the empty frame).
 - `scripts/test-server.ts`, Playwright (`npm run test:browser`) and a `browser` job in the gate.
 
