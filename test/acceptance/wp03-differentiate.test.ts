@@ -51,6 +51,32 @@ packageTest('WP3', 'the gradient of f in degrees keeps its π/180', () => {
   assertClose(compile(result.expr, 'x', {})(60), Math.PI / 360, 1e-12, 'gradient of sin x at 60 degrees');
 });
 
+packageTest('WP3', "f'(x) is blank wherever f is", () => {
+  const cases: readonly (readonly [string, string, readonly number[], readonly (readonly [number, number])[]])[] = [
+    ['ln x', "f'(x)", [-2, 0], [[2, 0.5]]], ['ln x', "f''(x)", [-2, 0], [[2, -0.25]]], ['ln x', "f'(x + 3)", [-5, -3], [[-1, 0.5]]], ['ln x', "f'(-x)", [2], [[-2, 0.5]]],
+    ['cosh^-1 x', "f'(x)", [-3, 0.5], [[2, 1 / Math.sqrt(3)]]], ['tanh^-1 x', "f'(x)", [3, -3], [[0.5, 4 / 3]]], ['ln(x^2 - 1)', "f'(x)", [0.5], [[2, 4 / 3], [-2, -4 / 3]]],
+    ['x^2', "f'(x)", [], [[-3, -6], [0, 0], [1e6, 2e6]]], ['√x', "f'(x)", [-1], [[4, 0.25]]],
+  ];
+  for (const [f, typed, blankAt, values] of cases) {
+    const result = expandReferences(bodyOf(typed), { f: bodyOf(f) });
+    assert.ok(result.ok);
+    for (const body of [result.expr, simplify(result.expr)]) {
+      const value = compile(body, 'x', {});
+      for (const x of blankAt) assertClose(value(x), NaN, 0, `${typed} with f = ${f} at ${x}`);
+      for (const [x, expected] of values) assertClose(value(x), expected, 1e-12, `${typed} with f = ${f} at ${x}`);
+    }
+  }
+});
+
+packageTest('WP3', 'a number underneath does not make the answer clumsy', () => {
+  const partsIn = (expr: Expr): number => 1 + Object.values(expr).reduce<number>((sum, part: unknown) => sum + (typeof part === 'object' && part !== null && 'kind' in part ? partsIn(part as Expr) : 0), 0);
+  for (const [typed, written] of [['1/(2x)', '-1/(2x^2)'], ['1/(2x^2)', '-1/x^3'], ['1/x/3', '-1/(3x^2)'], ['x/2/x^3', '-1/x^3'], ['cosh^2 x - sinh^2 x', '0'], ['(1/2)x/(x+1)', '((x+1)/2 - x/2)/(x+1)^2']] as const) {
+    const gradient = differentiate(bodyOf(typed), 'x');
+    assert.ok(partsIn(gradient) <= partsIn(bodyOf(written)), `${typed} has ${partsIn(gradient)} parts`);
+    assertSameFunction(gradient, written, [-2.5, 0.5, 3]);
+  }
+});
+
 packageTest('WP3', 'cancelling never fills a gap', () => {
   const tidied = (text: string) => compile(simplify(bodyOf(text)), 'x', {});
   for (const text of ['x/x', 'x^2/x', '(x - 1)/(x - 1)', 'sin(x)/sin(x)', '0/x', 'x^2/x + 1', 'x/x + ln(x + 1)']) {
