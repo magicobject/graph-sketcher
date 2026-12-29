@@ -7,7 +7,8 @@
 **What the next builder should know**
 
 - Every answer goes through one check: infinite becomes NaN. Nothing returns Infinity.
-- `tan`, `sec` are NaN when |cos| < 1e-12; `cot`, `cosec` when |sin| < 1e-12.
+- `tan`, `sec` are NaN when |cos| is under 1e-12 or 4 x EPSILON x |angle|, if that is larger; `cot`, `cosec` the same with sin.
+- Inverse secant, secant-hyperbolic, cosech and coth-hyperbolic are written so they keep accuracy near their ends and near 0; logs need a base above 0 and not 1.
 - `cot^-1` is pi/2 at 0 (its own branch), so it is the one function that does not come out of a plain 1/x step.
 - A `reference` node has no value here: expandReferences must remove it first.
 - Degrees: only the six trig functions and their inverses change. Polar angles are radians whatever the setting, so the caller passes `'radians'`.

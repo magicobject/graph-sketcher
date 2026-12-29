@@ -134,3 +134,63 @@ test('whole-number logs and roots are exact, and no power is infinite', () => {
   assert.equal(functionOf('cbrt(x)')(-27), -3);
   assert.ok(Number.isNaN(functionOf('x^(-5/3)')(-1e-300)));
 });
+
+/** Accurate to a relative tolerance, which is what matters for values near 0 (the absolute test above is too loose there). */
+function assertRelativelyClose(actual: number, expected: number, tolerance: number, message: string): void {
+  assert.ok(Math.abs(actual - expected) <= tolerance * Math.abs(expected), `${message}: expected ${expected}, got ${actual}`);
+}
+
+test('coth is 1 or -1 far out, not missing (spec 2.3)', () => {
+  assertClose(functionOf('coth x')(1000), 1, 1e-12, 'coth 1000');
+  assertClose(functionOf('coth x')(-1000), -1, 1e-12, 'coth -1000');
+  assertClose(functionOf('coth x')(0), NaN, 0, 'coth 0');
+});
+
+test('a log needs a base that is positive and not 1: base 0 has no value, not -0', () => {
+  assert.ok(Number.isNaN(functionOf('log_0 x')(1)), 'log base 0 of 1');
+  assert.ok(Number.isNaN(functionOf('log_0 x')(0.5)), 'log base 0 of 0.5');
+  assert.ok(Number.isNaN(functionOf('log_(-2) x')(4)), 'log base -2 of 4');
+});
+
+test('asech just below 1 keeps its accuracy', () => {
+  assertRelativelyClose(functionOf('asech x')(0.999999999999), 1.4141979198688646e-6, 1e-12, 'asech just below 1');
+  assert.equal(functionOf('asech x')(1), 0, 'asech 1');
+  assert.ok(Number.isNaN(functionOf('asech x')(1.5)), 'asech above 1');
+  assert.ok(Number.isNaN(functionOf('asech x')(0)), 'asech 0');
+  assert.ok(Number.isNaN(functionOf('asech x')(-0.5)), 'asech negative');
+});
+
+test('asec just above |x| = 1 keeps its accuracy, and tends to pi/2 far out without overflow', () => {
+  assertRelativelyClose(functionOf('asec x')(1.000000007772785), 0.00012468187544219584, 1e-12, 'asec just above 1');
+  assertRelativelyClose(functionOf('asec x')(-1.000000007772785), Math.PI - 0.00012468187544219584, 1e-12, 'asec just below -1');
+  assertClose(functionOf('asec x')(1e200), Math.PI / 2, 1e-12, 'asec far out');
+  assertClose(functionOf('asec x')(1e308), Math.PI / 2, 1e-12, 'asec at the largest sizes');
+  assertClose(functionOf('asec x')(0.5), NaN, 0, 'asec inside |x| < 1');
+});
+
+test('acoth just above |x| = 1 keeps its accuracy, and has no value for |x| <= 1', () => {
+  assertRelativelyClose(functionOf('acoth x')(1.000000007772785), 9.682892240397547, 1e-12, 'acoth just above 1');
+  assertRelativelyClose(functionOf('acoth x')(-1.000000007772785), -9.682892240397547, 1e-12, 'acoth just below -1');
+  assertRelativelyClose(functionOf('acoth x')(1e300), 1e-300, 1e-12, 'acoth far out');
+  assertClose(functionOf('acoth x')(1), NaN, 0, 'acoth 1');
+  assertClose(functionOf('acoth x')(-0.5), NaN, 0, 'acoth inside');
+});
+
+test('asech and acosech very close to 0 use ln 2 minus ln |x|', () => {
+  assertRelativelyClose(functionOf('asech x')(1e-310), 714.4945260087141, 1e-12, 'asech 1e-310');
+  assertRelativelyClose(functionOf('acosech x')(1e-310), 714.4945260087141, 1e-12, 'acosech 1e-310');
+  assertRelativelyClose(functionOf('acosech x')(-1e-310), -714.4945260087141, 1e-12, 'acosech -1e-310');
+  assert.ok(Number.isNaN(functionOf('acosech x')(0)), 'acosech 0');
+  assert.ok(Number.isNaN(functionOf('asech x')(0)), 'asech 0');
+});
+
+test('tan, sec, cot and cosec have no value where rounding has grown with the angle (spec 2.3)', () => {
+  assert.ok(Number.isNaN(functionOf('tan x', 'degrees')(341370)), 'tan 341370 degrees');
+  assert.ok(Number.isNaN(functionOf('sec x', 'degrees')(341370)), 'sec 341370 degrees');
+  assert.ok(Number.isNaN(functionOf('cosec x', 'degrees')(336420)), 'cosec 336420 degrees');
+  assert.ok(Number.isNaN(functionOf('cot x', 'degrees')(336420)), 'cot 336420 degrees');
+});
+
+test('tan just short of 90 degrees keeps its value', () => {
+  assertRelativelyClose(functionOf('tan x', 'degrees')(89.999999), 57295779.65774025, 1e-6, 'tan 89.999999 degrees');
+});

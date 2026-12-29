@@ -3,6 +3,14 @@ import type { AngleUnit, BinaryOperator, Expr, FunctionName, Interval, Parameter
 /** Below this, cos or sin counts as zero, so tan, sec, cot and cosec have no value (spec 2.3). */
 const NEAR_ZERO_TOLERANCE = 1e-12;
 
+/** Below this, 1/x is so large that its inverse hyperbolic function is worked out from ln 2 - ln |x| instead. */
+const TINY_MAGNITUDE_LIMIT = 1e-300;
+
+/** Rounding grows with the angle, so a value that should be zero can be this far from zero (spec 2.3). */
+function isNearZero(sineOrCosine: number, angleRadians: number): boolean {
+  return Math.abs(sineOrCosine) < Math.max(NEAR_ZERO_TOLERANCE, 4 * Number.EPSILON * Math.abs(angleRadians));
+}
+
 /** Turns an answer that is infinite into NaN, so NaN spreads and Infinity never reaches a caller (spec 2.3). */
 function checked(value: number): number {
   return Number.isFinite(value) ? value : NaN;
@@ -28,24 +36,24 @@ const FUNCTION_ON_RADIANS: Readonly<Record<FunctionName, (value: number) => numb
   cos: Math.cos,
   tan: (angleRadians) => {
     const cosine = Math.cos(angleRadians);
-    return Math.abs(cosine) < NEAR_ZERO_TOLERANCE ? NaN : Math.sin(angleRadians) / cosine;
+    return isNearZero(cosine, angleRadians) ? NaN : Math.sin(angleRadians) / cosine;
   },
   sec: (angleRadians) => {
     const cosine = Math.cos(angleRadians);
-    return Math.abs(cosine) < NEAR_ZERO_TOLERANCE ? NaN : 1 / cosine;
+    return isNearZero(cosine, angleRadians) ? NaN : 1 / cosine;
   },
   cosec: (angleRadians) => {
     const sine = Math.sin(angleRadians);
-    return Math.abs(sine) < NEAR_ZERO_TOLERANCE ? NaN : 1 / sine;
+    return isNearZero(sine, angleRadians) ? NaN : 1 / sine;
   },
   cot: (angleRadians) => {
     const sine = Math.sin(angleRadians);
-    return Math.abs(sine) < NEAR_ZERO_TOLERANCE ? NaN : Math.cos(angleRadians) / sine;
+    return isNearZero(sine, angleRadians) ? NaN : Math.cos(angleRadians) / sine;
   },
   asin: Math.asin,
   acos: Math.acos,
   atan: Math.atan,
-  asec: (value) => Math.acos(1 / value),
+  asec: inverseSecant,
   acosec: (value) => Math.asin(1 / value),
   acot: inverseCotangent,
   sinh: Math.sinh,
@@ -53,13 +61,13 @@ const FUNCTION_ON_RADIANS: Readonly<Record<FunctionName, (value: number) => numb
   tanh: Math.tanh,
   sech: (value) => 1 / Math.cosh(value),
   cosech: (value) => 1 / Math.sinh(value),
-  coth: (value) => Math.cosh(value) / Math.sinh(value),
+  coth: (value) => 1 / Math.tanh(value),
   asinh: Math.asinh,
   acosh: Math.acosh,
   atanh: Math.atanh,
-  asech: (value) => Math.acosh(1 / value),
-  acosech: (value) => Math.asinh(1 / value),
-  acoth: (value) => Math.atanh(1 / value),
+  asech: inverseSechant,
+  acosech: inverseCosech,
+  acoth: inverseCotanh,
   ln: Math.log,
   abs: Math.abs,
 };
@@ -70,8 +78,40 @@ function inverseCotangent(value: number): number {
   return value > 0 ? Math.atan(1 / value) : Math.atan(1 / value) + Math.PI;
 }
 
-/** Bases 10 and 2 have their own functions, so that log 1000 is exactly 3. */
+/** Between 0 and pi/2 for x >= 1, and pi minus that for x <= -1. Written as atan so it keeps its accuracy just above 1. */
+function inverseSecant(value: number): number {
+  const magnitude = Math.abs(value);
+  if (!(magnitude >= 1)) return NaN;
+  const angleFromZero = Math.atan(Math.sqrt(magnitude - 1) * Math.sqrt(magnitude + 1));
+  return value > 0 ? angleFromZero : Math.PI - angleFromZero;
+}
+
+/** acosh(1/x) for 0 < x <= 1, written so that it keeps its accuracy just below 1. */
+function inverseSechant(value: number): number {
+  if (!(value > 0) || value > 1) return NaN;
+  if (value < TINY_MAGNITUDE_LIMIT) return Math.LN2 - Math.log(value);
+  return Math.log1p(((1 - value) + Math.sqrt((1 - value) * (1 + value))) / value);
+}
+
+/** asinh(1/x), with the sign of x, written from ln 2 - ln |x| when x is so small that 1/x would overflow. */
+function inverseCosech(value: number): number {
+  if (value === 0) return NaN;
+  const magnitude = Math.abs(value);
+  if (magnitude < TINY_MAGNITUDE_LIMIT) return Math.sign(value) * (Math.LN2 - Math.log(magnitude));
+  return Math.asinh(1 / value);
+}
+
+/** atanh(1/x) for |x| > 1, written so that it keeps its accuracy just above 1. */
+function inverseCotanh(value: number): number {
+  const magnitude = Math.abs(value);
+  if (!(magnitude > 1)) return NaN;
+  const halfLogarithm = 0.5 * Math.log1p(2 / (magnitude - 1));
+  return value > 0 ? halfLogarithm : -halfLogarithm;
+}
+
+/** Bases 10 and 2 have their own functions, so that log 1000 is exactly 3. A base must be positive and not 1 (spec 2.3). */
 function logarithm(base: number, value: number): number {
+  if (!(base > 0) || base === 1) return NaN;
   if (base === 10) return Math.log10(value);
   if (base === 2) return Math.log2(value);
   return Math.log(value) / Math.log(base);
