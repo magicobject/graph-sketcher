@@ -1,5 +1,5 @@
-import { isWindowSideUsable } from './link.ts';
 import { constantValue } from './parse.ts';
+import { isWidthWithinZoomLimits } from './view.ts';
 import type { Tool, TransformStep } from './types.ts';
 
 /** What the entry box and the terminal command both understand (docs/spec/3-tools.md, section 8). */
@@ -15,6 +15,9 @@ export type Command =
 const MAX_NUMBER = 1e6;
 const MAX_STRIPS = 100;
 
+/** The command word, which may run straight into a bracket: "translate(3, -2)". */
+const COMMAND_WORD = /^(area|gradient|translate|window|fit|clear|inverse)(?=[\s(]|$)/;
+
 const AREA_HELP = 'Type an area like this: area 0 to 3, or area 0 to 3 with 6 strips.';
 const GRADIENT_HELP = 'Type a gradient like this: gradient at 2.';
 const TRANSLATE_HELP = 'Type a translation like this: translate 3 -2.';
@@ -23,73 +26,75 @@ const STRIPS_HELP = 'Use from 1 to 100 strips.';
 const TOO_BIG_MESSAGE = 'That number is too big for me. Use numbers from -1000000 to 1000000.';
 const WINDOW_SIZE_MESSAGE = 'That window is too wide or too narrow for me.';
 
-type NumberReading =
+/** A number for an area, a gradient or a translation. A number too big for a computer to hold is unreadable, so it gets that command's own help. */
+type LimitedNumber =
   | { readonly kind: 'value'; readonly value: number }
   | { readonly kind: 'unreadable' }
   | { readonly kind: 'too-big' };
 
-/** Anything that is not a command word is something to draw. A first word that is a command, with the rest unusable, says how to type it. */
+/** Anything that is not a command word is something to draw. A command word with the rest unusable says how to type it. */
 export function parseCommand(text: string): Command {
   const normalised = text.trim().toLowerCase();
-  const words = normalised.split(/\s+/);
-  const [first = '', ...rest] = words;
-  const argumentsText = normalised.slice(first.length).trim();
-  if (words.length === 1 && first === 'fit') return { kind: 'fit' };
-  if (words.length === 1 && first === 'clear') return { kind: 'clear' };
-  if (words.length === 1 && first === 'inverse') return { kind: 'use-tool', tool: { kind: 'inverse', stretchAt: null } };
-  if (first === 'area') return parseArea(wordsWithoutAxisLabels(rest));
-  if (first === 'gradient') return parseGradient(wordsWithoutAxisLabels(rest));
-  if (first === 'translate') return parseTranslate(argumentsText);
-  if (first === 'window') return parseWindow(rest);
-  return { kind: 'draw', text };
+  const commandWord = COMMAND_WORD.exec(normalised)?.[1];
+  if (commandWord === undefined) return { kind: 'draw', text };
+  const argumentsText = normalised.slice(commandWord.length).trim();
+  if (commandWord === 'fit') return argumentsText === '' ? { kind: 'fit' } : { kind: 'draw', text };
+  if (commandWord === 'clear') return argumentsText === '' ? { kind: 'clear' } : { kind: 'draw', text };
+  if (commandWord === 'inverse') return argumentsText === '' ? { kind: 'use-tool', tool: { kind: 'inverse', stretchAt: null } } : { kind: 'draw', text };
+  if (commandWord === 'area') return parseArea(argumentsText);
+  if (commandWord === 'gradient') return parseGradient(argumentsText);
+  if (commandWord === 'translate') return parseTranslate(argumentsText);
+  return parseWindow(argumentsText);
 }
 
-/** "area x = 0 to 3" and "gradient at x = 2" may write "x =" before a number. */
-function wordsWithoutAxisLabels(words: readonly string[]): string[] {
-  return words.join(' ').replace(/\bx\s*=\s*/g, ' ').split(/\s+/).filter((word) => word !== '');
-}
-
-/** "0 to 3", "from 0 to 2pi", "0 to 2 with 4 strips". Numbers may have spaces inside: "0 to ln 3". */
-function parseArea(words: readonly string[]): Command {
+/** "0 to 3", "from 0 to 2pi", "0 to 2 with 4 strips", "(0 to 3)". Numbers may have spaces inside: "0 to ln 3". */
+function parseArea(argumentsText: string): Command {
+  const words = wordsOf(argumentsText, true);
+  if (words === null) return notUnderstood(AREA_HELP);
   const body = words[0] === 'from' ? words.slice(1) : words;
   const toIndex = body.indexOf('to');
   if (toIndex < 1) return notUnderstood(AREA_HELP);
   const afterTo = body.slice(toIndex + 1);
   const withIndex = afterTo.indexOf('with');
-  const fromReading = readLimitedNumber(body.slice(0, toIndex).join(' '));
-  const toReading = readLimitedNumber((withIndex < 0 ? afterTo : afterTo.slice(0, withIndex)).join(' '));
-  if (fromReading.kind === 'too-big' || toReading.kind === 'too-big') return notUnderstood(TOO_BIG_MESSAGE);
-  if (fromReading.kind === 'unreadable' || toReading.kind === 'unreadable') return notUnderstood(AREA_HELP);
+  const from = readLimitedNumber(body.slice(0, toIndex).join(' '));
+  const to = readLimitedNumber((withIndex < 0 ? afterTo : afterTo.slice(0, withIndex)).join(' '));
+  if (from.kind === 'too-big' || to.kind === 'too-big') return notUnderstood(TOO_BIG_MESSAGE);
+  if (from.kind === 'unreadable' || to.kind === 'unreadable') return notUnderstood(AREA_HELP);
   const strips = withIndex < 0 ? null : readStrips(afterTo.slice(withIndex + 1));
   if (strips === 'malformed') return notUnderstood(AREA_HELP);
   if (strips === 'out-of-range') return notUnderstood(STRIPS_HELP);
-  return { kind: 'use-tool', tool: { kind: 'area', from: fromReading.value, to: toReading.value, strips, against: null } };
+  return { kind: 'use-tool', tool: { kind: 'area', from: from.value, to: to.value, strips, against: null } };
 }
 
 /** The words after "with": a whole number from 1 to 100, then "strips" (or "strip"). */
 function readStrips(words: readonly string[]): number | 'malformed' | 'out-of-range' {
   const lastWord = words[words.length - 1];
   if (lastWord !== 'strips' && lastWord !== 'strip') return 'malformed';
-  const reading = readNumberText(words.slice(0, -1).join(' '));
-  if (reading.kind === 'unreadable') return 'malformed';
-  if (reading.kind === 'too-big' || !Number.isInteger(reading.value) || reading.value < 1 || reading.value > MAX_STRIPS) return 'out-of-range';
-  return reading.value;
+  const count = readNumberText(words.slice(0, -1).join(' '));
+  if (count === null) return 'malformed';
+  if (!Number.isInteger(count) || count < 1 || count > MAX_STRIPS) return 'out-of-range';
+  return count;
 }
 
-function parseGradient(words: readonly string[]): Command {
-  if (words[0] !== 'at') return notUnderstood(GRADIENT_HELP);
-  const reading = readLimitedNumber(words.slice(1).join(' '));
-  if (reading.kind === 'too-big') return notUnderstood(TOO_BIG_MESSAGE);
-  if (reading.kind === 'unreadable') return notUnderstood(GRADIENT_HELP);
-  return { kind: 'use-tool', tool: { kind: 'gradient', at: reading.value, chord: null } };
+/** "gradient at 2", "gradient at x = 2", "gradient(at 2)". */
+function parseGradient(argumentsText: string): Command {
+  const words = wordsOf(argumentsText, true);
+  if (words === null || words[0] !== 'at') return notUnderstood(GRADIENT_HELP);
+  const at = readLimitedNumber(words.slice(1).join(' '));
+  if (at.kind === 'too-big') return notUnderstood(TOO_BIG_MESSAGE);
+  if (at.kind === 'unreadable') return notUnderstood(GRADIENT_HELP);
+  return { kind: 'use-tool', tool: { kind: 'gradient', at: at.value, chord: null } };
 }
 
-/** "translate 3 -2", "translate 3, -2" and "translate (3, -2)". With a comma, each number may have spaces inside. */
+/** "translate 3 -2", "translate 3, -2", "translate(3, -2)" and "translate (1+2)/3, 1". Brackets outside everything are read as a number's own. */
 function parseTranslate(argumentsText: string): Command {
-  const withoutBrackets = argumentsText.replace(/[()]/g, ' ').trim();
-  const numberTexts = withoutBrackets.includes(',') ? withoutBrackets.split(',').map((part) => part.trim()) : withoutBrackets.split(/\s+/);
+  const inside = withoutOuterBrackets(argumentsText);
+  const commaPieces = splitOutsideBrackets(inside, isComma);
+  if (commaPieces === null) return notUnderstood(TRANSLATE_HELP);
+  const numberTexts = commaPieces.length > 1 ? commaPieces : splitAtSpaces(inside);
+  if (numberTexts === null || numberTexts.length !== 2) return notUnderstood(TRANSLATE_HELP);
   const [rightText = '', upText = ''] = numberTexts;
-  if (numberTexts.length !== 2 || rightText === '' || upText === '') return notUnderstood(TRANSLATE_HELP);
+  if (rightText === '' || upText === '') return notUnderstood(TRANSLATE_HELP);
   const right = readLimitedNumber(rightText);
   const up = readLimitedNumber(upText);
   if (right.kind === 'too-big' || up.kind === 'too-big') return notUnderstood(TOO_BIG_MESSAGE);
@@ -98,18 +103,16 @@ function parseTranslate(argumentsText: string): Command {
   return { kind: 'use-tool', tool: { kind: 'transform', steps: [step] } };
 }
 
-/** "window -5 to 5": the x range. Its width and its distance from 0 follow the same limits as a link (docs/spec/5-architecture.md). */
-function parseWindow(words: readonly string[]): Command {
+/** "window -5 to 5": the x range, with the zoom limits of spec 2.10. */
+function parseWindow(argumentsText: string): Command {
+  const words = wordsOf(argumentsText, false);
+  if (words === null) return notUnderstood(WINDOW_HELP);
   const toIndex = words.indexOf('to');
   if (toIndex < 1) return notUnderstood(WINDOW_HELP);
-  const leftReading = readNumberText(words.slice(0, toIndex).join(' '));
-  const rightReading = readNumberText(words.slice(toIndex + 1).join(' '));
-  if (leftReading.kind === 'unreadable' || rightReading.kind === 'unreadable') return notUnderstood(WINDOW_HELP);
-  if (leftReading.kind === 'too-big' || rightReading.kind === 'too-big') return notUnderstood(WINDOW_SIZE_MESSAGE);
-  const left = leftReading.value;
-  const right = rightReading.value;
-  if (!(left < right)) return notUnderstood(WINDOW_HELP);
-  if (!isWindowSideUsable(right - left, Math.max(Math.abs(left), Math.abs(right)))) return notUnderstood(WINDOW_SIZE_MESSAGE);
+  const left = readNumberText(words.slice(0, toIndex).join(' '));
+  const right = readNumberText(words.slice(toIndex + 1).join(' '));
+  if (left === null || right === null || !(left < right)) return notUnderstood(WINDOW_HELP);
+  if (!isWidthWithinZoomLimits(right - left, Math.max(Math.abs(left), Math.abs(right)))) return notUnderstood(WINDOW_SIZE_MESSAGE);
   return { kind: 'set-window', left, right };
 }
 
@@ -117,17 +120,73 @@ function notUnderstood(message: string): Command {
   return { kind: 'not-understood', message };
 }
 
-/** A number typed in a command: "3", "-1.5", "2pi", "3/2", "ln 3". Unreadable text and values that are not finite are reported apart. */
-function readNumberText(text: string): NumberReading {
-  const value = constantValue(text);
-  if (value === null) return { kind: 'unreadable' };
-  if (!Number.isFinite(value)) return { kind: 'too-big' };
-  return { kind: 'value', value };
+/** The words of the arguments, split at spaces outside brackets; with allowsAxisLabel, "x =" is removed first. Null when the brackets do not match. */
+function wordsOf(argumentsText: string, allowsAxisLabel: boolean): string[] | null {
+  const inside = withoutOuterBrackets(argumentsText);
+  return splitAtSpaces(allowsAxisLabel ? inside.replace(/\bx\s*=\s*/g, ' ') : inside);
 }
 
-/** A number for an area, a gradient or a translation: from -1000000 to 1000000. */
-function readLimitedNumber(text: string): NumberReading {
-  const reading = readNumberText(text);
-  if (reading.kind === 'value' && Math.abs(reading.value) > MAX_NUMBER) return { kind: 'too-big' };
-  return reading;
+/** One pair of brackets round everything after the command word is ignored: only when the first bracket's partner is the last character. */
+function withoutOuterBrackets(text: string): string {
+  return isOuterBracketPair(text) ? text.slice(1, -1) : text;
+}
+
+function isOuterBracketPair(text: string): boolean {
+  if (!text.startsWith('(') || !text.endsWith(')')) return false;
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (character === '(') depth += 1;
+    if (character === ')') {
+      depth -= 1;
+      if (depth === 0) return index === text.length - 1;
+    }
+  }
+  return false;
+}
+
+function isComma(character: string): boolean {
+  return character === ',';
+}
+
+function isSpace(character: string): boolean {
+  return /\s/.test(character);
+}
+
+/** Splits at each separator outside every bracket, trimming each piece (empty pieces are kept). Null when the brackets do not match. */
+function splitOutsideBrackets(text: string, isSeparator: (character: string) => boolean): string[] | null {
+  const pieces: string[] = [];
+  let depth = 0;
+  let pieceStart = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text.charAt(index);
+    if (character === '(') depth += 1;
+    else if (character === ')') {
+      depth -= 1;
+      if (depth < 0) return null;
+    } else if (depth === 0 && isSeparator(character)) {
+      pieces.push(text.slice(pieceStart, index).trim());
+      pieceStart = index + 1;
+    }
+  }
+  if (depth !== 0) return null;
+  pieces.push(text.slice(pieceStart).trim());
+  return pieces;
+}
+
+/** Words split at spaces outside brackets, with no empty words. Null when the brackets do not match. */
+function splitAtSpaces(text: string): string[] | null {
+  return splitOutsideBrackets(text, isSpace)?.filter((piece) => piece !== '') ?? null;
+}
+
+/** A number typed in a command: "3", "-1.5", "2pi", "3/2", "ln 3", "(1+2)/3". Null when it cannot be read or is not finite. */
+function readNumberText(text: string): number | null {
+  const value = constantValue(text);
+  return value !== null && Number.isFinite(value) ? value : null;
+}
+
+function readLimitedNumber(text: string): LimitedNumber {
+  const value = readNumberText(text);
+  if (value === null) return { kind: 'unreadable' };
+  return Math.abs(value) > MAX_NUMBER ? { kind: 'too-big' } : { kind: 'value', value };
 }

@@ -5,6 +5,8 @@ import { PARAMETER_NAMES, type AngleUnit, type AppState, type Level, type Parame
 
 const LINK_VERSION = '1';
 const MAX_LINES = 6;
+/** A link longer than this is ignored as a whole, before anything else is done with it (spec 5.2). */
+const MAX_LINK_CHARACTERS = 20000;
 const MAX_LINE_CHARACTERS = 200;
 const MAX_SELECTED_LINE = 5;
 const MAX_NUMBER = 1e6;
@@ -20,10 +22,11 @@ const MIN_WINDOW_SIDE_RATIO = 1e-10;
 /** Longer than any number a link can use; checked first so a huge value costs nothing to reject. */
 const MAX_NUMBER_TEXT_LENGTH = 64;
 const DECIMAL_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
-/** Control characters and characters that change the direction of text. A line shows them as a space. */
-const CONTROL_OR_DIRECTION_CHARACTER = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-/** What an address must escape: the separators, the escape character, spaces, and the characters above. Commas, = + ^ | and brackets stay readable. */
-const CHARACTER_TO_ESCAPE = /[%&#\s\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+/** Control characters and characters that change the direction of text, U+061C among them. A line shows them as a space; a link escapes them. */
+const CONTROL_OR_DIRECTION_CHARACTERS = '\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069';
+const CONTROL_OR_DIRECTION_CHARACTER = new RegExp(`[${CONTROL_OR_DIRECTION_CHARACTERS}]`, 'g');
+/** What an address must escape: the separators, the escape character, spaces, the quote, angle brackets and backtick (which could end a link early when pasted), and the characters above. Commas, = + ^ | and brackets stay readable. */
+const CHARACTER_TO_ESCAPE = new RegExp(`[%&#\\s"<>\`${CONTROL_OR_DIRECTION_CHARACTERS}]`, 'g');
 
 type NameValuePair = readonly [name: string, value: string];
 type LinkValues = Map<string, string[]>;
@@ -39,7 +42,7 @@ export function encodeState(state: AppState): string {
   const pairs: NameValuePair[] = [['v', LINK_VERSION]];
   if (state.level !== 'a-level') pairs.push(['level', state.level]);
   if (state.angleUnit !== defaultAngleUnitFor(state.level)) pairs.push(['unit', state.angleUnit === 'degrees' ? 'deg' : 'rad']);
-  for (const line of state.lines) pairs.push(['line', line]);
+  for (const line of state.lines.slice(0, MAX_LINES)) pairs.push(['line', cutToLineLength(line)]);
   if (state.selectedLine !== 0) pairs.push(['selected', String(state.selectedLine)]);
   for (const name of PARAMETER_NAMES) {
     const value = state.parameters[name];
@@ -57,6 +60,7 @@ export function encodeState(state: AppState): string {
 
 /** Treats the text as untrusted: a part that is wrong falls back to its default, and it never throws. */
 export function decodeState(hash: string): AppState {
+  if (hash.length > MAX_LINK_CHARACTERS) return defaultState();
   const values = readLinkValues(hash);
   const version = firstValue(values, 'v');
   if (version !== undefined && version !== LINK_VERSION) return defaultState();
@@ -160,9 +164,14 @@ function readLimitedNumber(text: string | undefined): number | null {
   return readNumberWithin(text, -MAX_NUMBER, MAX_NUMBER);
 }
 
-/** A line as typed: at most 200 characters (counted as characters, so a cut never splits a pair), with control and direction characters shown as spaces. */
+/** At most 200 characters, counted as characters, so a cut never splits a pair. */
+function cutToLineLength(text: string): string {
+  return Array.from(text.slice(0, MAX_LINE_CHARACTERS * 2)).slice(0, MAX_LINE_CHARACTERS).join('');
+}
+
+/** A line as read from a link: cut, then control and direction characters shown as spaces. */
 function cleanLine(text: string): string {
-  return Array.from(text.slice(0, MAX_LINE_CHARACTERS * 2)).slice(0, MAX_LINE_CHARACTERS).join('').replace(CONTROL_OR_DIRECTION_CHARACTER, ' ');
+  return cutToLineLength(text).replace(CONTROL_OR_DIRECTION_CHARACTER, ' ');
 }
 
 function readParameters(values: LinkValues): ParameterValues {

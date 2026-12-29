@@ -66,9 +66,11 @@ test('a number too big for a command is said so, and a window too wide is named 
   assert.deepEqual(parseCommand('window 0 to 10^15'), { kind: 'not-understood', message: 'That window is too wide or too narrow for me.' });
 });
 
-test('a window is ordered, and its width is from 1e-7 to 1e8', () => {
-  assert.deepEqual(parseCommand('window 0 to 100000000'), { kind: 'set-window', left: 0, right: 1e8 });
-  assert.deepEqual(parseCommand('window 0 to 0.0000001'), { kind: 'set-window', left: 0, right: 1e-7 });
+test('a window is ordered, and its width is from the zoom limits of 1e-6 to 1e7', () => {
+  assert.deepEqual(parseCommand('window 0 to 10000000'), { kind: 'set-window', left: 0, right: 1e7 });
+  assert.deepEqual(parseCommand('window 0 to 0.000001'), { kind: 'set-window', left: 0, right: 1e-6 });
+  assert.equal(parseCommand('window 0 to 0.0000009').kind, 'not-understood');
+  assert.equal(parseCommand('window 0 to 10000001').kind, 'not-understood');
 });
 
 test('words that are not commands are drawn, even if they start with a command word', () => {
@@ -93,4 +95,35 @@ test('an enormous command with a command word is still answered quickly', () => 
 
 test('gradient at a number has no chord', () => {
   assert.deepEqual(parseCommand('Gradient at 2'), { kind: 'use-tool', tool: { kind: 'gradient', at: 2, chord: null } });
+});
+
+test('odd brackets: one outer pair is removed, and the rest belong to numbers', () => {
+  assert.deepEqual(parseCommand('translate (1)+(2), 3'), { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 3, up: 3 }] } });
+  assert.deepEqual(parseCommand('translate 1 (2)'), { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 1, up: 2 }] } });
+  assert.deepEqual(parseCommand('translate (1, 2)'), { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 1, up: 2 }] } });
+});
+
+test('odd brackets that do not match, or that hide a separator, get the help message', () => {
+  const notUnderstood = [
+    'translate ((3, -2))', 'translate (3, -2', 'translate (3, -2))', 'translate (1+2)(3)', 'translate ()', 'translate ((1, 2))',
+    'translate (1, 2), 3', 'area(0)to(3)', 'area (0 to 3) to 4', 'gradient(at(2))', 'window(-5)to(5)', 'window (-5 to 5',
+  ];
+  for (const text of notUnderstood) assert.equal(parseCommand(text).kind, 'not-understood', text);
+});
+
+test('the command word may run into its bracket, and nothing else may', () => {
+  assert.deepEqual(parseCommand('area(0 to 3)'), { kind: 'use-tool', tool: { kind: 'area', from: 0, to: 3, strips: null, against: null } });
+  assert.deepEqual(parseCommand('translate(3, -2)'), { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 3, up: -2 }] } });
+  assert.deepEqual(parseCommand('area0 to 3'), { kind: 'draw', text: 'area0 to 3' });
+  assert.equal(parseCommand('window(-5 to 5) and more').kind, 'not-understood');
+});
+
+test('x = is only read in area and gradient', () => {
+  assert.equal(parseCommand('window x = -5 to 5').kind, 'not-understood');
+});
+
+test('a number too big for a computer to hold gets the command help, and a window too narrow for the zoom is named', () => {
+  assert.deepEqual(parseCommand('window 10^400 to 1'), { kind: 'not-understood', message: 'Type a window like this: window -5 to 5.' });
+  assert.deepEqual(parseCommand('window 1000 to 1000.0005'), { kind: 'set-window', left: 1000, right: 1000.0005 });
+  assert.deepEqual(parseCommand('window 10^6 to 10^6+0.0005'), { kind: 'not-understood', message: 'That window is too wide or too narrow for me.' });
 });

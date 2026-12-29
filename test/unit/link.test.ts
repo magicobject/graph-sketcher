@@ -48,9 +48,10 @@ test('a line is cut to 200 characters and never split inside a character', () =>
 
 test('an enormous number is refused quickly, and a long run of digits cannot make decoding slow', () => {
   const started = Date.now();
-  const digits = `${'1'.repeat(1_000_000)}x`;
-  assert.equal(decodeState(`#at=${digits}&tool=inverse`).tool.kind, 'inverse');
+  const digits = `${'1'.repeat(19_000)}x`;
+  assert.deepEqual(decodeState(`#at=${digits}&tool=inverse`).tool, { kind: 'inverse', stretchAt: null });
   assert.deepEqual(decodeState(`#a=${digits}`).parameters, {});
+  assert.deepEqual(decodeState(`#at=${'1'.repeat(1_000_000)}&tool=inverse`), defaultState());
   assert.ok(Date.now() - started < 2000, 'decoding a huge number took too long');
 });
 
@@ -107,7 +108,7 @@ test('transform steps: bad ones are dropped, the count stops at 8, and a factor 
   assert.deepEqual(decodeState('#tool=transform&step=sx,0&step=move,1&step=move,1,2&step=bogus&step=sy,2&step=rx,1&step=recip').tool, {
     kind: 'transform', steps: [{ kind: 'translate', right: 1, up: 2 }, { kind: 'stretch-y', factor: 2 }, { kind: 'reciprocal' }],
   });
-  const flood = decodeState(`#tool=transform&${'step=ry&'.repeat(5000)}step=recip`).tool;
+  const flood = decodeState(`#tool=transform&${'step=ry&'.repeat(2000)}step=recip`).tool;
   assert.ok(flood.kind === 'transform' && flood.steps.length === 8);
   assert.deepEqual(decodeState('#tool=transform').tool, { kind: 'transform', steps: [] });
 });
@@ -265,4 +266,24 @@ test('three thousand random valid states come back the same, directly and throug
       assert.deepEqual(decodeState(url.hash), state, described);
     }
   }
+});
+
+test('a link over 20,000 characters is ignored as a whole, and one of exactly 20,000 is read', () => {
+  const padding = 'y'.repeat(20_000 - '#line=x&other='.length);
+  assert.deepEqual(decodeState(`#line=x&other=${padding}`).lines, ['x']);
+  assert.deepEqual(decodeState(`#line=x&other=${padding}y`), defaultState());
+});
+
+test('encoding writes at most six lines, each cut to 200 characters as decoding cuts them', () => {
+  const state: AppState = { ...defaultState(), lines: Array.from({ length: 8 }, (_, index) => `${index}${'z'.repeat(300)}`) };
+  const decoded = decodeState(encodeState(state));
+  assert.equal(decoded.lines.length, 6);
+  assert.deepEqual(decoded.lines, state.lines.slice(0, 6).map((line) => line.slice(0, 200)));
+});
+
+test('a quote, angle brackets, a backtick and the Arabic letter mark are escaped in a link, and round-trip', () => {
+  const state: AppState = { ...defaultState(), lines: ['a"b<c>d`e\u061cf'] };
+  const link = encodeState(state);
+  assert.doesNotMatch(link, /["<>`\u061c]/);
+  assert.deepEqual(decodeState(link).lines, ['a"b<c>d`e f']);
 });
