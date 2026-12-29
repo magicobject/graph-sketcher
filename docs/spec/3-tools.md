@@ -1,0 +1,128 @@
+# Spec 3: the tools
+
+Five tools. One is in use at a time, on the **selected** curve. Codes like `T3` are acceptance criteria: each has a browser test with the same code.
+
+Everywhere: numbers are exact when `recogniseExact` finds a form, otherwise `≈` and 3 significant figures. Every drag can also be done with the arrow keys and by typing a number.
+
+**Which tools work on what.** A tool that does not work is greyed out, and choosing it says why in one line.
+
+| Curve | Explore | Transform | Inverse | Gradient | Area |
+|---|---|---|---|---|---|
+| `y = ...` | yes | yes | yes | yes | yes |
+| `r = ...` | yes, no key features | no | no | no | yes (P4) |
+| `x = ...`, parametric, any other equation, region, point, `θ = ...` | drawn and labelled with its equation; no key features | no | no | no | no |
+
+In release 1 only Explore exists. The other tabs are not shown, and the commands for them say "This is coming soon".
+
+## 1. Explore (E)
+
+- **E1** Typing a curve draws it as it is typed. There is no "draw" button.
+- **E2** The equation is shown back set out as proper maths, next to what was typed.
+- **E3** A "Did you mean" offer appears under the box. One tap uses it.
+- **E4** A mistake is explained in words by the box, the part at fault is marked, and the last good graph stays.
+- **E5** Each key feature has a dot or a dashed line, and a label. On the selected curve the label says what it is, where there is room: "min (2, -1)". Tapping a label or dot says it in full: "Minimum point (2, -1)".
+- **E6** The box edits the **selected** curve. "Add a curve" starts an empty one and selects it. Tapping a curve, or its row in the list, selects it; the selected row has a tick and a thick edge. Up to 6 curves, each with its own colour **and** its own line style. Where two `y = ...` curves meet, the points are marked. Other kinds are not marked in releases 1 and 2.
+- **E7** A letter such as `a` makes a slider appear, from -5 to 5, with its ends editable. A play button moves it.
+- **E8** Tracing: tap the curve to put a dot on it, then drag the dot along to read the coordinates. It stops at features on the way.
+- **E9** Fit chooses a window that shows every feature found between -10 and 10 (0 to 360 for trig in degrees, -2π to 2π for trig in radians), with a margin of 15%. If there are no features, it is -10 to 10. Polar curves and circles always get equal scales.
+- **E10** Whenever a curve has a trig function in it, a "Degrees | Radians" switch is shown on the graph.
+
+## 2. Sketch style (K)
+
+- **K1** One switch. The grid, scales and unlabelled dots go. The axes stay, with arrows, x, y and O.
+- **K2** What stays: the curve, dashed asymptotes with their equations, and exact coordinates of roots, the y-intercept and turning points. Coordinates only, without "max" or "min", as in an exam.
+- **K3** Labels never cover each other or the curve. If there is no room, the label moves away with a thin line to its point.
+- **K4** Print gives one clean page: the sketch, its equation, nothing else. A second choice prints blank axes to sketch on.
+
+## 3. Transform (T)
+
+- **T1** Buttons under the word "Add" add a step: Translate, Stretch, Reflect (each then asks which direction or axis), More. A-level adds |f(x)| and f(|x|). Further adds 1/f(x). (Every level can reach all of them under "More".)
+- **T2** The original stays as a thinner grey curve with the label "original". The new one is drawn on top.
+- **T3** Dragging the curve translates it, snapping to whole numbers and halves (to multiples of π/6 or 30° across, for trig). If the last step is a translation, it changes that one.
+- **T4** Each step shows its notation and its words: `y = f(x - 3)`, "Translation 3 units right". A translation also shows its vector.
+- **T5** The new equation is shown, simplified.
+- **T6** One marked point, with its image, shows where a point goes: (2, -1) → (5, 1). The student can move it.
+- **T7** Each step is a row with its numbers in boxes that can be typed in, and buttons Remove, Move up and Move down. When a different order gives a different curve, the app says so: "The order matters here."
+- **T8** Changes inside the bracket get this note the first time: "Changes to x work the opposite way round to what you might expect: x - 3 moves the graph right."
+- **T9** With reduced motion off, a step moves the curve into place over 0.4 seconds.
+
+## 4. Inverse (I)
+
+- **I1** Draws y = x, and the reflection of the curve in it.
+- **I2** A point on the curve and its image move together: (2, 5) ↔ (5, 2), joined by a line that meets y = x at a right angle. The scales are equal while this tool is in use, or the reflection would look wrong.
+- **I3** If the curve is one-to-one on the part shown, it says exactly that, and names the inverse f^-1.
+- **I4** If not, the reflection is dashed, and the app says "Some x-values would have two answers, so this is not a function." It offers each one-to-one stretch as a button: "Use x ≥ 2".
+- **I5** Shows the formula when there is one, and the domain and range of f and f^-1, side by side, swapped.
+- **I6** When there is a function machine, it can be run forwards with a number, and then backwards.
+
+## 5. Gradient (G)
+
+- **G1** A point on the curve with its tangent. Drag it along the curve. The gradient is shown as a number.
+- **G2** As it moves, it leaves a trail: the gradient graph is drawn on the same axes in the "derived graph" style (spec 4.4), labelled "gradient". "Draw it all" completes it.
+- **G3** The derivative's equation is hidden behind "Show f'(x)", so a student can guess first.
+- **G4** Parts of the curve with positive, negative and zero gradient can be shown by colour and by the words increasing, decreasing, stationary.
+- **G5** Tangent and normal: their equations, in the form y = mx + c (x = k for an upright one).
+- **G6** Chord mode: a second point at distance h, with the gradient of the chord. Drag h to 0 and watch it settle: differentiation from first principles. At 0 itself the app shows the tangent and says there is no chord there.
+- **G7** Trig in degrees: "In calculus, angles are in radians. Here the gradient of sin x is (π/180) cos x." with a "Use radians" button.
+- **G8** f''(x) can be shown too. Where there is no gradient (a corner, an end), it says why.
+
+## 6. Area (A)
+
+- **A1** Two handles on the x-axis, with tags "from" and "to". Dragging them shades between the curve and the axis. They may meet or cross.
+- **A2** Above the axis is blue. Below is orange with stripes. Each region is labelled with its size, on a white plate: "area 2". Below the axis there is a second line: "counts as -2". An area is never written as a negative number. If a region is too small for its label, the label sits beside it with a thin line.
+- **A3** Four numbers, always together and always in view: **Area above the x-axis**, **Area below the x-axis**, **Integral (above - below)**, **Total area (above + below)**. Only the integral has the strong navy background. From A-level it is also written with the integral sign and its limits.
+- **A4** When some area is below, one sentence explains it: "The integral counts area below the axis as negative, so here 2 - 2 = 0. The total area is 4."
+- **A5** Running total: a second graph, of the integral from the left handle to x, drawn as the right handle moves. It is on the same axes in the "derived graph" style, labelled "running total", with a dot straight above or below the right handle. It goes down while the curve is below the axis. A switch turns it off. It is on by default, but not at GCSE.
+- **A6** Limits can be typed (`2π`, `ln 3`) and snap to roots and whole numbers.
+- **A7** Limits the wrong way round are allowed. The integral changes sign and the app says so.
+- **A8** A refusal says why and where: "The curve has an asymptote at x = 0, so I can't give an area across it." No number is shown.
+- **A9** A choice, "Area between this curve and: the x-axis / curve 2 / ...", gives the area between two curves with the same four numbers. "Above the x-axis" becomes "where this curve is higher".
+- **A10** Strips: 1 to 100 trapeziums, with the estimate, the value it is compared with, and "overestimate" or "underestimate". It says why when the curve bends the same way all along (upwards or downwards), and otherwise gives no reason.
+- **A11** The app never prints a formula for an integral. It does not do symbolic integration.
+- **A12** Trig in degrees: the same offer to use radians as G7.
+
+## 7. Polar curves (P)
+
+- **P1** Polar grid: circles and rays, with angles in π.
+- **P2** A play button draws the curve with a turning ray, showing θ and r as it goes.
+- **P3** The part with r < 0 is dashed, with "r is negative here: the point is on the opposite side". It can be hidden.
+- **P4** The area tool gives two rays to drag. It shades the sector and shows ½∫r² dθ. If the range goes round more than once, or crosses r = 0, it says some area may be counted twice.
+- **P5** Tracing shows (r, θ) and (x, y) together.
+- **P6** Transform, inverse and gradient are not offered for polar curves. The app says which tools are.
+
+## 8. Commands (C)
+
+The entry box understands these words. Anything else is a curve.
+
+| Command | Does |
+|---|---|
+| `area 0 to 3`, `area from 0 to 2π`, `area 0 to 2 with 4 strips` | Area tool |
+| `gradient at 2` | Gradient tool |
+| `inverse` | Inverse tool |
+| `translate 3 -2` | Transform tool with that one step |
+| `window -5 to 5` | Sets the x range |
+| `fit`, `clear` | Fit the curves; remove everything (can be undone) |
+
+- **C1** `/` puts the cursor in the box from anywhere. `?` lists the commands and keys. Single-key shortcuts can be turned off in that list.
+- **C2** Undo and redo cover every change, 100 deep. Ctrl+Z and Ctrl+Y, and buttons.
+- Numbers in commands go through `constantValue` (spec 1.1) and have no spaces inside: `2pi`, `-1.5`, `3/2`. A command with a word missing is treated as a curve, not an error, so `area` alone goes to the parser.
+
+## 9. From a terminal (L)
+
+```
+sketch "y = x^2 - 4" "y = x" "area 0 to 3" --level a-level
+```
+
+- **L1** Opens the default browser with those curves and that tool. With nothing after it, opens the empty app.
+- The live address is `https://mathscourses.uk/graph-sketcher/`. Until it is live, `sketch` behaves as if `--local` were given.
+- **L2** `--degrees`, `--radians`, `--level gcse|a-level|further`, `--sketch`, `--print` (prints the address, opens nothing), `--local` (uses `dist/index.html` on this computer, as a `file:` address; says to run `npm run build` if it is not there), `--help`.
+- **L3** Mistakes are explained in the terminal and nothing opens. Each curve is checked with the same parser as the app.
+- **L4** Starts the browser without a shell, so nothing typed can run as a command: `rundll32 url.dll,FileProtocolHandler` on Windows, `open` on a Mac, `xdg-open` on Linux.
+- **L5** Installed with `npm link` in this folder. It is not published to npm.
+
+## 10. Links (S)
+
+- **S1** The address always holds the whole state. Copying it, or the Share button, shares the graph.
+- **S2** A link can hold curves and settings, never free text such as a title or message. So nobody can use one to put words in front of a child. A line in a link that is not understood is shown as "A line in this link could not be read", without repeating it.
+- Slider ranges, the marked point in Transform, and what is open on screen are left out of links on purpose.
+- **S3** A bad link opens what it can and never breaks the page.

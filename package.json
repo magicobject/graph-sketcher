@@ -1,0 +1,18 @@
+{
+  "name": "graph-sketcher",
+  "version": "0.0.0",
+  "description": "A graph sketching app for GCSE, A-level and Further Maths, in the browser",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "typecheck": "tsc",
+    "test:unit": "node --test \"test/**/*.test.ts\"",
+    "test": "npm run typecheck && npm run test:unit",
+    "fixtures": "python fixtures/generate.py && node test/support/write-checksums.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import functions from '../../fixtures/functions.json' with { type: 'json' };
+import { differentiate, simplify } from '../../src/core/differentiate.ts';
+import { compile } from '../../src/core/evaluate.ts';
+import { expandReferences, restrictTo } from '../../src/core/references.ts';
+import type { AngleUnit, Expr } from '../../src/core/types.ts';
+import { packageTest } from '../support/package-test.ts';
+import { assertClose, assertSameFunction, bodyOf } from '../support/helpers.ts';
+
+for (const { text, unit, samples } of functions) {
+  packageTest('WP3', `gradient of ${text} (${unit})`, () => {
+    const gradient = compile(differentiate(bodyOf(text, unit as AngleUnit), 'x'), 'x', {});
+    for (const { x, gradient: expected } of samples) assertClose(gradient(x), expected, 1e-9, `${text} at ${x}`);
+  });
+}
+
+packageTest('WP3', 'no gradient at a corner', () => assertClose(compile(differentiate(bodyOf('|x - 2|'), 'x'), 'x', {})(2), NaN, 0, 'corner'));
+
+packageTest('WP3', 'simplify keeps every value, and keeps a gap as a gap', () => {
+  for (const { text, unit, samples, undefinedAt } of functions) {
+    const tidied = compile(simplify(bodyOf(text, unit as AngleUnit)), 'x', {});
+    for (const { x, y } of samples) assertClose(tidied(x), y, 1e-11, text);
+    for (const x of undefinedAt) assertClose(tidied(x), NaN, 0, text);
+  }
+  assertClose(compile(simplify(bodyOf('(x^2 - 1)/(x - 1)')), 'x', {})(1), NaN, 0, 'a hole must not be cancelled away');
+  assertClose(compile(simplify(bodyOf('x/x')), 'x', {})(0), NaN, 0, 'x/x');
+});
+
+packageTest('WP3', 'f(x + 2), f\'(x) and f(f(x)) are expanded; a circle of names is refused', () => {
+  const f = bodyOf('x^3');
+  const expanded = (text: string) => {
+    const result = expandReferences(bodyOf(text), { f });
+    assert.ok(result.ok);
+    return result.expr;
+  };
+  assertSameFunction(expanded('f(x + 2)'), '(x + 2)^3', [-3, 0, 1.5]);
+  assertSameFunction(expanded("f'(x)"), '3x^2', [-3, 0, 1.5]);
+  assertSameFunction(expanded("f'(2x)"), '12x^2', [-3, 0, 1.5]);
+  assertSameFunction(expanded("f''(x)"), '6x', [-3, 0, 1.5]);
+  assertSameFunction(expanded('f(f(x))'), 'x^9', [-1.2, 0, 1.1]);
+  assert.deepEqual(expandReferences(bodyOf('g(x)'), { f }), { ok: false, reason: 'not-defined', name: 'g' });
+  const circle = expandReferences(bodyOf('f(x)'), { f: bodyOf('g(x)'), g: bodyOf('f(x)') });
+  assert.ok(!circle.ok && circle.reason === 'circular');
+  const huge = expandReferences(bodyOf('f(f(f(f(f(f(f(f(x))))))))'), { f: bodyOf('x^3 + x^2 + x + 1') });
+  assert.ok(!huge.ok && huge.reason === 'too-big');
+});
+
+packageTest('WP3', 'the gradient of f in degrees keeps its π/180', () => {
+  const result = expandReferences(bodyOf("f'(x)", 'degrees'), { f: bodyOf('sin x', 'degrees') });
+  assert.ok(result.ok);
+  assertClose(compile(result.expr, 'x', {})(60), Math.PI / 360, 1e-12, 'gradient of sin x at 60 degrees');
+});
+
+packageTest('WP3', 'a domain travels with the curve', () => {
+  const f = restrictTo(bodyOf('x^2'), { from: 0, to: Infinity, includesFrom: true, includesTo: false });
+  const moved = expandReferences(bodyOf('f(x + 2)'), { f });
+  assert.ok(moved.ok);
+  const value = compile(moved.expr, 'x', {});
+  assert.deepEqual([value(-3), value(-2), value(1)], [NaN, 0, 9]);
+  const gradient = compile(differentiate(f, 'x'), 'x', {});
+  assert.deepEqual([gradient(-1), gradient(3)], [NaN, 6]);
+});
+
+packageTest('WP3', 'a derivative is as short as a student would write it', () => {
+  const partsIn = (expr: Expr): number => 1 + Object.values(expr).reduce<number>((sum, part: unknown) => sum + (isExpr(part) ? partsIn(part) : 0), 0);
+  const isExpr = (part: unknown): part is Expr => typeof part === 'object' && part !== null && 'kind' in part;
+  for (const [typed, written] of [['x^2 - 4x + 3', '2x - 4'], ['x^3 - 3x', '3x^2 - 3'], ['x^4/4', 'x^3'], ['cos x', '-sin(x)'], ['e^(2x)', '2e^(2x)'], ['ln x', '1/x'], ['1/x', '-1/x^2'], ['cosh x', 'sinh(x)']] as const) {
+    assert.equal(partsIn(differentiate(bodyOf(typed), 'x')), partsIn(bodyOf(written)), `${typed} gives ${written}`);
+  }
+});

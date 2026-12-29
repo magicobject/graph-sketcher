@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import areas from '../../fixtures/areas.json' with { type: 'json' };
+import polarAreas from '../../fixtures/polar-areas.json' with { type: 'json' };
+import { areaBetweenCurves, areaUnderCurve, polarArea, runningTotal, trapeziumRule } from '../../src/core/integrate.ts';
+import type { AreaRefusal } from '../../src/core/types.ts';
+import { packageTest } from '../support/package-test.ts';
+import { assertClose, bodyOf } from '../support/helpers.ts';
+
+for (const { text, from, to, regions, above, below, integral, totalArea } of areas) {
+  packageTest('WP7', `areas of ${text} from ${from} to ${to}`, () => {
+    const result = areaUnderCurve(bodyOf(text), {}, from, to);
+    assert.ok(result.ok);
+    assertClose(result.above, above, 1e-9, 'above');
+    assertClose(result.below, below, 1e-9, 'below');
+    assertClose(result.integral, integral, 1e-9, 'integral');
+    assertClose(result.totalArea, totalArea, 1e-9, 'total area');
+    assert.deepEqual(result.regions.map((region) => region.side), regions.map((region) => region.side));
+    regions.forEach((region, index) => {
+      const found = result.regions[index];
+      assertClose(found?.from ?? NaN, region.from, 1e-8, 'left edge');
+      assertClose(found?.to ?? NaN, region.to, 1e-8, 'right edge');
+      assertClose(found?.size ?? NaN, region.size, 1e-9, 'size');
+    });
+  });
+}
+
+const REFUSED: readonly (readonly [string, number, number, AreaRefusal, number | null])[] = [
+  ['1/x', -1, 1, 'asymptote-in-range', 0], ['1/x', 0, 1, 'asymptote-in-range', 0], ['1/(x - 2)^2', 0, 3, 'asymptote-in-range', 2],
+  ['tan x', 0, 3, 'asymptote-in-range', Math.PI / 2], ['tan x', 0, 200, 'asymptote-in-range', Math.PI / 2], ['tanh^-1 x', 0, 1, 'asymptote-in-range', 1],
+  ['sin(1/x)', 0, 1, 'not-accurate-enough', null], ['√x', -1, 4, 'undefined-in-range', -1], ['e^-x', 0, Infinity, 'range-not-finite', null],
+];
+for (const [text, from, to, reason, at] of REFUSED) {
+  packageTest('WP7', `no area is claimed for ${text} from ${from} to ${to}`, () => {
+    const result = areaUnderCurve(bodyOf(text), {}, from, to);
+    assert.ok(!result.ok);
+    assert.equal(result.reason, reason);
+    if (at === null) assert.equal(result.at, null);
+    else assertClose(result.at ?? NaN, at, 1e-6, 'where');
+  });
+}
+
+packageTest('WP7', 'a range of no width has no area', () => {
+  const result = areaUnderCurve(bodyOf('x^2'), {}, 2, 2);
+  assert.ok(result.ok && result.totalArea === 0 && result.integral === 0 && result.regions.length === 0);
+});
+
+packageTest('WP7', 'between two curves, and between two that cross', () => {
+  const simple = areaBetweenCurves(bodyOf('x + 2'), bodyOf('x^2'), {}, -1, 2);
+  assert.ok(simple.ok);
+  assertClose(simple.totalArea, 4.5, 1e-9, 'x + 2 and x^2');
+  const crossing = areaBetweenCurves(bodyOf('x^3'), bodyOf('x'), {}, -1, 1);
+  assert.ok(crossing.ok);
+  assertClose(crossing.integral, 0, 1e-9, 'cancels');
+  assertClose(crossing.totalArea, 0.5, 1e-9, 'does not cancel');
+});
+
+for (const { text, from, to, area } of polarAreas) {
+  packageTest('WP7', `polar area of ${text}`, () => assertClose(polarArea(bodyOf(text), {}, from, to) ?? NaN, area, 1e-9, text));
+}
+
+packageTest('WP7', 'the trapezium rule', () => {
+  const over = trapeziumRule(bodyOf('x^2'), {}, 0, 2, 4);
+  assertClose(over?.estimate ?? NaN, 2.75, 1e-12, 'x^2');
+  assert.equal(over?.verdict, 'overestimate');
+  assert.equal(trapeziumRule(bodyOf('√x'), {}, 0, 4, 4)?.verdict, 'underestimate');
+  assert.equal(trapeziumRule(bodyOf('2x + 3'), {}, 0, 4, 3)?.verdict, 'equal');
+  for (const strips of [0, 1.5, -2, 101, NaN]) assert.equal(trapeziumRule(bodyOf('x^2'), {}, 0, 2, strips), null);
+});
+
+packageTest('WP7', 'the running total follows the integral, down as well as up', () => {
+  const total = runningTotal(bodyOf('sin x'), {}, 0, 2 * Math.PI, 101);
+  assert.equal(total?.length, 101);
+  for (const { x, y } of total ?? []) assertClose(y, 1 - Math.cos(x), 1e-9, `at ${x}`);
+  assert.equal(runningTotal(bodyOf('1/x'), {}, -1, 1, 11), null);
+});
