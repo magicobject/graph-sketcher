@@ -1,0 +1,6 @@
+# Kept for later
+
+Small things found in reviews that did not hold up a merge. Take one out when it is done.
+
+- **Parser: a wrong graph for a moment while typing.** `|x + 1||-x + 2`, before its last bar is typed, is read as one modulus inside another. It corrects itself when the last bar goes in. Using rule 2 of spec 1.4 only when every modulus is closed might fix it, but `|a|x| - b` without its last bar relies on that rule today.
+- **Parser: `√--x`** is refused as "Something is missing here."

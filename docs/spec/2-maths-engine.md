@@ -25,7 +25,9 @@ In degrees, `sin(u)` becomes `sin(u × π/180)` and `sin^-1(u)` becomes `sin^-1(
 
 - Builds nested closures once, then calls them. No code from text.
 - **Every step checks its answer:** a result that is infinite or not real becomes `NaN`, and `NaN` spreads. So `1/(1/x)` has no value at 0.
-- `tan`, `sec`: `NaN` when |cos| < 1e-12. `cot`, `cosec`: the same with sin.
+- `tan`, `sec`: `NaN` when |cos| is less than 1e-12, or than 4 × `Number.EPSILON` × |angle in radians| if that is larger, because rounding grows with the angle. `cot`, `cosec`: the same with sin. So `tan x` in degrees has no value at 90 or at 341370.
+- Logs: no value unless the base is positive and not 1.
+- Each function keeps its accuracy to the ends of its domain and for very large inputs: `coth x` is 1 at x = 1000, not missing.
 - Powers: if the exponent has no variable in it, work it out first, sliders included. If that is a whole number, use the whole-number power, so `x^n` with n = 2 is the full parabola. If the exponent is a fraction of two whole numbers written in the expression (`1/3`, `-2/3`, `(1/3)`), cancel it down. With an odd denominator, a negative base has a real answer: `(-8)^(1/3)` is -2, `(-8)^(2/3)` is 4. Any other exponent with a negative base is `NaN`.
 - `root`: odd degree is real for negatives; even degree is not.
 
