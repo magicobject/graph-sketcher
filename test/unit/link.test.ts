@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeState, defaultState, encodeState } from '../../src/core/link.ts';
-import type { AppState } from '../../src/core/types.ts';
+import type { AppState, Tool, TransformStep } from '../../src/core/types.ts';
 
 const withTool = (tool: AppState['tool']): AppState => ({ ...defaultState(), tool });
 
@@ -25,9 +25,14 @@ test('the first value of a repeated single-value name is used', () => {
   assert.equal(decodeState('#tool=inverse&tool=area').tool.kind, 'inverse');
 });
 
-test('a percent sign that does not begin an escape is ignored, not an error', () => {
-  assert.deepEqual(decodeState('#line=%&line=x%2'), { ...defaultState(), lines: [] });
-  assert.deepEqual(decodeState('#line=%E0%A4%A&line=y'), { ...defaultState(), lines: ['y'] });
+test('a value that cannot be decoded is kept as written, so the line numbers do not shift', () => {
+  assert.deepEqual(decodeState('#line=%&line=x%2').lines, ['%', 'x%2']);
+  assert.deepEqual(decodeState('#line=%E0%A4%A&line=y').lines, ['%E0%A4%A', 'y']);
+  assert.deepEqual(decodeState('#%E0%A4%A=1&line=y').lines, ['y']);
+});
+
+test('control and text-direction characters in a line show as spaces', () => {
+  assert.deepEqual(decodeState('#line=a%0Ab%00%E2%80%AEc%E2%80%8F').lines, ['a b  c ']);
 });
 
 test('plus signs, equals signs and empty pairs survive as the spec says', () => {
@@ -93,7 +98,8 @@ test('an area needs both limits; strips and the against line are checked', () =>
   }
   assert.deepEqual(decodeState('#line=x&tool=area&from=0&to=1&strips=100').tool, { kind: 'area', from: 0, to: 1, strips: 100, against: null });
   assert.deepEqual(decodeState('#line=x&tool=area&from=0&to=1&against=1').tool, { kind: 'area', from: 0, to: 1, strips: null, against: null });
-  assert.deepEqual(decodeState('#line=x&tool=area&from=0&to=1&against=0').tool, { kind: 'area', from: 0, to: 1, strips: null, against: 0 });
+  assert.deepEqual(decodeState('#line=x&tool=area&from=0&to=1&against=0').tool, { kind: 'area', from: 0, to: 1, strips: null, against: null });
+  assert.deepEqual(decodeState('#line=x&line=y&selected=1&tool=area&from=0&to=1&against=0').tool, { kind: 'area', from: 0, to: 1, strips: null, against: 0 });
   assert.deepEqual(decodeState('#line=x&tool=area&from=0&to=1&against=6').tool, { kind: 'area', from: 0, to: 1, strips: null, against: null });
 });
 
@@ -110,8 +116,12 @@ test('a window keeps its order and its widths; anything else is no window', () =
   assert.deepEqual(decodeState('#window=-5,5,-2,8').window, { left: -5, right: 5, bottom: -2, top: 8 });
   assert.equal(decodeState('#window=1,1,0,1').window, null);
   assert.equal(decodeState('#window=0,1,3,2').window, null);
-  assert.equal(decodeState('#window=0,1e8,0,1').window, null);
-  assert.equal(decodeState('#window=0,1e-7,0,1').window, null);
+  assert.deepEqual(decodeState('#window=0,1e8,0,1').window, { left: 0, right: 1e8, bottom: 0, top: 1 });
+  assert.deepEqual(decodeState('#window=0,1e-7,0,1').window, { left: 0, right: 1e-7, bottom: 0, top: 1 });
+  assert.equal(decodeState('#window=0,2e8,0,1').window, null);
+  assert.equal(decodeState('#window=0,1e-8,0,1').window, null);
+  assert.equal(decodeState('#window=1e15,1000000000000001,0,1').window, null);
+  assert.equal(decodeState('#window=0,1,0,1e-8').window, null);
   assert.equal(decodeState('#window=0,1,0,1,0').window, null);
   assert.equal(decodeState('#window=0,1,0,Infinity').window, null);
   assert.equal(decodeState('#window=-1e300,1e300,0,1').window, null);
@@ -140,6 +150,119 @@ test('encoding never throws on text that is not well formed, and what comes back
 
 test('the transform steps are written in the spec form and read back', () => {
   const state = withTool({ kind: 'transform', steps: [{ kind: 'translate', right: -1, up: 0.25 }, { kind: 'modulus-of-input' }, { kind: 'modulus-of-output' }, { kind: 'reflect-in-y-axis' }] });
-  assert.equal(encodeState(state), 'v=1&tool=transform&step=move%2C-1%2C0.25&step=modin&step=modout&step=ry');
+  assert.equal(encodeState(state), 'v=1&tool=transform&step=move,-1,0.25&step=modin&step=modout&step=ry');
   assert.deepEqual(decodeState(encodeState(state)), state);
+});
+
+test('escaping stays minimal: commas, equals, plus, caret and brackets read as typed', () => {
+  assert.equal(encodeState({ ...defaultState(), lines: ['y=|x|^2+1, (a)+b%'] }), 'v=1&line=y=|x|^2+1,%20(a)+b%25');
+});
+
+// ---------- Random valid states, round trip ----------
+
+/** A seeded generator, so a failing state can be reproduced from its index. */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+type Random = () => number;
+
+function pick<T>(items: readonly [T, ...T[]], random: Random): T {
+  return items[Math.floor(random() * items.length)] ?? items[0];
+}
+
+/** A number of either sign, spread over the magnitudes the app might see, kept within the limit. */
+function randomNumber(random: Random, limit: number): number {
+  const magnitude = Math.min(limit, 10 ** (random() * 14 - 8));
+  const signed = random() < 0.5 ? -magnitude : magnitude;
+  return random() < 0.1 ? 0 : signed;
+}
+
+const TEXT_CHARACTERS = ['x', 'y', '^', '2', ' ', '%', '&', '#', '+', '=', '|', '(', ')', ',', '/', '\u03b8', '\u03c0', '\u{1F600}', '"', '<', '>', '`', '\u00a0', '\u2028', 'a'] as const;
+
+function randomLine(random: Random): string {
+  const length = Math.floor(random() * 40);
+  return Array.from({ length }, () => pick(TEXT_CHARACTERS, random)).join('');
+}
+
+function randomWindow(random: Random): AppState['window'] {
+  if (random() < 0.5) return null;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const width = 10 ** (random() * 15 - 7);
+    const left = randomNumber(random, 1e6);
+    const bottom = randomNumber(random, 1e6);
+    const candidate = { left, right: left + width, bottom, top: bottom + width };
+    if (isSideOk(candidate.right - candidate.left, candidate.left, candidate.right) && isSideOk(candidate.top - candidate.bottom, candidate.bottom, candidate.top)) return candidate;
+  }
+  return null;
+}
+
+/** The rule in docs/spec/5-architecture.md, written out again here so the test does not share the code it checks. */
+function isSideOk(side: number, edgeA: number, edgeB: number): boolean {
+  return side >= 1e-7 && side <= 1e8 && side >= 1e-10 * Math.max(Math.abs(edgeA), Math.abs(edgeB)) && side > 0;
+}
+
+function randomTool(random: Random, lineCount: number, selectedLine: number): Tool {
+  const kind = pick(['explore', 'transform', 'inverse', 'gradient', 'area'] as const, random);
+  if (kind === 'explore') return { kind };
+  if (kind === 'inverse') return { kind, stretchAt: random() < 0.5 ? null : randomNumber(random, 1e6) };
+  if (kind === 'gradient') return { kind, at: randomNumber(random, 1e6), chord: random() < 0.5 ? null : Math.abs(randomNumber(random, 1e6)) };
+  if (kind === 'area') {
+    const againstChoices = Array.from({ length: lineCount }, (_, index) => index).filter((index) => index !== selectedLine);
+    const [firstChoice, ...otherChoices] = againstChoices;
+    const against = firstChoice === undefined || random() < 0.5 ? null : pick([firstChoice, ...otherChoices], random);
+    return {
+      kind, from: randomNumber(random, 1e6), to: randomNumber(random, 1e6),
+      strips: random() < 0.5 ? null : 1 + Math.floor(random() * 100), against,
+    };
+  }
+  const steps = Array.from({ length: Math.floor(random() * 9) }, (): TransformStep => {
+    const stepKind = pick(['translate', 'stretch-x', 'stretch-y', 'reflect-in-x-axis', 'reflect-in-y-axis', 'modulus-of-output', 'modulus-of-input', 'reciprocal'] as const, random);
+    if (stepKind === 'translate') return { kind: stepKind, right: randomNumber(random, 1e6), up: randomNumber(random, 1e6) };
+    if (stepKind === 'stretch-x' || stepKind === 'stretch-y') {
+      const size = 10 ** (random() * 6 - 3);
+      return { kind: stepKind, factor: random() < 0.5 ? -size : size };
+    }
+    return { kind: stepKind };
+  });
+  return { kind, steps };
+}
+
+function randomState(random: Random): AppState {
+  const lineCount = Math.floor(random() * 7);
+  const lines = Array.from({ length: lineCount }, () => randomLine(random));
+  const selectedLine = lineCount === 0 ? 0 : Math.floor(random() * Math.min(lineCount, 6));
+  const parameters: Partial<Record<'a' | 'b' | 'c' | 'd' | 'h' | 'k' | 'm' | 'n' | 'p' | 'q', number>> = {};
+  for (const name of ['a', 'b', 'c', 'd', 'h', 'k', 'm', 'n', 'p', 'q'] as const) {
+    if (random() < 0.3) parameters[name] = randomNumber(random, 1e6);
+  }
+  return {
+    level: pick(['gcse', 'a-level', 'further'] as const, random),
+    angleUnit: pick(['degrees', 'radians'] as const, random),
+    lines,
+    selectedLine,
+    parameters,
+    tool: randomTool(random, lineCount, selectedLine),
+    window: randomWindow(random),
+    sketchStyle: random() < 0.5,
+    hidesNegativeR: random() < 0.5,
+  };
+}
+
+test('three thousand random valid states come back the same, directly and through a real URL', () => {
+  const random = seededRandom(20261229);
+  for (let index = 0; index < 3000; index += 1) {
+    const state = randomState(random);
+    const link = encodeState(state);
+    const described = `state ${index}: ${JSON.stringify(state)}`;
+    assert.deepEqual(decodeState(link), state, described);
+    if (index % 2 === 0) {
+      const url = new URL(`https://graph-sketcher.localhost/#${link}`);
+      assert.deepEqual(decodeState(url.hash), state, described);
+    }
+  }
 });

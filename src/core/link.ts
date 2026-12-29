@@ -7,15 +7,23 @@ const LINK_VERSION = '1';
 const MAX_LINES = 6;
 const MAX_LINE_CHARACTERS = 200;
 const MAX_SELECTED_LINE = 5;
-const MAX_SLIDER_VALUE = 1e6;
+const MAX_NUMBER = 1e6;
 const MAX_STRIPS = 100;
 const MAX_AGAINST_LINE = 5;
 const MAX_TRANSFORM_STEPS = 8;
-const MIN_WINDOW_WIDTH = 1e-6;
-const MAX_WINDOW_WIDTH = 1e7;
+const MIN_STRETCH_FACTOR = 1e-3;
+const MAX_STRETCH_FACTOR = 1e3;
+const MIN_WINDOW_SIDE = 1e-7;
+const MAX_WINDOW_SIDE = 1e8;
+/** A window side must be at least this fraction of the furthest edge from 0 on its axis, so the zoom never makes an unshowable view. */
+const MIN_WINDOW_SIDE_RATIO = 1e-10;
 /** Longer than any number a link can use; checked first so a huge value costs nothing to reject. */
 const MAX_NUMBER_TEXT_LENGTH = 64;
 const DECIMAL_NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i;
+/** Control characters and characters that change the direction of text. A line shows them as a space. */
+const CONTROL_OR_DIRECTION_CHARACTER = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+/** What an address must escape: the separators, the escape character, spaces, and the characters above. Commas, = + ^ | and brackets stay readable. */
+const CHARACTER_TO_ESCAPE = /[%&#\s\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 type NameValuePair = readonly [name: string, value: string];
 type LinkValues = Map<string, string[]>;
@@ -25,7 +33,6 @@ const ANGLE_UNIT_BY_NAME = new Map<string, AngleUnit>([['deg', 'degrees'], ['rad
 const TOOL_KIND_BY_NAME = new Map<string, Tool['kind']>([
   ['explore', 'explore'], ['transform', 'transform'], ['inverse', 'inverse'], ['gradient', 'gradient'], ['area', 'area'],
 ]);
-const PARAMETER_BY_NAME = new Map<string, ParameterName>(PARAMETER_NAMES.map((name): [string, ParameterName] => [name, name]));
 
 /** The part of the address after "#". It is never sent to a server. */
 export function encodeState(state: AppState): string {
@@ -45,7 +52,7 @@ export function encodeState(state: AppState): string {
   }
   if (state.sketchStyle) pairs.push(['sketch', '1']);
   if (state.hidesNegativeR) pairs.push(['negr', 'hide']);
-  return pairs.map(([name, value]) => `${name}=${encodeURIComponent(value.toWellFormed())}`).join('&');
+  return pairs.map(([name, value]) => `${name}=${escapeValue(value)}`).join('&');
 }
 
 /** Treats the text as untrusted: a part that is wrong falls back to its default, and it never throws. */
@@ -56,15 +63,16 @@ export function decodeState(hash: string): AppState {
 
   const level = LEVEL_BY_NAME.get(firstValue(values, 'level') ?? '') ?? 'a-level';
   const angleUnit = ANGLE_UNIT_BY_NAME.get(firstValue(values, 'unit') ?? '') ?? defaultAngleUnitFor(level);
-  const lines = (values.get('line') ?? []).slice(0, MAX_LINES).map(cutToLineLength);
+  const lines = (values.get('line') ?? []).slice(0, MAX_LINES).map(cleanLine);
   const selectedLine = readWholeNumber(firstValue(values, 'selected'), 0, MAX_SELECTED_LINE);
+  const usableSelectedLine = selectedLine !== null && selectedLine < lines.length ? selectedLine : 0;
   return {
     level,
     angleUnit,
     lines,
-    selectedLine: selectedLine !== null && selectedLine < lines.length ? selectedLine : 0,
+    selectedLine: usableSelectedLine,
     parameters: readParameters(values),
-    tool: readTool(values, lines.length),
+    tool: readTool(values, lines.length, usableSelectedLine),
     window: readWindow(firstValue(values, 'window')),
     sketchStyle: firstValue(values, 'sketch') === '1',
     hidesNegativeR: firstValue(values, 'negr') === 'hide',
@@ -85,13 +93,22 @@ export function defaultState(): AppState {
   };
 }
 
+/** Whether one side of a window can be shown: between 1e-7 and 1e8, and not tiny beside the axis's furthest edge. */
+export function isWindowSideUsable(side: number, furthestEdgeFromZero: number): boolean {
+  return side >= MIN_WINDOW_SIDE && side <= MAX_WINDOW_SIDE && side >= MIN_WINDOW_SIDE_RATIO * furthestEdgeFromZero;
+}
+
 function defaultAngleUnitFor(level: Level): AngleUnit {
   return level === 'gcse' ? 'degrees' : 'radians';
 }
 
+function escapeValue(text: string): string {
+  return text.toWellFormed().replace(CHARACTER_TO_ESCAPE, (character) => encodeURIComponent(character));
+}
+
 // ---------- Reading the address ----------
 
-/** Splits "name=value" pairs. A pair that cannot be decoded is skipped. Names are kept in a Map, so "__proto__" is only a name. */
+/** Splits "name=value" pairs. A pair whose name cannot be decoded is skipped. A value that cannot be decoded is kept as written. */
 function readLinkValues(hash: string): LinkValues {
   const values: LinkValues = new Map();
   const text = hash.startsWith('#') ? hash.slice(1) : hash;
@@ -99,8 +116,8 @@ function readLinkValues(hash: string): LinkValues {
     const equalsAt = pair.indexOf('=');
     if (equalsAt < 0) continue;
     const name = decodeOrNull(pair.slice(0, equalsAt));
-    const value = decodeOrNull(pair.slice(equalsAt + 1));
-    if (name === null || value === null) continue;
+    if (name === null) continue;
+    const value = decodeOrNull(pair.slice(equalsAt + 1)) ?? pair.slice(equalsAt + 1);
     const existing = values.get(name);
     if (existing === undefined) values.set(name, [value]);
     else existing.push(value);
@@ -128,56 +145,62 @@ function readNumber(text: string | undefined): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+function readNumberWithin(text: string | undefined, least: number, most: number): number | null {
+  const value = readNumber(text);
+  return value !== null && value >= least && value <= most ? value : null;
+}
+
 function readWholeNumber(text: string | undefined, least: number, most: number): number | null {
   const value = readNumber(text);
   return value !== null && Number.isInteger(value) && value >= least && value <= most ? value : null;
 }
 
-function readSliderValue(text: string | undefined): number | null {
-  const value = readNumber(text);
-  return value !== null && Math.abs(value) <= MAX_SLIDER_VALUE ? value : null;
+/** A value of a slider, at, from, to or a move: from -1e6 to 1e6. */
+function readLimitedNumber(text: string | undefined): number | null {
+  return readNumberWithin(text, -MAX_NUMBER, MAX_NUMBER);
 }
 
-/** Counts characters as code points, so a cut never splits a pair of surrogates. Looks at no more than twice the limit. */
-function cutToLineLength(line: string): string {
-  return Array.from(line.slice(0, MAX_LINE_CHARACTERS * 2)).slice(0, MAX_LINE_CHARACTERS).join('');
+/** A line as typed: at most 200 characters (counted as characters, so a cut never splits a pair), with control and direction characters shown as spaces. */
+function cleanLine(text: string): string {
+  return Array.from(text.slice(0, MAX_LINE_CHARACTERS * 2)).slice(0, MAX_LINE_CHARACTERS).join('').replace(CONTROL_OR_DIRECTION_CHARACTER, ' ');
 }
 
 function readParameters(values: LinkValues): ParameterValues {
   const parameters: Partial<Record<ParameterName, number>> = {};
   for (const name of PARAMETER_NAMES) {
-    const value = readSliderValue(firstValue(values, name));
+    const value = readLimitedNumber(firstValue(values, name));
     if (value !== null) parameters[name] = value;
   }
   return parameters;
 }
 
-function readTool(values: LinkValues, lineCount: number): Tool {
+function readTool(values: LinkValues, lineCount: number, selectedLine: number): Tool {
   const kind = TOOL_KIND_BY_NAME.get(firstValue(values, 'tool') ?? '');
   if (kind === 'transform') return { kind, steps: readTransformSteps(values.get('step') ?? []) };
-  if (kind === 'inverse') return { kind, stretchAt: readNumber(firstValue(values, 'at')) };
-  if (kind === 'gradient') return { kind, at: readNumber(firstValue(values, 'at')) ?? 0, chord: readChord(firstValue(values, 'chord')) };
-  if (kind === 'area') return readAreaTool(values, lineCount);
+  if (kind === 'inverse') return { kind, stretchAt: readLimitedNumber(firstValue(values, 'at')) };
+  if (kind === 'gradient') return { kind, at: readLimitedNumber(firstValue(values, 'at')) ?? 0, chord: readChord(firstValue(values, 'chord')) };
+  if (kind === 'area') return readAreaTool(values, lineCount, selectedLine);
   return { kind: 'explore' };
 }
 
+/** The distance h to the second point: from 0 to 1e6. */
 function readChord(text: string | undefined): number | null {
-  const distance = readNumber(text);
-  return distance !== null && distance >= 0 ? distance : null;
+  return readNumberWithin(text, 0, MAX_NUMBER);
 }
 
 /** An area without both limits is not an area: the tool falls back to explore. */
-function readAreaTool(values: LinkValues, lineCount: number): Tool {
-  const from = readNumber(firstValue(values, 'from'));
-  const to = readNumber(firstValue(values, 'to'));
+function readAreaTool(values: LinkValues, lineCount: number, selectedLine: number): Tool {
+  const from = readLimitedNumber(firstValue(values, 'from'));
+  const to = readLimitedNumber(firstValue(values, 'to'));
   if (from === null || to === null) return { kind: 'explore' };
   const againstLine = readWholeNumber(firstValue(values, 'against'), 0, MAX_AGAINST_LINE);
+  const isUsableAgainst = againstLine !== null && againstLine < lineCount && againstLine !== selectedLine;
   return {
     kind: 'area',
     from,
     to,
     strips: readWholeNumber(firstValue(values, 'strips'), 1, MAX_STRIPS),
-    against: againstLine !== null && againstLine < lineCount ? againstLine : null,
+    against: isUsableAgainst ? againstLine : null,
   };
 }
 
@@ -194,32 +217,43 @@ function readTransformSteps(texts: readonly string[]): readonly TransformStep[] 
 /** "move,3,-2", "sx,0.5", "sy,3", "rx", "ry", "modout", "modin", "recip". Anything else is dropped. */
 function readTransformStep(text: string): TransformStep | null {
   const [name = '', ...numberTexts] = text.split(',');
-  const numbers = numberTexts.map((part) => readNumber(part));
-  const [first = null, second = null] = numbers;
-  if (name === 'move' && numbers.length === 2 && first !== null && second !== null) return { kind: 'translate', right: first, up: second };
-  if (name === 'sx' && numbers.length === 1 && first !== null && first !== 0) return { kind: 'stretch-x', factor: first };
-  if (name === 'sy' && numbers.length === 1 && first !== null && first !== 0) return { kind: 'stretch-y', factor: first };
-  if (name === 'rx' && numbers.length === 0) return { kind: 'reflect-in-x-axis' };
-  if (name === 'ry' && numbers.length === 0) return { kind: 'reflect-in-y-axis' };
-  if (name === 'modout' && numbers.length === 0) return { kind: 'modulus-of-output' };
-  if (name === 'modin' && numbers.length === 0) return { kind: 'modulus-of-input' };
-  if (name === 'recip' && numbers.length === 0) return { kind: 'reciprocal' };
+  if (name === 'move' && numberTexts.length === 2) {
+    const right = readLimitedNumber(numberTexts[0]);
+    const up = readLimitedNumber(numberTexts[1]);
+    return right === null || up === null ? null : { kind: 'translate', right, up };
+  }
+  if ((name === 'sx' || name === 'sy') && numberTexts.length === 1) {
+    const factor = readStretchFactor(numberTexts[0]);
+    if (factor === null) return null;
+    return name === 'sx' ? { kind: 'stretch-x', factor } : { kind: 'stretch-y', factor };
+  }
+  if (numberTexts.length !== 0) return null;
+  if (name === 'rx') return { kind: 'reflect-in-x-axis' };
+  if (name === 'ry') return { kind: 'reflect-in-y-axis' };
+  if (name === 'modout') return { kind: 'modulus-of-output' };
+  if (name === 'modin') return { kind: 'modulus-of-input' };
+  if (name === 'recip') return { kind: 'reciprocal' };
   return null;
 }
 
-/** "left,right,bottom,top". Both ends in order, and each width within what the axes can show (spec 2.10). */
+/** A stretch factor's size is from 1e-3 to 1e3; it may be negative. */
+function readStretchFactor(text: string | undefined): number | null {
+  const factor = readNumber(text);
+  if (factor === null) return null;
+  const size = Math.abs(factor);
+  return size >= MIN_STRETCH_FACTOR && size <= MAX_STRETCH_FACTOR ? factor : null;
+}
+
+/** "left,right,bottom,top". Both ends in order, and each side usable (see isWindowSideUsable). */
 function readWindow(text: string | undefined): AppState['window'] {
   if (text === undefined) return null;
   const numbers = text.split(',').map((part) => readNumber(part));
   const [left = null, right = null, bottom = null, top = null] = numbers;
   if (numbers.length !== 4 || left === null || right === null || bottom === null || top === null) return null;
   if (!(left < right && bottom < top)) return null;
-  if (!isWidthShowable(right - left) || !isWidthShowable(top - bottom)) return null;
-  return { left, right, bottom, top };
-}
-
-function isWidthShowable(width: number): boolean {
-  return width >= MIN_WINDOW_WIDTH && width <= MAX_WINDOW_WIDTH;
+  const isXUsable = isWindowSideUsable(right - left, Math.max(Math.abs(left), Math.abs(right)));
+  const isYUsable = isWindowSideUsable(top - bottom, Math.max(Math.abs(bottom), Math.abs(top)));
+  return isXUsable && isYUsable ? { left, right, bottom, top } : null;
 }
 
 // ---------- Writing the address ----------
