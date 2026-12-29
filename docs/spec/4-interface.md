@@ -57,7 +57,7 @@ Curves are 3 pixels thick. Because dashes also mean asymptote, asymptotes are th
 
 | Other things drawn | Look |
 |---|---|
-| Original curve, in Transform | `#6b7a90` (4.3 on white), 2 pixels, label "original" |
+| Original curve, in Transform | `#6b7a90` (4.4 on white), 2 pixels, label "original" |
 | Derived graph (gradient, running total) | `#0a6a6a` teal (6.4 on white), 2.5 pixels, long dashes, always labelled. Kept for this alone |
 | Area above | `#1a5bb0` at 20%, plain |
 | Area below | `#a14400` at 20%, with diagonal stripes at 70% |

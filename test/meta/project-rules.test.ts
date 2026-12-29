@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { CHECKSUM_FILE, currentChecksums, REPO_ROOT } from '../support/checksums.ts';
 import { deliveredIds } from '../support/package-test.ts';
 
-const IGNORED_FOLDERS = new Set(['node_modules', 'dist', '.git', 'test-results', 'playwright-report', '__pycache__']);
+const IGNORED_FOLDERS = new Set(['node_modules', 'dist', 'dist-cli', '.git', 'test-results', 'playwright-report', '__pycache__']);
 const TEXT_FILE = /\.(ts|js|mjs|json|md|html|css|svg|yml|py)$/;
 
 function textFiles(folder: string): readonly string[] {
