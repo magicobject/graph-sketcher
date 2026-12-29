@@ -126,3 +126,11 @@ test('no fixture function ever returns Infinity or throws, in radians or degrees
     }
   }
 });
+
+test('whole-number logs and roots are exact, and no power is infinite', () => {
+  assert.equal(functionOf('log x')(1000), 3);
+  assert.equal(functionOf('log_2 x')(8), 3);
+  assert.equal(functionOf('cbrt(x)')(27), 3);
+  assert.equal(functionOf('cbrt(x)')(-27), -3);
+  assert.ok(Number.isNaN(functionOf('x^(-5/3)')(-1e-300)));
+});

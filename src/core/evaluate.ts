@@ -70,8 +70,17 @@ function inverseCotangent(value: number): number {
   return value > 0 ? Math.atan(1 / value) : Math.atan(1 / value) + Math.PI;
 }
 
+/** Bases 10 and 2 have their own functions, so that log 1000 is exactly 3. */
+function logarithm(base: number, value: number): number {
+  if (base === 10) return Math.log10(value);
+  if (base === 2) return Math.log2(value);
+  return Math.log(value) / Math.log(base);
+}
+
 /** The nth root, real for a negative number only when n is odd (spec 2.3). */
 function realRoot(value: number, degree: number): number {
+  if (degree === 2) return Math.sqrt(value);
+  if (degree === 3) return Math.cbrt(value);
   if (value >= 0) return Math.pow(value, 1 / degree);
   if (degree % 2 === 0) return NaN;
   return -Math.pow(-value, 1 / degree);
@@ -82,7 +91,7 @@ function powerWithFixedExponent(base: number, exponentValue: number, fraction: E
   if (Number.isNaN(base)) return NaN;
   if (base >= 0 || Number.isInteger(exponentValue)) return checked(Math.pow(base, exponentValue));
   if (fraction === null || fraction.denominator % 2 === 0) return NaN;
-  const magnitude = Math.pow(-base, fraction.numerator / fraction.denominator);
+  const magnitude = checked(Math.pow(-base, fraction.numerator / fraction.denominator));
   return Math.abs(fraction.numerator) % 2 === 1 ? -magnitude : magnitude;
 }
 
@@ -230,7 +239,7 @@ function buildEvaluator(expr: Expr, parameters: ParameterValues, slots: Variable
     case 'log': {
       const base = buildEvaluator(expr.base, parameters, slots);
       const argument = buildEvaluator(expr.argument, parameters, slots);
-      return (first, second) => checked(Math.log(argument(first, second)) / Math.log(base(first, second)));
+      return (first, second) => checked(logarithm(base(first, second), argument(first, second)));
     }
     case 'root': {
       const degree = expr.degree;
