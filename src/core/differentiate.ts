@@ -281,9 +281,14 @@ function isNeverNegative(expr: Expr): boolean {
   }
 }
 
+/** The value of an expression with no variable or slider in it. */
+function valueOfConstant(expr: Expr): number {
+  return compile(expr, 'x', {})(0);
+}
+
 /** True for an expression with no variable or slider in it whose value is above 0, such as 4 or pi - 1. */
 function isPositiveNumber(expr: Expr): boolean {
-  return !containsVariable(expr) && !containsParameter(expr) && compile(expr, 'x', {})(0) > 0;
+  return !containsVariable(expr) && !containsParameter(expr) && valueOfConstant(expr) > 0;
 }
 
 /** A product taken apart into what is multiplied, and whether there is an odd number of minus signs. */
@@ -461,7 +466,8 @@ function rawDerivative(expr: Expr, variable: VariableName): Expr {
 export function differentiate(expr: Expr, variable: VariableName): Expr {
   if (isGivenUp(expr)) return GIVEN_UP;
   try {
-    const derivative = simplify(rawDerivative(expr, variable));
+    // Tidied first, so that |0x| is seen to be 0: its gradient is 0, not the gradient of a modulus at its corner.
+    const derivative = simplify(rawDerivative(simplify(expr), variable));
     return countParts(derivative) > DERIVATIVE_PART_LIMIT ? GIVEN_UP : derivative;
   } catch (error) {
     if (error instanceof DerivativeTooLong) return GIVEN_UP;
@@ -654,10 +660,14 @@ function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identit
     if (containsVariable(exponent)) return containsVariable(result) ? result : exponent;
     const before = writtenFractionOf(exponent);
     const after = writtenFractionOf(result);
-    if (after === null) return before === null ? result : exponent;
+    if (after === null) {
+      if (before !== null) return exponent;
+      // With no slider to wait for, 0.8/0.2 - 1 is 3 and must not become 0.6/0.2, which is not quite 3.
+      return containsParameter(exponent) || Object.is(valueOfConstant(exponent), valueOfConstant(result)) ? result : exponent;
+    }
     if (before !== null) return before.numerator === after.numerator && before.denominator === after.denominator ? result : exponent;
     // Rounding must not turn 0.1 x 3 x 10, which is not quite 3, into a whole power.
-    const isSameWholeNumber = after.denominator === 1 && !containsParameter(exponent) && compile(exponent, 'x', {})(0) === after.numerator;
+    const isSameWholeNumber = after.denominator === 1 && !containsParameter(exponent) && valueOfConstant(exponent) === after.numerator;
     return isSameWholeNumber ? result : exponent;
   };
 

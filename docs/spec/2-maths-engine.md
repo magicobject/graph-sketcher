@@ -37,7 +37,7 @@ In degrees, `sin(u)` becomes `sin(u × π/180)` and `sin^-1(u)` becomes `sin^-1(
 
 `differentiate` uses the standard rules for every `Expr` kind. `u^v`: use the power rule when `v` has no variable, `a^v ln a × v'` when `u` has none, and `u^v (v' ln u + v u'/u)` otherwise. `|u|` gives `u' × u/|u|`, which has no value where u = 0. Two exceptions keep a gradient that really exists there: where u can never be negative, `|u|` is differentiated as `u`; and `u × |u|` gives `2|u| × u'`.
 
-**Sliders.** For graphs and features, put the slider values into the expression with `substituteParameters` before differentiating. Then `x^a` with a = 0 is the line y = 1, with gradient 0 everywhere, and with a = 1 has the right second derivative at 0. The formula shown to a student keeps the letters.
+**Sliders.** For graphs and features, put the slider values into the expression with `substituteParameters` before differentiating. Then `x^a` with a = 0 is the line y = 1, with gradient 0 everywhere, and with a = 1 has the right second derivative at 0. The formula shown to a student keeps the letters. `differentiate` tidies the expression once before it starts, so that `|0x|` is seen to be 0 and its gradient is 0.
 
 **Size.** A derivative of more than 2,000 parts is given up: `differentiate` returns an expression with no value anywhere, `isGivenUp` says so, and `expandReferences` reports `too-big`. Whoever uses a derivative must check `isGivenUp` before concluding anything from it, such as "no turning points". A second derivative a student would meet has a few hundred parts at most.
 

@@ -4,6 +4,7 @@ import fixtures from '../../fixtures/functions.json' with { type: 'json' };
 import { countParts, differentiate, isGivenUp, simplify } from '../../src/core/differentiate.ts';
 import { compile, normaliseAngles } from '../../src/core/evaluate.ts';
 import type { Expr, FunctionName, ParameterValues, RealFunction } from '../../src/core/types.ts';
+import { substituteParameters } from '../../src/core/references.ts';
 import { assertClose, bodyOf } from '../support/helpers.ts';
 
 const SAMPLE_POINTS = [-8, -3.3, -2, -1.5, -0.7, -0.45, -0.2, 0.2, 0.45, 0.7, 1.3, 1.5, 2.7, 3.3];
@@ -184,5 +185,36 @@ test('second derivatives a student would meet are well inside the size limit', (
     const second = differentiate(differentiate(bodyOf(text), 'x'), 'x');
     assert.ok(!isGivenUp(second), text);
     assert.ok(countParts(second) < 500, `${text}: ${countParts(second)} parts`);
+  }
+});
+
+test('a decimal exponent that comes to a whole number keeps the gradient for negative x', () => {
+  const lost: string[] = [];
+  for (let top = 1; top <= 50; top += 1) {
+    for (let bottom = 1; bottom <= 50; bottom += 1) {
+      const text = `x^(${top / 10}/${bottom / 10})`;
+      const expr = bodyOf(text);
+      if (Number.isNaN(compile(expr, 'x', {})(-2))) continue;
+      if (Number.isNaN(compile(differentiate(expr, 'x'), 'x', {})(-2))) lost.push(text);
+    }
+  }
+  assert.deepEqual(lost, []);
+  assertClose(gradientAt('x^(0.8/0.2)', -2), -32, 1e-12, '4x^3');
+  assertClose(gradientAt('x^(1.5/0.1)', -2), 15 * 2 ** 14, 1e-12, '15x^14');
+});
+
+test('tidying an exponent gives exactly the same number', () => {
+  const typed = compile(bodyOf('x^(1.5/0.1 - 1)'), 'x', {});
+  assertClose(compile(simplify(bodyOf('x^(1.5/0.1 - 1)')), 'x', {})(-2), typed(-2), 0, 'x^(1.5/0.1 - 1)');
+});
+
+test('a slider at 0 that flattens part of a curve leaves a gradient of 0 there', () => {
+  const flat: readonly (readonly [string, number])[] = [
+    ['|a x|', 0], ['|a sin x|', 0], ['\u221b(a x)', 0], ['\u221a(a x)', 0], ['(a x)^(1/3)', 0], ['|a(x - 1)| + 2', 0], ['|a x| + x', 1],
+    ['x^(a/3)', 0], ['x^(a^2)', 0],
+  ];
+  for (const [text, slope] of flat) {
+    const gradient = compile(differentiate(substituteParameters(bodyOf(text), { a: 0 }), 'x'), 'x', {});
+    for (const x of text.startsWith('x^') ? [0, 1, 3] : [-2, 0, 1, 3]) assertClose(gradient(x), slope, 0, `${text} at ${x}`);
   }
 });
