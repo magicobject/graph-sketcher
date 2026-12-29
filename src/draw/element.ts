@@ -13,22 +13,27 @@ const UNSAFE_TAG_NAMES: ReadonlySet<string> = new Set(UNSAFE_TAGS.map((tag) => t
 const CODE_ATTRIBUTE = /^(on|srcdoc$)/i;
 /** Attributes whose value the browser follows or fetches. */
 const ADDRESS_ATTRIBUTES: ReadonlySet<string> = new Set(['href', 'xlink:href', 'action', 'formaction', 'src']);
-/** Stands in for wherever the app is, to see what a relative address turns into. */
-const PLACEHOLDER_HOST = 'relative.invalid';
+/** Two stand-ins for wherever the app is. A relative address takes its host from whichever it is read against. */
+const PLACEHOLDER_HOSTS = ['one.invalid', 'two.invalid'] as const;
 
 /**
  * Only "#...", relative and https: addresses. The URL parser reads the address as the browser will, dropping the tabs,
  * newlines and leading spaces that would hide "javascript:" from a plain text check.
  */
 function isSafeAddress(address: string): boolean {
-  if (!URL.canParse(address, `https://${PLACEHOLDER_HOST}/`)) return false;
-  const resolved = new URL(address, `https://${PLACEHOLDER_HOST}/`);
-  // "//computer/share" names another host without saying https:, and from a file: page it would open that computer.
-  return resolved.protocol === 'https:' && (resolved.host === PLACEHOLDER_HOST || URL.canParse(address));
+  const staysOnTheSameHost = PLACEHOLDER_HOSTS.every((host) => {
+    const base = `https://${host}/`;
+    if (!URL.canParse(address, base)) return false;
+    const resolved = new URL(address, base);
+    return resolved.protocol === 'https:' && resolved.host === host;
+  });
+  // Otherwise it must say https: itself. "//computer/share" does not, and from a file: page would open that computer.
+  return staysOnTheSameHost || (URL.canParse(address) && new URL(address).protocol === 'https:');
 }
 
 function refuseUnsafeTag(tag: string): void {
-  if (UNSAFE_TAG_NAMES.has(tag.toLowerCase())) throw new Error(`The app never makes a "${tag}" element.`);
+  // A colon would hide the name behind a prefix: "x:script" in the SVG namespace is still a script.
+  if (tag.includes(':') || UNSAFE_TAG_NAMES.has(tag.toLowerCase())) throw new Error(`The app never makes a "${tag}" element.`);
 }
 
 function fill<Made extends Element>(made: Made, attributes: Attributes, children: Children): Made {
