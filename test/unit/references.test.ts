@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { differentiate } from '../../src/core/differentiate.ts';
 import { compile } from '../../src/core/evaluate.ts';
-import { expandReferences, restrictTo } from '../../src/core/references.ts';
+import { expandReferences, restrictTo, substituteParameters } from '../../src/core/references.ts';
 import type { CurveName, Expr } from '../../src/core/types.ts';
 import { assertClose, bodyOf } from '../support/helpers.ts';
 
@@ -63,4 +63,18 @@ test('nothing to expand leaves the expression as it is, and no domain adds nothi
   const expansion = expandReferences(expr, {});
   assert.ok(expansion.ok && expansion.expr === expr);
   assert.ok(expandReferences(differentiate(expr, 'x'), {}).ok);
+});
+
+test('slider values put into an expression give the same curve as the sliders', () => {
+  const points = [-8, -1, 0, 0.5, 1, 2, 3];
+  for (const [text, a] of [['x^a', -2], ['a x + a', -3], ['x^(a/3)', 1], ['(-8)^(a/3)', 1], ['x^(a/2)', 4], ['a^x', -1], ['x^a', 1 / 3]] as const) {
+    const withSliders = compile(bodyOf(text), 'x', { a });
+    const substituted = compile(substituteParameters(bodyOf(text), { a }), 'x', {});
+    for (const x of points) assertClose(substituted(x), withSliders(x), 1e-12, `${text}, a = ${a}, at ${x}`);
+  }
+});
+
+test('a negative slider value is written as a minus sign in front of a number', () => {
+  assert.deepEqual(substituteParameters(bodyOf('a'), { a: -2 }), bodyOf('-2'));
+  assert.deepEqual(substituteParameters(bodyOf('a x'), {}), bodyOf('1x'));
 });

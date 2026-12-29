@@ -1,4 +1,4 @@
-import { containsVariable, countParts, differentiate, isGivenUp } from './differentiate.ts';
+import { containsVariable, countParts, differentiate, isGivenUp, writtenFractionOf } from './differentiate.ts';
 import type { CurveName, Expr, Interval, ParameterValues } from './types.ts';
 
 export type Expansion =
@@ -61,6 +61,12 @@ function withParts(expr: Expr, replace: (part: Expr) => Expr): Expr {
   }
 }
 
+/** A power that has no value for a negative base, whatever the exponent now looks like (spec 2.3). */
+function withBaseNeverNegative(powerExpr: Extract<Expr, { kind: 'binary' }>): Expr {
+  const base = powerExpr.left;
+  return { ...powerExpr, left: { kind: 'restrict', operand: base, argument: base, domain: NEVER_NEGATIVE } };
+}
+
 /** Puts an expression in place of x. */
 function substituteForX(body: Expr, replacement: Expr): Expr {
   const done = new Map<Expr, Expr>();
@@ -73,7 +79,7 @@ function substituteForX(body: Expr, replacement: Expr): Expr {
       result.kind === 'binary' && result.operator === 'power' &&
       expr.kind === 'binary' && containsVariable(expr.right) && !containsVariable(result.right)
     ) {
-      result = { ...result, left: { kind: 'restrict', operand: result.left, argument: result.left, domain: NEVER_NEGATIVE } };
+      result = withBaseNeverNegative(result);
     }
     done.set(expr, result);
     return result;
@@ -83,6 +89,28 @@ function substituteForX(body: Expr, replacement: Expr): Expr {
 
 /** Replaces f(...) and g(...) with the curve they name. Everything must have been through normaliseAngles first (spec 2.1). */
 export function expandReferences(expr: Expr, definitions: Readonly<Partial<Record<CurveName, Expr>>>): Expansion {
+  /** Each curve and derivative is worked out once however often it is used. Only successes are kept. */
+  const bodies = new Map<string, Expr>();
+
+  /** The named curve, or its first or second derivative, with no references left in it. */
+  const bodyOfCurve = (name: CurveName, derivativeOrder: 0 | 1 | 2, namesBeingExpanded: readonly CurveName[]): Expr => {
+    const definition = definitions[name];
+    if (definition === undefined) throw new ExpansionFailure('not-defined', name);
+    if (namesBeingExpanded.includes(name)) throw new ExpansionFailure('circular', name);
+    const key = `${name} ${derivativeOrder}`;
+    let body = bodies.get(key);
+    if (body === undefined) {
+      if (derivativeOrder === 0) {
+        body = expand(definition, [...namesBeingExpanded, name]);
+      } else {
+        body = differentiate(bodyOfCurve(name, derivativeOrder === 2 ? 1 : 0, namesBeingExpanded), 'x');
+        if (isGivenUp(body)) throw new ExpansionFailure('too-big', name);
+      }
+      bodies.set(key, body);
+    }
+    return body;
+  };
+
   /** The last curve put in, which is the one to name if the whole becomes too long. */
   let latestName: CurveName = 'f';
 
@@ -98,16 +126,11 @@ export function expandReferences(expr: Expr, definitions: Readonly<Partial<Recor
     }
     const { name, derivativeOrder } = part;
     const argument = expand(part.argument, namesBeingExpanded);
-    const definition = definitions[name];
-    if (definition === undefined) throw new ExpansionFailure('not-defined', name);
-    if (namesBeingExpanded.includes(name)) throw new ExpansionFailure('circular', name);
-    let body = expand(definition, [...namesBeingExpanded, name]);
+    const body = bodyOfCurve(name, derivativeOrder, namesBeingExpanded);
     latestName = name;
-    for (let order = 0; order < derivativeOrder; order += 1) {
-      body = differentiate(body, 'x');
-      if (isGivenUp(body)) throw new ExpansionFailure('too-big', name);
-    }
-    return checkSize(substituteForX(body, argument));
+    // f(x) is the curve itself. Sharing it, not copying it, lets each later step work it out once.
+    const isPlainX = argument.kind === 'variable' && argument.name === 'x';
+    return checkSize(isPlainX ? body : substituteForX(body, argument));
   };
 
   try {
@@ -124,6 +147,27 @@ export function restrictTo(expr: Expr, domain: Interval | null): Expr {
 }
 
 /** Puts each slider's value into the expression, 1 for a slider with no value set (spec 2.4). Not simplified. */
-export function substituteParameters(_expr: Expr, _parameters: ParameterValues): Expr {
-  throw new Error('substituteParameters is not written yet');
+export function substituteParameters(expr: Expr, parameters: ParameterValues): Expr {
+  const done = new Map<Expr, Expr>();
+  const substitute = (part: Expr): Expr => {
+    let result = done.get(part);
+    if (result !== undefined) return result;
+    if (part.kind === 'parameter') {
+      const value = parameters[part.name] ?? 1;
+      const size: Expr = { kind: 'number', value: Math.abs(value) };
+      result = value < 0 ? { kind: 'negate', operand: size } : size;
+    } else {
+      result = withParts(part, substitute);
+      // With a = 1, x^(a/3) must not become x^(1/3), which has values for negative x that x^(a/3) does not.
+      if (
+        result.kind === 'binary' && result.operator === 'power' && part.kind === 'binary' &&
+        writtenFractionOf(part.right) === null && (writtenFractionOf(result.right)?.denominator ?? 1) !== 1
+      ) {
+        result = withBaseNeverNegative(result);
+      }
+    }
+    done.set(part, result);
+    return result;
+  };
+  return substitute(expr);
 }

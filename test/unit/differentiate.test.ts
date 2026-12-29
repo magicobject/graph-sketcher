@@ -135,3 +135,54 @@ test('second derivatives of ordinary nested functions stay a manageable size', (
   assert.ok(!isGivenUp(second));
   assert.ok(countParts(second) < 1000, `${countParts(second)} parts`);
 });
+
+const tidiedValue = (text: string, x: number): number => compile(simplify(bodyOf(text)), 'x', { a: 0 })(x);
+
+test('a common factor is cancelled only where the gap stays anyway', () => {
+  const kept: readonly (readonly [string, number])[] = [
+    ['x/x + x/x', 0], ['x^3/x^2', 0], ['(x/x) x', 0], ['ln(x + 1)/ln(x + 1)', -2], ['(1/x)/(1/x)', 0], ['a/a', 0], ['sin(x)^2/sin(x)', 0],
+    ['x/x - x/x', 0], ['0/x + 0/x', 0], ['(x/x + 1/x^0) x/x', 0], ['|x|/|x|', 0], ['(x - 1)^2/(x - 1) + ln x', 1], ['x/x + \u221ax', 0],
+  ];
+  for (const [text, x] of kept) assertClose(tidiedValue(text, x), NaN, 0, text);
+});
+
+test('cancelled and gathered expressions keep every value and every gap', () => {
+  const texts = [
+    'ln x + x/x', 'x/x + ln x', 'x^2/x^3', '(x - 1)/(x - 1)^2', 'x \u00d7 x \u00d7 x', '(x^2)^2/x', 'x/x + 2x/x^2', 'x/x + 1/x', '1/x - 1/x', '0/x + 1/x',
+    '2a x/a^2', 'ln(x) x/x', 'sin(x)/sin(x) + cot x', '(x + 1)^2/(x + 1)^3', 'cos(x) cos(x)',
+  ];
+  for (const text of texts) {
+    const typed = compile(bodyOf(text), 'x', { a: 0 });
+    for (const x of [...SAMPLE_POINTS, -1, 0, 1, 3, Math.PI]) assertClose(tidiedValue(text, x), typed(x), 1e-12, `${text} at ${x}`);
+  }
+});
+
+test('rounding is for the results of arithmetic only', () => {
+  const exponent = 0.1 * 3 * 10;
+  assert.ok(!Number.isInteger(exponent));
+  assertClose(tidiedValue('(-2)^(0.1 \u00d7 3 \u00d7 10)', 0), NaN, 0, 'not quite a whole power');
+  assert.deepEqual(simplify(bodyOf('1.0000000000000002 x')), bodyOf('1.0000000000000002 x'));
+});
+
+test('u times |u| keeps its gradient where u is 0, in any order and with numbers or sliders in the product', () => {
+  const cases: readonly (readonly [string, number])[] = [
+    ['x|x|', 0], ['|x| x', 0], ['3x|x|', 0], ['a x|x|', 0], ['-x|x|', 0], ['x|-x|', 0], ['(x - 2)|x - 2|', 2], ['2x|2x|/5', 0], ['|x| \u00d7 4 \u00d7 x', 0],
+  ];
+  for (const [text, at] of cases) {
+    assertClose(gradientAt(text, at), 0, 0, text);
+    assertGradientMatches(bodyOf(text), text, { a: 3 });
+  }
+});
+
+test('a modulus of something never negative keeps its gradient', () => {
+  for (const text of ['|x^2/4|', '|x^2/(x^2 + 1)|', '|x^4/(\u03c0 - 1)|']) assertClose(gradientAt(text, 0), 0, 0, text);
+  for (const text of ['|x^2/(x - 1)|', '|x^2/(-4)|']) assertGradientMatches(bodyOf(text), text);
+});
+
+test('second derivatives a student would meet are well inside the size limit', () => {
+  for (const text of ['(x^2 + 1)/(x - 1)', 'x^2 e^x sin x', '\u221a((x + 1)/(x - 1))', 'ln(sec x + tan x)', 'x^x', 'sin^-1(x/\u221a(1 + x^2))', 'e^(-x^2/2)/\u221a(2\u03c0)']) {
+    const second = differentiate(differentiate(bodyOf(text), 'x'), 'x');
+    assert.ok(!isGivenUp(second), text);
+    assert.ok(countParts(second) < 500, `${text}: ${countParts(second)} parts`);
+  }
+});

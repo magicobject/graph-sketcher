@@ -1,10 +1,11 @@
+import { compile } from './evaluate.ts';
 import type { BinaryOperator, Expr, FunctionName, VariableName } from './types.ts';
 
-/**
- * A derivative with more parts than this is not worked out: it would take too long to evaluate at thousands of points.
- * Only nesting on a scale no student types gets here. The answer then is the "given up" expression, which has no value.
- */
-const DERIVATIVE_PART_LIMIT = 20_000;
+/** A derivative with more parts than this is given up: the answer is an expression with no value (spec 2.4). */
+const DERIVATIVE_PART_LIMIT = 2_000;
+
+/** The same before tidying, which removes a lot. It only stops runaway work. */
+const UNTIDIED_PART_LIMIT = 20_000;
 
 /** How many times simplify goes over an expression while it is still changing (spec 2.4). */
 const SIMPLIFY_PASS_LIMIT = 20;
@@ -78,7 +79,19 @@ export function containsVariable(expr: Expr): boolean {
   return variablesIn(expr).size > 0;
 }
 
-/** A fraction of two whole numbers, cancelled down, with a positive denominator. */
+const parameterContents = new WeakMap<Expr, boolean>();
+
+/** True if any slider letter appears. */
+function containsParameter(expr: Expr): boolean {
+  let found = parameterContents.get(expr);
+  if (found === undefined) {
+    found = expr.kind === 'parameter' || partsOf(expr).some(containsParameter);
+    parameterContents.set(expr, found);
+  }
+  return found;
+}
+
+/** A top and a bottom number, with a positive bottom. Both whole means cancelled down. */
 interface Fraction {
   readonly numerator: number;
   readonly denominator: number;
@@ -91,14 +104,28 @@ function greatestCommonDivisor(first: number, second: number): number {
   return larger;
 }
 
-/** Cancels down when both are whole. A decimal is left over its denominator, tidied of rounding in the last place. */
+/** Cancels down when both are whole. Numbers are never rounded here. */
 function fraction(numerator: number, denominator: number): Fraction {
   if (Number.isSafeInteger(numerator) && Number.isSafeInteger(denominator) && denominator !== 0) {
     const divisor = greatestCommonDivisor(numerator, denominator) * Math.sign(denominator);
     return { numerator: numerator / divisor, denominator: denominator / divisor };
   }
-  const tidy = (value: number): number => Number(value.toPrecision(15));
-  return denominator < 0 ? { numerator: -tidy(numerator), denominator: -tidy(denominator) } : { numerator: tidy(numerator), denominator: tidy(denominator) };
+  return denominator < 0 ? { numerator: -numerator, denominator: -denominator } : { numerator, denominator };
+}
+
+/** 15 significant figures: for the results of arithmetic only, so that 1.1 - 1 is 0.1. A typed number is never rounded. */
+function roundedResult(value: number): number {
+  return Number.isInteger(value) ? value : Number(value.toPrecision(15));
+}
+
+/** A product that is not rounded when one side is 1 or -1, because no arithmetic was done. */
+function times(first: number, second: number): number {
+  return Math.abs(first) === 1 || Math.abs(second) === 1 ? first * second : roundedResult(first * second);
+}
+
+/** A sum that is not rounded when one side is 0, because no arithmetic was done. */
+function plus(first: number, second: number): number {
+  return first === 0 || second === 0 ? first + second : roundedResult(first + second);
 }
 
 function wholeNumberLiteralOf(expr: Expr): number | null {
@@ -109,7 +136,7 @@ function wholeNumberLiteralOf(expr: Expr): number | null {
 }
 
 /** The exponents compile reads as fractions (1/3, -2/3, 4): the same test as in evaluate.ts. */
-function writtenFractionOf(expr: Expr): Fraction | null {
+export function writtenFractionOf(expr: Expr): Fraction | null {
   if (expr.kind === 'negate') {
     const inner = writtenFractionOf(expr.operand);
     return inner === null ? null : { numerator: -inner.numerator, denominator: inner.denominator };
@@ -123,8 +150,19 @@ function writtenFractionOf(expr: Expr): Fraction | null {
   return whole === null ? null : { numerator: whole, denominator: 1 };
 }
 
+const valuedEverywhere = new WeakMap<Expr, boolean>();
+
 /** True when the expression has a value for every value of its variables (spec 2.4), so 0 times it may be dropped. */
 function hasValueEverywhere(expr: Expr): boolean {
+  let answer = valuedEverywhere.get(expr);
+  if (answer === undefined) {
+    answer = isBuiltToHaveValues(expr);
+    valuedEverywhere.set(expr, answer);
+  }
+  return answer;
+}
+
+function isBuiltToHaveValues(expr: Expr): boolean {
   switch (expr.kind) {
     case 'number':
       return Number.isFinite(expr.value);
@@ -229,14 +267,77 @@ function isNeverNegative(expr: Expr): boolean {
       return expr.name === 'abs' || expr.name === 'cosh' || expr.name === 'sech';
     case 'root':
       return expr.degree % 2 === 0;
+    case 'restrict':
+      return isNeverNegative(expr.operand);
     case 'binary': {
       if (expr.operator === 'add' || expr.operator === 'multiply') return isNeverNegative(expr.left) && isNeverNegative(expr.right);
+      // Where the bottom is 0 there is no value, so a bottom that is never negative is positive wherever it counts.
+      if (expr.operator === 'divide') return isNeverNegative(expr.left) && (isPositiveNumber(expr.right) || isNeverNegative(expr.right));
       if (expr.operator !== 'power') return false;
       return (expr.left.kind === 'constant' && expr.left.name === 'e') || isEvenWholeNumber(expr.right);
     }
     default:
       return false;
   }
+}
+
+/** True for an expression with no variable or slider in it whose value is above 0, such as 4 or pi - 1. */
+function isPositiveNumber(expr: Expr): boolean {
+  return !containsVariable(expr) && !containsParameter(expr) && compile(expr, 'x', {})(0) > 0;
+}
+
+/** A product taken apart into what is multiplied, and whether there is an odd number of minus signs. */
+interface Product {
+  readonly isNegated: boolean;
+  readonly factors: readonly Expr[];
+}
+
+function productFactorsOf(expr: Expr): Product {
+  if (expr.kind === 'negate') {
+    const inner = productFactorsOf(expr.operand);
+    return { isNegated: !inner.isNegated, factors: inner.factors };
+  }
+  if (expr.kind !== 'binary' || expr.operator !== 'multiply') return { isNegated: false, factors: [expr] };
+  const left = productFactorsOf(expr.left);
+  const right = productFactorsOf(expr.right);
+  return { isNegated: left.isNegated !== right.isNegated, factors: [...left.factors, ...right.factors] };
+}
+
+function isWrittenTheSame(first: Expr, second: Expr): boolean {
+  if (first === second) return true;
+  const firstParts = partsOf(first);
+  const secondParts = partsOf(second);
+  return ownShapeOf(first) === ownShapeOf(second) && firstParts.every((part, index) => {
+    const other = secondParts[index];
+    return other !== undefined && isWrittenTheSame(part, other);
+  });
+}
+
+/** The factors left after taking each of the others away once, or null if one of them is not there. */
+function without(factors: readonly Expr[], others: readonly Expr[]): readonly Expr[] | null {
+  const left = [...factors];
+  for (const other of others) {
+    const index = left.findIndex((factor) => isWrittenTheSame(factor, other));
+    if (index < 0) return null;
+    left.splice(index, 1);
+  }
+  return left;
+}
+
+/**
+ * For k x u x |u|, where k has no variable: k, u and |u|. Null for any other product.
+ * Its gradient is 2k|u|u', which exists where u = 0, unlike what the product rule gives (spec 2.4).
+ */
+function asTimesOwnModulus(product: Expr, depends: (part: Expr) => boolean): { readonly scale: Product; readonly modulus: Expr; readonly inside: Expr } | null {
+  const { isNegated, factors } = productFactorsOf(product);
+  const moduli = factors.filter((factor) => factor.kind === 'call' && factor.name === 'abs' && depends(factor));
+  const [modulus, secondModulus] = moduli;
+  if (modulus?.kind !== 'call' || secondModulus !== undefined) return null;
+  const inside = productFactorsOf(modulus.argument);
+  const rest = factors.filter((factor) => factor !== modulus);
+  const scale = without(rest, inside.factors);
+  if (scale === null || scale.some(depends)) return null;
+  return { scale: { isNegated: isNegated !== inside.isNegated, factors: scale }, modulus, inside: modulus.argument };
 }
 
 function isEvenWholeNumber(expr: Expr): boolean {
@@ -247,7 +348,7 @@ function isEvenWholeNumber(expr: Expr): boolean {
 /** exponent - 1. A written fraction stays a written fraction, so that odd roots of negative numbers keep their values. */
 function oneLessThan(exponent: Expr): Expr {
   const written = writtenFractionOf(exponent);
-  if (written === null) return exponent.kind === 'number' ? numberOf(exponent.value - 1) : subtract(exponent, ONE);
+  if (written === null) return exponent.kind === 'number' ? numberOf(roundedResult(exponent.value - 1)) : subtract(exponent, ONE);
   const numerator = numberOf(written.numerator - written.denominator);
   return written.denominator === 1 ? numerator : divide(numerator, numberOf(written.denominator));
 }
@@ -263,7 +364,7 @@ function rawDerivative(expr: Expr, variable: VariableName): Expr {
     let result = done.get(part);
     if (result === undefined) {
       result = depends(part) ? applyRule(part) : ZERO;
-      if (countParts(result) > DERIVATIVE_PART_LIMIT) throw new DerivativeTooLong();
+      if (countParts(result) > UNTIDIED_PART_LIMIT) throw new DerivativeTooLong();
       done.set(part, result);
     }
     return result;
@@ -293,10 +394,17 @@ function rawDerivative(expr: Expr, variable: VariableName): Expr {
       case 'add':
       case 'subtract':
         return binary(operator, derivativeOf(left), derivativeOf(right));
-      case 'multiply':
+      case 'multiply': {
+        const own = asTimesOwnModulus(multiply(left, right), depends);
+        if (own !== null) {
+          const slope = chain(multiply(TWO, own.modulus), own.inside);
+          const scaled = own.scale.factors.reduceRight((product, factor) => multiply(factor, product), slope);
+          return own.scale.isNegated ? negate(scaled) : scaled;
+        }
         if (!depends(left)) return multiply(left, derivativeOf(right));
         if (!depends(right)) return multiply(derivativeOf(left), right);
         return add(multiply(derivativeOf(left), right), multiply(left, derivativeOf(right)));
+      }
       case 'divide':
         if (!depends(right)) return divide(derivativeOf(left), right);
         if (!depends(left)) return divide(negate(multiply(left, derivativeOf(right))), squared(right));
@@ -363,18 +471,125 @@ export function differentiate(expr: Expr, variable: VariableName): Expr {
 
 // ---------- Tidying ----------
 
+/** A factor raised to a whole power, 1 or more. */
+interface Factor {
+  readonly base: Expr;
+  readonly power: number;
+}
+
 /** A product or fraction taken apart: a number times some factors, over some factors. */
 interface Term {
   readonly coefficient: Fraction;
-  readonly over: readonly Expr[];
-  readonly under: readonly Expr[];
+  readonly over: readonly Factor[];
+  readonly under: readonly Factor[];
 }
+
+/** x^3 as x with power 3, and (x^2)^2 as x with power 4. */
+function factorOf(expr: Expr): Factor {
+  if (expr.kind === 'binary' && expr.operator === 'power') {
+    const exponent = wholeNumberLiteralOf(expr.right);
+    if (exponent !== null && exponent >= 1) {
+      const inner = factorOf(expr.left);
+      return { base: inner.base, power: inner.power * exponent };
+    }
+  }
+  return { base: expr, power: 1 };
+}
+
+function expressionOf({ base, power: exponent }: Factor): Expr {
+  return exponent === 1 ? base : power(base, numberOf(exponent));
+}
+
+/** Functions with no value when what is inside them is 0. */
+const NO_VALUE_AT_ZERO: ReadonlySet<FunctionName> = new Set<FunctionName>(['ln', 'cot', 'cosec', 'coth', 'cosech', 'asec', 'acosec', 'acoth', 'asech', 'acosech']);
 
 /** One pass of tidying, from the inside out. */
 function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identityOf: (expr: Expr) => number } {
   const tidied = new Map<Expr, Expr>();
   const identities = new Map<Expr, number>();
   const identityByShape = new Map<string, number>();
+
+  const answers = new Map<string, boolean>();
+
+  const remembered = (question: string, expr: Expr, inner: Expr, work: () => boolean): boolean => {
+    const key = `${question} ${identityOf(expr)} ${identityOf(inner)}`;
+    let answer = answers.get(key);
+    if (answer === undefined) {
+      answer = work();
+      answers.set(key, answer);
+    }
+    return answer;
+  };
+
+  /** True only when, wherever u is 0, expr is certainly 0 or has no value. */
+  const isZeroWhereZero = (expr: Expr, u: Expr): boolean => remembered('zero', expr, u, () => {
+    if (identityOf(expr) === identityOf(u)) return true;
+    switch (expr.kind) {
+      case 'negate':
+        return isZeroWhereZero(expr.operand, u);
+      case 'root':
+        return isZeroWhereZero(expr.argument, u);
+      case 'call':
+        return expr.name === 'abs' && isZeroWhereZero(expr.argument, u);
+      case 'binary':
+        if (expr.operator === 'multiply') return isZeroWhereZero(expr.left, u) || isZeroWhereZero(expr.right, u);
+        if (expr.operator === 'divide') return isZeroWhereZero(expr.left, u);
+        return expr.operator === 'power' && (writtenFractionOf(expr.right)?.numerator ?? 0) > 0 && isZeroWhereZero(expr.left, u);
+      default:
+        return false;
+    }
+  });
+
+  /** True only when, wherever u is 0, expr certainly has no value. */
+  const hasNoValueWhereZero = (expr: Expr, u: Expr): boolean => remembered('none', expr, u, () => {
+    // Every operation passes "no value" on, so one part with none is enough.
+    if (partsOf(expr).some((part) => hasNoValueWhereZero(part, u))) return true;
+    switch (expr.kind) {
+      case 'call':
+        return NO_VALUE_AT_ZERO.has(expr.name) && isZeroWhereZero(expr.argument, u);
+      case 'log':
+        return isZeroWhereZero(expr.argument, u) || isZeroWhereZero(expr.base, u);
+      case 'binary':
+        if (expr.operator === 'divide') return isZeroWhereZero(expr.right, u);
+        return expr.operator === 'power' && (writtenFractionOf(expr.right)?.numerator ?? 0) < 0 && isZeroWhereZero(expr.left, u);
+      default:
+        return false;
+    }
+  });
+
+  const termHasNoValueWhereZero = ({ over, under }: Term, u: Expr): boolean =>
+    over.some((factor) => hasNoValueWhereZero(expressionOf(factor), u)) ||
+    under.some((factor) => isZeroWhereZero(expressionOf(factor), u) || hasNoValueWhereZero(expressionOf(factor), u));
+
+  /**
+   * Cancels factors that are both on top and underneath. A factor may only leave the bottom altogether if something
+   * else still has no value wherever it is 0: elsewhereHasNoValue says whether something outside this term does.
+   */
+  const cancel = (term: Term, elsewhereHasNoValue: (u: Expr) => boolean): Term => {
+    let current = term;
+    for (const { base } of term.under) {
+      const identity = identityOf(base);
+      const isBase = (factor: Factor): boolean => identityOf(factor.base) === identity;
+      const top = current.over.find(isBase);
+      const bottom = current.under.find(isBase);
+      if (top === undefined || bottom === undefined) continue;
+      const shared = Math.min(top.power, bottom.power);
+      const lower = (factors: readonly Factor[]): readonly Factor[] =>
+        factors.flatMap((factor) => (!isBase(factor) ? [factor] : factor.power === shared ? [] : [{ base: factor.base, power: factor.power - shared }]));
+      const cancelled: Term = { coefficient: current.coefficient, over: lower(current.over), under: lower(current.under) };
+      const isStillUnder = bottom.power > shared;
+      // With no copy left anywhere, the places where the factor itself has no value would be lost too.
+      const keepsOwnGaps = top.power > shared || hasValueEverywhere(base);
+      if (isStillUnder || (keepsOwnGaps && (termHasNoValueWhereZero(cancelled, base) || elsewhereHasNoValue(base)))) current = cancelled;
+    }
+    return current;
+  };
+
+  const nothingElsewhere = (): boolean => false;
+
+  /** True for 0 times something that has a value everywhere. */
+  const isPlainZero = ({ coefficient, over, under }: Term): boolean =>
+    coefficient.numerator === 0 && under.length === 0 && over.every((factor) => hasValueEverywhere(expressionOf(factor)));
 
   /** Two expressions have the same identity exactly when they are written the same. */
   const identityOf = (expr: Expr): number => {
@@ -407,11 +622,11 @@ function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identit
       case 'parameter':
         return expr;
       case 'negate':
-        return buildTerm(termOf(expr));
+        return buildTerm(cancel(termOf(expr), nothingElsewhere));
       case 'binary':
         if (expr.operator === 'add' || expr.operator === 'subtract') return tidySum(expr);
         if (expr.operator === 'power') return tidyPower(expr.left, expr.right);
-        return buildTerm(termOf(expr));
+        return buildTerm(cancel(termOf(expr), nothingElsewhere));
       case 'call': {
         const argument = tidy(expr.argument);
         if (expr.name === 'ln' && argument.kind === 'constant' && argument.name === 'e') return ONE;
@@ -436,12 +651,14 @@ function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identit
   /** Tidying must not change which negative numbers have a power: see the power rule in spec 2.3. */
   const tidyExponent = (exponent: Expr): Expr => {
     const result = tidy(exponent);
-    if (containsVariable(exponent) !== containsVariable(result)) return exponent;
+    if (containsVariable(exponent)) return containsVariable(result) ? result : exponent;
     const before = writtenFractionOf(exponent);
     const after = writtenFractionOf(result);
     if (after === null) return before === null ? result : exponent;
-    if (before === null) return after.denominator === 1 ? result : exponent;
-    return before.numerator === after.numerator && before.denominator === after.denominator ? result : exponent;
+    if (before !== null) return before.numerator === after.numerator && before.denominator === after.denominator ? result : exponent;
+    // Rounding must not turn 0.1 x 3 x 10, which is not quite 3, into a whole power.
+    const isSameWholeNumber = after.denominator === 1 && !containsParameter(exponent) && compile(exponent, 'x', {})(0) === after.numerator;
+    return isSameWholeNumber ? result : exponent;
   };
 
   const tidyPower = (baseExpr: Expr, exponentExpr: Expr): Expr => {
@@ -455,7 +672,23 @@ function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identit
         if (Number.isSafeInteger(value)) return numberOf(value);
       }
     }
+    const whole = wholeNumberLiteralOf(exponent);
+    if (whole !== null && whole >= 1) {
+      const inner = factorOf(base);
+      return expressionOf({ base: inner.base, power: inner.power * whole });
+    }
     return power(base, exponent);
+  };
+
+  /** Adds up the powers of factors that are written the same. */
+  const gather = (factors: readonly Expr[]): readonly Factor[] => {
+    const gathered = new Map<number, Factor>();
+    for (const expr of factors) {
+      const { base, power: exponent } = factorOf(expr);
+      const identity = identityOf(base);
+      gathered.set(identity, { base, power: exponent + (gathered.get(identity)?.power ?? 0) });
+    }
+    return [...gathered.values()];
   };
 
   /** Takes a product, fraction or negation apart. */
@@ -472,8 +705,8 @@ function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identit
         return;
       }
       if (part.kind === 'number' && Number.isFinite(part.value) && !(isUnder && part.value === 0)) {
-        if (isUnder) denominator *= part.value;
-        else numerator *= part.value;
+        if (isUnder) denominator = times(denominator, part.value);
+        else numerator = times(numerator, part.value);
         return;
       }
       if (part.kind === 'binary' && part.operator === 'multiply') {
@@ -493,14 +726,15 @@ function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identit
     };
 
     collect(expr, false);
-    return { coefficient: fraction(numerator, denominator), over, under };
+    return { coefficient: fraction(numerator, denominator), over: gather(over), under: gather(under) };
   };
 
   /** Writes a term with the minus sign at the front, then numbers, constants, sliders, letters and functions. */
-  const buildTerm = ({ coefficient, over, under }: Term): Expr => {
-    if (coefficient.numerator === 0 && under.length === 0 && over.every(hasValueEverywhere)) return ZERO;
+  const buildTerm = (term: Term): Expr => {
+    if (isPlainZero(term)) return ZERO;
+    const { coefficient, over, under } = term;
     const size = Math.abs(coefficient.numerator);
-    const inOrder = (factors: readonly Expr[]): readonly Expr[] => [...factors].sort((first, second) => placeInProduct(first) - placeInProduct(second));
+    const inOrder = (factors: readonly Factor[]): readonly Expr[] => factors.map(expressionOf).sort((first, second) => placeInProduct(first) - placeInProduct(second));
     const top = [...(size !== 1 || over.length === 0 ? [numberOf(size)] : []), ...inOrder(over)];
     const bottom = [...(coefficient.denominator !== 1 ? [numberOf(coefficient.denominator)] : []), ...inOrder(under)];
     const unsigned = bottom.length === 0 ? productOf(top) : divide(productOf(top), productOf(bottom));
@@ -509,20 +743,23 @@ function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identit
 
   /** Adds up like terms. */
   const tidySum = (expr: Expr): Expr => {
-    const terms = new Map<string, Term>();
+    const likeTerms = new Map<string, Term>();
 
     const collectTerm = (term: Term): void => {
-      const identities = (factors: readonly Expr[]): string => factors.map(identityOf).sort().join(',');
-      const likeness = `${identities(term.over)}/${identities(term.under)}`;
-      const earlier = terms.get(likeness);
+      const written = (factors: readonly Factor[]): string => factors.map((factor) => `${identityOf(factor.base)}^${factor.power}`).sort().join(',');
+      const likeness = `${written(term.over)}/${written(term.under)}`;
+      const earlier = likeTerms.get(likeness);
       if (earlier === undefined) {
-        terms.set(likeness, term);
+        likeTerms.set(likeness, term);
         return;
       }
       const first = earlier.coefficient;
       const second = term.coefficient;
-      const sum = fraction(first.numerator * second.denominator + second.numerator * first.denominator, first.denominator * second.denominator);
-      terms.set(likeness, { ...earlier, coefficient: sum });
+      const sum = fraction(
+        plus(times(first.numerator, second.denominator), times(second.numerator, first.denominator)),
+        times(first.denominator, second.denominator),
+      );
+      likeTerms.set(likeness, { ...earlier, coefficient: sum });
     };
 
     const collect = (part: Expr, sign: 1 | -1): void => {
@@ -545,10 +782,26 @@ function createTidier(): { readonly tidy: (expr: Expr) => Expr; readonly identit
     };
 
     collect(expr, 1);
+
+    // One term at a time, each judged against what the others are by then, so two cannot lean on each other.
+    const terms: (Term | null)[] = [...likeTerms.values()];
+    const elsewhereThan = (index: number) => (u: Expr): boolean =>
+      terms.some((other, otherIndex) => other !== null && otherIndex !== index && termHasNoValueWhereZero(other, u));
+    terms.forEach((term, index) => {
+      if (term !== null) terms[index] = cancel(term, elsewhereThan(index));
+    });
+    terms.forEach((term, index) => {
+      if (term === null || term.coefficient.numerator !== 0) return;
+      const isDroppable =
+        term.over.every((factor) => hasValueEverywhere(expressionOf(factor))) &&
+        term.under.every((factor) => hasValueEverywhere(factor.base) && elsewhereThan(index)(factor.base));
+      if (isDroppable) terms[index] = null;
+    });
+
     let total: Expr | null = null;
-    for (const term of terms.values()) {
+    for (const term of terms) {
+      if (term === null) continue;
       const { numerator, denominator } = term.coefficient;
-      if (numerator === 0 && term.under.length === 0 && term.over.every(hasValueEverywhere)) continue;
       if (total === null) total = buildTerm(term);
       else if (numerator < 0) total = subtract(total, buildTerm({ ...term, coefficient: { numerator: -numerator, denominator } }));
       else total = add(total, buildTerm(term));
