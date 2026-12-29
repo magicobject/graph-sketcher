@@ -1,5 +1,5 @@
 import { parseCommand } from '../src/core/command.ts';
-import { defaultState, encodeState } from '../src/core/link.ts';
+import { defaultAngleUnitFor, defaultState, encodeState } from '../src/core/link.ts';
 import { parseStatement } from '../src/core/parse.ts';
 import type { AngleUnit, AppState, Level } from '../src/core/types.ts';
 
@@ -128,13 +128,8 @@ function windowWithXRange(left: number, right: number): NonNullable<AppState['wi
   return { left, right, bottom: -widthUnits / 2, top: widthUnits / 2 };
 }
 
-/** Same as the app's own rule (docs/spec/5-architecture.md, 5.2): the GCSE level is in degrees, the others in radians. */
-function angleUnitForLevel(level: Level): AngleUnit {
-  return level === 'gcse' ? 'degrees' : 'radians';
-}
-
 function addressFor(reading: Reading, liveUrl: string, localUrl: string): CliRequest {
-  const state: AppState = { ...reading.state, angleUnit: reading.angleUnitChosen ?? angleUnitForLevel(reading.state.level) };
+  const state: AppState = { ...reading.state, angleUnit: reading.angleUnitChosen ?? defaultAngleUnitFor(reading.state.level) };
   const baseUrl = reading.useLocal ? localUrl : liveUrl;
   const link = encodeState(state);
   const url = link === encodeState(defaultState()) ? baseUrl : `${baseUrl}#${link}`;

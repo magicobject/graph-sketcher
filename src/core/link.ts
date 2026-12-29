@@ -102,7 +102,7 @@ export function isWindowSideUsable(side: number, furthestEdgeFromZero: number): 
   return side >= MIN_WINDOW_SIDE && side <= MAX_WINDOW_SIDE && side >= MIN_WINDOW_SIDE_RATIO * furthestEdgeFromZero;
 }
 
-function defaultAngleUnitFor(level: Level): AngleUnit {
+export function defaultAngleUnitFor(level: Level): AngleUnit {
   return level === 'gcse' ? 'degrees' : 'radians';
 }
 
