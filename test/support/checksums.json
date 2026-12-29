@@ -11,7 +11,7 @@
   "fixtures/polar-areas.json": "2585880ab71b08c24018feb5f90c17b330e855e100f4dcfa3f3903e7a079a42b",
   "test/acceptance/wp01-parse.test.ts": "135f1ca9e36c0fdf85a0827eb63dbe0648ed12da83e44ce7d2e50efa0533d881",
   "test/acceptance/wp02-evaluate.test.ts": "300c7409564b94fc5a1361822004a279558c8f2e79e5f2aea53da4d00bc804bd",
-  "test/acceptance/wp03-differentiate.test.ts": "ef0b2609c7481a6c143aeebdc1a0ff0a053d0accd3b514bbad9d0ef495660332",
+  "test/acceptance/wp03-differentiate.test.ts": "6a6b4af927f02321400c1681e6278626c5bbb07896bd3860ddfdedff65afea0e",
   "test/acceptance/wp04-format.test.ts": "ea85e317064a120ba5a4aec8991af45ea5a637ed763be18c7c59dc0306a9f06b",
   "test/acceptance/wp05-features.test.ts": "72e57441a3f0254219bed4e794af82a0993f11865d8ed2f0a496ad601285e434",
   "test/acceptance/wp06-sample.test.ts": "2ac83787db84bd2a322e36ad57f0021ac566353a8ed6755c2e00e50934e66d90",

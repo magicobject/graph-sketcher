@@ -59,7 +59,7 @@ In release 1 only Explore exists. The other tabs are not shown, and the commands
 
 - **G1** A point on the curve with its tangent. Drag it along the curve. The gradient is shown as a number.
 - **G2** As it moves, it leaves a trail: the gradient graph is drawn on the same axes in the "derived graph" style (spec 4.4), labelled "gradient". "Draw it all" completes it.
-- **G3** The derivative's equation is hidden behind "Show f'(x)", so a student can guess first.
+- **G3** The derivative's equation is hidden behind "Show f'(x)", so a student can guess first. When a formula is shown, terms that are 0 × something are left out; the graph still uses them.
 - **G4** Parts of the curve with positive, negative and zero gradient can be shown by colour and by the words increasing, decreasing, stationary.
 - **G5** Tangent and normal: their equations, in the form y = mx + c (x = k for an upright one).
 - **G6** Chord mode: a second point at distance h, with the gradient of the chord. Drag h to 0 and watch it settle: differentiation from first principles. At 0 itself the app shows the tangent and says there is no chord there.

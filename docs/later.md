@@ -7,3 +7,4 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **Gradient far out:** the derivative of `e^x/(1 + e^x)` has no value beyond about x = 355, though the curve does, because the quotient rule squares the denominator. Nobody will see it unless they zoom out that far.
 - **Hearing a root of a fraction:** `√(1/2)x` is spoken "square root of one half times x", which sounds like the root of half x. It needs spoken brackets, as `(√2)x` already has (`asFactor` in `src/core/format-layout.ts`).
 - **Hearing a negative power:** `e^(-2x)` still says "open bracket" and "close bracket". Shorter wording must first be checked for clashes.
+- **A slider or π underneath:** the gradient of `1/(ax)` is written `-a/(ax)^2`. It is correct, but `-1/(ax^2)` would be nicer, as already done for numbers.
