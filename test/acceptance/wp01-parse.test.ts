@@ -19,6 +19,10 @@ const SAME_MEANING: readonly (readonly [string, string])[] = [
   ['sin 60 cos x + cos 60 sin x', 'sin(60)*cos(x) + cos(60)*sin(x)'], ['y = +3x', 'y = 3x'], ['x^+2', 'x^2'],
   ['|2|x| - 3|', 'abs(2*abs(x) - 3)'], ['|x^2 - 2|x| - 3|', 'abs(x^2 - 2*abs(x) - 3)'], ['|3|x| + 2|', 'abs(3*abs(x) + 2)'], ['|5 - 2|x||', 'abs(5 - 2*abs(x))'],
   ['|x + 2|x||', 'abs(x + 2*abs(x))'], ['|3|x', 'abs(3)*x'], ['|2||x|', 'abs(2)*abs(x)'], ['|2|x| - 3', 'abs(2*abs(x) - 3)'],
+  // Added after the second review.
+  ['|a|x| - b|', 'abs(a*abs(x) - b)'], ['|m|x| + c|', 'abs(m*abs(x) + c)'], ['|ax^2|x| - b|', 'abs(a*x^2*abs(x) - b)'], ['|x|x| - x|', 'abs(x*abs(x) - x)'],
+  ['|x|x - a| - b|', 'abs(x*abs(x - a) - b)'], ['|x|x - 2| - x|', 'abs(x*abs(x - 2) - x)'], ['|a|x| - b', 'abs(a*abs(x) - b)'], ['|x||-x|', 'abs(x)*abs(-x)'],
+  ['√-x', 'sqrt(-x)'], ['-√-x', '-sqrt(-x)'], ['√-x + 2', 'sqrt(-x) + 2'], ['sqrt -x', 'sqrt(-x)'], ['f"(x)', "f''(x)"],
   ["f’(x)", "f'(x)"], ["f″(x)", "f''(x)"], ['x⁴', 'x^4'], ['x⁻¹', 'x^-1'], ['sin⁻¹ x', 'arcsin(x)'], ['[x + 1]^2', '(x + 1)^2'], ['y => 2x', 'y >= 2x'],
 ];
 
@@ -74,6 +78,7 @@ const MISTAKES: readonly (readonly [string, ParseErrorCode, number, number])[] =
   ['y = 2x)', 'extra-bracket', 6, 7], ['y = x = 2', 'two-equals', 6, 7], ['y = x + t', 'mixed-variables', 8, 9],
   ['h(x) = x^2', 'unsupported-form', 0, 4], ["f'(x) = 2x", 'unsupported-form', 0, 5], ['f(2) = 3', 'unsupported-form', 0, 4], ['dy/dx = 2x', 'unsupported-form', 0, 5],
   ['y = fg(x)', 'unsupported-form', 4, 9], ['y = f^-1(x)', 'unsupported-form', 4, 11], ['r^2 = cos 2θ', 'unsupported-form', 0, 3], ['(x, x^2)', 'unsupported-form', 1, 2],
+  ['y = d/dx(x^2)', 'unsupported-form', 4, 8], ['y = dy/dx', 'unsupported-form', 4, 9], ['f^3(x)', 'unsupported-form', 0, 6],
   ['a = 3', 'unsupported-form', 0, 1], ['y = 1 000x', 'unsupported-form', 4, 9],
   ['x + y', 'missing-equals', 5, 5], ['y = x^2 for 3 < x < 1', 'bad-domain', 12, 21],
 ];
@@ -99,6 +104,7 @@ const SUGGESTIONS: readonly (readonly [string, string])[] = [
   ['e^2x', 'e^(2x)'], ['e^-2x', 'e^(-2x)'], ['1/2x', '1/(2x)'], ['x^1/2', 'x^(1/2)'], ['sin x/2', 'sin(x/2)'], ['sqrt 2x', 'sqrt(2x)'],
   ['e^2πx', 'e^(2πx)'], ['e^kx', 'e^(kx)'], ['√2πx', '√(2πx)'], ['1/2πx', '1/(2πx)'], ['x^-1/2', 'x^(-1/2)'],
   ['ln 1/x', 'ln(1/x)'], ['sin 1/2x', 'sin(1/2x)'], ['ln 2sin x', 'ln(2sin x)'], ['asin(bx + c)', 'a sin(bx + c)'], ['sin x/2π', 'sin(x/2π)'],
+  ['ln 1/√x', 'ln(1/√x)'], ['ln 1/|x|', 'ln(1/|x|)'], ['ln 1/sin x', 'ln(1/sin x)'], ['ln 1/f(x)', 'ln(1/f(x))'], ['sin 1/√x', 'sin(1/√x)'],
 ];
 for (const [typed, replacement] of SUGGESTIONS) {
   packageTest('WP1', `"${typed}" offers "${replacement}"`, () => {
@@ -124,6 +130,8 @@ packageTest('WP1', 'refusals tell the student what to type instead', () => {
   };
   assert.match(messageOf('h(x) = x^2'), /Only f and g/);
   assert.match(messageOf('r^2 = cos 2θ'), /r = sqrt/);
+  assert.match(messageOf('y = d/dx(x^2)'), /Gradient tool/);
+  assert.match(messageOf('f^3(x)'), /this power of f/);
   assert.match(messageOf('x = cos t, y = sin t'), /\(cos t, sin t\)/);
   assert.match(messageOf('1 < x < 3'), /for 1 < x < 3/);
   assert.match(messageOf('y = x^2, x > 1'), /for 1 < x < 3/);

@@ -29,7 +29,7 @@ Rules for deciding, in this order: brackets with a comma at the top level (param
 - Sliders: `a b c d h k m n p q`. A slider with no value set is 1.
 - A run of letters is split into known names, always taking the longest name that fits: `xsin` is x then sin. If any part of the run is not a known name, the whole run is `unknown-word`.
 - `mixed-variables` marks the first letter that does not belong: `t` in `y = x + t`.
-- Also understood: `×` and `·`, `÷`, `−` and `–`, `²`, `³`, `√`, `∛`, `≤`, `≥`, `θ`. The curly and prime marks `’` and `′` mean the same as `'`, and `″` the same as `''`, because phone keyboards type them. Every superscript digit and the superscript minus work as powers, so `x⁴`, `x⁻¹` and `sin⁻¹ x` are read. `[` and `]` mean the same as `(` and `)`. `=>` and `=<` mean `≥` and `≤`.
+- Also understood: `×` and `·`, `÷`, `−` and `–`, `²`, `³`, `√`, `∛`, `≤`, `≥`, `θ`. The curly and prime marks `’` and `′` mean the same as `'`, and `″` and `"` the same as `''`, because phone keyboards type them. Every superscript digit and the superscript minus work as powers, so `x⁴`, `x⁻¹` and `sin⁻¹ x` are read. `[` and `]` mean the same as `(` and `)`. `=>` and `=<` mean `≥` and `≤`.
 - A plus sign in front of a value is allowed and ignored: `y = +3x`, `x^+2`.
 - Two numbers with only a space between them are refused (`unsupported-form`), because `1 000` would otherwise be 0.
 
@@ -63,15 +63,16 @@ From tightest to loosest:
 | `sin 2(x + 30)` | `sin(2(x + 30))` |
 | `sin x/2` | `sin(x)/2` |
 
-`√` and `sqrt` without a bracket take only the next number, letter, power, bracket, modulus or function: `sqrt 2x` is `(√2)x`, and `√sin x` is `√(sin x)`.
+`√` and `sqrt` without a bracket take an optional sign, then only the next number, letter, power, bracket, modulus or function: `√-x` is `√(-x)`, `sqrt 2x` is `(√2)x`, and `√sin x` is `√(sin x)`.
 
 `|`: inside an open modulus, straight after a value, it may close or open. Otherwise it opens. Of the ways the line can be read, take the best by these rules, in order:
 
 1. Every modulus is closed by a bar that was typed.
-2. No modulus is without a letter inside it.
-3. The earliest bar that could do either closes.
+2. No modulus that comes straight after a value starts with `+` or `-`.
+3. No modulus is without a letter inside it.
+4. The earliest bar that could do either closes.
 
-So `|x||x + 1|` is two moduli multiplied, `|3|x` is `|3| × x`, and `|2|x| - 3|` is `|(2|x|) - 3|`. With more than 8 bars in the line, a bar straight after a value always closes, so the work stays small.
+So `|x||x + 1|` is two moduli multiplied, `|3|x` is `|3| × x`, `|2|x| - 3|` is `|(2|x|) - 3|`, and `|a|x| - b|` is `|(a|x|) - b|`. With more than 8 bars in the line, a bar straight after a value always closes, so the work stays small.
 
 **Brackets and moduli left open are closed at the end**, so the graph appears while the student is still typing.
 
@@ -87,7 +88,7 @@ Offered when the reading is correct but probably not what was wanted. `reads` is
 | Number or slider power (with or without a minus sign) of a constant, number or slider, side by side with a letter | `e^2x`, `e^-2x`, `e^kx` | `e^(2x)`, `e^(-2x)`, `e^(kx)` |
 | Power of exactly 1 or -1 then `/` and a number | `x^1/2`, `x^-1/2` | `x^(1/2)`, `x^(-1/2)` |
 | Function without a bracket, then `/` and a number | `sin x/2` | `sin(x/2)` |
-| Function without a bracket whose argument has no letter, then `/` and a value with a letter | `ln 1/x`, `sin 1/2x` | `ln(1/x)`, `sin(1/2x)` |
+| Function without a bracket whose argument has no letter, then `/` and a value with a letter: a letter, power, root, bracket, modulus or function, or a number times one of these | `ln 1/x`, `sin 1/2x`, `ln 1/√x`, `ln 1/sin x` | `ln(1/x)`, `sin(1/2x)`, `ln(1/√x)`, `ln(1/sin x)` |
 | Function without a bracket whose argument has no letter, then straight away another function | `ln 2sin x` | `ln(2sin x)` |
 | `asin`, `acos`, `atan` and their `h` forms, with a slider in the bracket | `asin(bx + c)` | `a sin(bx + c)` |
 | `sqrt` or `√` without a bracket on a number, side by side with a letter | `sqrt 2x` | `sqrt(2x)` |
@@ -122,10 +123,11 @@ Never throws, never crashes, however long or deeply nested the text. Over 200 ch
 |---|---|
 | `h(x) = ...`, or any slider letter then `(x) =` | Only f and g can be functions here. Try f(x) = ... |
 | `f'(x) = ...`, `f(2) = ...`, `f(x + 1) = ...` | On the left, f can only be f(x). Try f(x) = ... |
-| `dy/dx = ...`, `d^2y/dx^2 = ...` | I can't draw from dy/dx. Type y = ..., then use the Gradient tool. |
+| `dy/dx`, `d/dx` or `d^2y/dx^2`, anywhere in a line | I can't draw from dy/dx. Type y = ..., then use the Gradient tool. |
 | `f(x) = ...` with a letter other than x on the right, such as `f(x) = y` | After f(x) = use only x. |
 | `fg(x)`, `gf(x)`, `ff(x)` | Write fg(x) as f(g(x)). (With the letters typed.) |
 | `f²(x)` | Write f²(x) as f(f(x)). |
+| `f^3(x)`, `f^-2(x)` and any other power of f | I can't read this power of f. Write f(f(x)) for f twice. |
 | `f^-1(x)` | To see the inverse of f, use the Inverse tool. |
 | `r^2 = ...`, `r < 2`, `θ = r`: any use of r other than `r =` alone on the left | Write polar curves as r = ..., such as r = sqrt(cos 2θ). |
 | `t^2` and other lines in t alone | Write curves in t as a pair, such as (cos t, sin t). |
