@@ -1,11 +1,13 @@
 // Reads one expression from a run of tokens, in the order of working of spec 1.4.
 import {
-  extraBracket, functionSquared, functionsSideBySide, inverseOfFunction, missingValue, ParseFailure, polarForm, spacedNumbers, tooLong, unknownSymbol,
+  extraBracket, functionPower, functionSquared, functionsSideBySide, inverseOfFunction, missingValue, ParseFailure, polarForm, spacedNumbers, tooLong, unknownSymbol,
 } from './parse-failure.ts';
 import { INVERSE_OF, isSymbol, partnerIndex, type FunctionWord, type PunctuationSymbol, type Token } from './parse-tokens.ts';
 import type { BinaryOperator, CurveName, Expr } from './types.ts';
 
 const MAX_NESTING_DEPTH = 60;
+/** A reading that meets all three of the rules for bars. */
+const BEST_SCORE = 7;
 /** With more bars than this in a line, a bar straight after a value always closes. */
 export const MOST_BARS_TO_CHOOSE_BETWEEN = 8;
 
@@ -19,16 +21,19 @@ export interface ReadingNotes {
   readonly functionArguments: (Span & { readonly isBracketless: boolean; readonly hasLetter: boolean })[];
   /** Each function or reference together with its argument. */
   readonly applications: Span[];
+  /** Each modulus, from its first bar to its last token. */
+  readonly moduli: Span[];
   /** From each "^" to the last token of its exponent. */
   readonly powerEnds: Map<Token, Token>;
 }
 
-export const emptyNotes = (): ReadingNotes => ({ products: [], functionArguments: [], applications: [], powerEnds: new Map() });
+export const emptyNotes = (): ReadingNotes => ({ products: [], functionArguments: [], applications: [], moduli: [], powerEnds: new Map() });
 
 function addNotes(all: ReadingNotes, more: ReadingNotes): void {
   all.products.push(...more.products);
   all.functionArguments.push(...more.functionArguments);
   all.applications.push(...more.applications);
+  all.moduli.push(...more.moduli);
   for (const [power, last] of more.powerEnds) all.powerEnds.set(power, last);
 }
 
@@ -72,6 +77,8 @@ const isMinusOne = (expr: Expr): boolean => expr.kind === 'negate' && expr.opera
 class ExpressionReader {
   readonly notes = emptyNotes();
   unclosedModuli = 0;
+  /** Moduli that come straight after a value and start with a sign, as the middle of |a|x| - b| would. */
+  signedModuliAfterValue = 0;
   moduliWithoutLetters = 0;
   private readonly segment: Segment;
   /** For each doubtful bar, in the order met: true to open a new modulus, false to close. Grows as bars are met. */
@@ -151,6 +158,8 @@ class ExpressionReader {
     if (previous?.kind === 'number' && next?.kind === 'number' && next.start > previous.end) {
       throw spacedNumbers({ start: previous.start, end: next.end });
     }
+    const inside = this.segment.tokens[this.position + 1];
+    if (isSymbol(next, '|') && (isSymbol(inside, '+') || isSymbol(inside, '-'))) this.signedModuliAfterValue += 1;
     return binaryExpr('multiply', total, this.factor());
   }
 
@@ -271,8 +280,11 @@ class ExpressionReader {
   }
 
   private modulus(): Expr {
+    const from = this.position - 1;
     const inside = this.enclosed(true);
     if (!this.takeSymbol('|')) this.unclosedModuli += 1;
+    const span = this.spanFrom(from);
+    if (span !== null) this.notes.moduli.push(span);
     if (!containsUnknown(inside)) this.moduliWithoutLetters += 1;
     return { kind: 'call', name: 'abs', argument: inside };
   }
@@ -296,7 +308,7 @@ class ExpressionReader {
     return tokens[partnerIndex(tokens, this.position, 1)]?.end ?? this.segment.endPosition;
   }
 
-  /** f^-1(x) and f^2(x) are clear, but not something that can be typed. */
+  /** f^-1(x), f^2(x) and the like are clear, but not something that can be typed. */
   private refusePowerOfFunction(name: CurveName, nameToken: Token): never {
     const caretAt = this.position;
     this.position += 1;
@@ -306,7 +318,9 @@ class ExpressionReader {
       throw this.missingHere();
     }
     const range = { start: nameToken.start, end: this.bracketEnd() };
-    throw isMinusOne(exponent) ? inverseOfFunction(name, range) : functionSquared(name, range);
+    if (isMinusOne(exponent)) throw inverseOfFunction(name, range);
+    const isSquare = exponent.kind === 'number' && exponent.value === 2;
+    throw isSquare ? functionSquared(name, range) : functionPower(name, range);
   }
 
   private functionOf(word: FunctionWord): Expr {
@@ -380,11 +394,10 @@ class ExpressionReader {
   private functionArgument(): Expr {
     if (this.isAtBracketOrModulus()) return this.argumentInBrackets();
     const from = this.position;
-    const hasSign = isSymbol(this.next(), '-') || isSymbol(this.next(), '+');
-    const lead = this.segment.tokens[hasSign ? from + 1 : from];
+    const lead = this.leadToken();
     // ln sin x: the other function, with what it takes, is the whole argument.
     if (this.isOtherFunction(lead)) return this.noteArgument(from, this.factor(), false);
-    if (!this.isPlainValue(lead) && !isSymbol(lead, '(') && !isSymbol(lead, '|')) throw this.missingHere();
+    if (!this.canStartArgument(lead)) throw this.missingHere();
     let argument = this.factor();
     // A bracket or modulus joins the argument only while it has no variable or slider yet.
     while (this.isPlainValue(this.next()) || (this.isAtSideBySideValue() && this.isAtBracketOrModulus() && !containsUnknown(argument))) {
@@ -393,12 +406,23 @@ class ExpressionReader {
     return this.noteArgument(from, argument, true);
   }
 
+  /** The token a function without a bracket starts on, past one sign. */
+  private leadToken(): Token | undefined {
+    const hasSign = isSymbol(this.next(), '-') || isSymbol(this.next(), '+');
+    return this.segment.tokens[hasSign ? this.position + 1 : this.position];
+  }
+
+  /** Whether a function without a bracket may start on this token, other than with another function. */
+  private canStartArgument(lead: Token | undefined): boolean {
+    return this.isPlainValue(lead) || isSymbol(lead, '(') || isSymbol(lead, '|');
+  }
+
   /** sqrt without a bracket takes only the next value and its power: sqrt 2x is (sqrt 2)x. */
   private rootArgument(): Expr {
     if (this.isAtBracketOrModulus()) return this.argumentInBrackets();
-    const lead = this.next();
+    const lead = this.leadToken();
     const isFunction = this.isOtherFunction(lead);
-    if (!isFunction && !this.isPlainValue(lead)) throw this.missingHere();
+    if (!isFunction && !this.canStartArgument(lead)) throw this.missingHere();
     const from = this.position;
     return this.noteArgument(from, this.factor(), !isFunction);
   }
@@ -406,7 +430,8 @@ class ExpressionReader {
 
 /**
  * The segment as one expression. Where bars can be read more than one way, the best reading is the one with every modulus closed
- * by a typed bar, then with a letter in every modulus, then with the earliest doubtful bar closing (which is the order tried).
+ * by a typed bar, then with no modulus after a value starting with a sign, then with a letter in every modulus, then with the
+ * earliest doubtful bar closing (which is the order tried).
  */
 export function readExpression(segment: Segment): Expr {
   const barChoices: boolean[] = [];
@@ -416,13 +441,13 @@ export function readExpression(segment: Segment): Expr {
     const reader = new ExpressionReader(segment, barChoices);
     try {
       const expr = reader.readAll();
-      const score = (reader.unclosedModuli === 0 ? 2 : 0) + (reader.moduliWithoutLetters === 0 ? 1 : 0);
+      const score = (reader.unclosedModuli === 0 ? 4 : 0) + (reader.signedModuliAfterValue === 0 ? 2 : 0) + (reader.moduliWithoutLetters === 0 ? 1 : 0);
       if (best === null || score > best.score) best = { expr, score, notes: reader.notes };
     } catch (error) {
       if (!(error instanceof ParseFailure)) throw error;
       closingFailure ??= error;
     }
-    if (best?.score === 3) break;
+    if (best?.score === BEST_SCORE) break;
     // The next set of choices: the last bar that closed now opens.
     while (barChoices.at(-1) === true) barChoices.pop();
     if (barChoices.length === 0) break;

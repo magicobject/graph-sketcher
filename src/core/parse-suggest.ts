@@ -91,11 +91,25 @@ export function findSuggestions(text: string, tokens: readonly Token[], notes: R
   /** The function name in front of an argument. */
   const nameBefore = (argumentAt: number): number => tokens.slice(0, argumentAt).findLastIndex((token) => token.kind === 'function');
 
-  /** The end of a value with a letter that follows the "/" at "slashAt", or null. */
+  /** The last token of the bracket, modulus or function that starts at "index", with its powers, or null if none does. */
+  const lastOfGroup = (index: number): number | null => {
+    const first = tokens[index];
+    if (isSymbol(first, '(')) return lastWithPowers(partnerIndex(tokens, index, 1));
+    const group = [...notes.applications, ...notes.moduli].find((candidate) => candidate.first === first);
+    return group === undefined ? null : lastWithPowers(at(group.last));
+  };
+
+  /**
+   * The end of a value with a letter that follows the "/" at "slashAt", or null: a letter, power, root, bracket, modulus or
+   * function, or a number times one of these, with whatever follows it side by side.
+   */
   const divisorWithLetter = (slashAt: number): number | null => {
     const start = slashAt + 1;
+    let next = start;
+    while (isValueToken(tokens[next]) && !tokens.slice(next, lastWithPowers(next) + 1).some(isUnknownLetter)) next = lastWithPowers(next) + 1;
+    const groupEnd = lastOfGroup(next);
     let end: number;
-    if (isSymbol(tokens[start], '(')) end = partnerIndex(tokens, start, 1);
+    if (groupEnd !== null) end = isValueToken(tokens[groupEnd + 1]) ? lastSideBySide(groupEnd + 1) : groupEnd;
     else if (isValueToken(tokens[start])) end = lastSideBySide(start);
     else return null;
     return tokens.slice(start, end + 1).some(isUnknownLetter) ? end : null;
@@ -143,10 +157,12 @@ export function findSuggestions(text: string, tokens: readonly Token[], notes: R
 
   // sqrt 2x
   const rootOfNumberThenLetter = (index: number): Offer | null => {
-    const [root, radicand, letter] = tokens.slice(index, index + 3);
+    const root = tokens[index];
+    const radicandAt = isSymbol(tokens[index + 1], '-') ? index + 2 : index + 1;
+    const [radicand, letter] = tokens.slice(radicandAt, radicandAt + 2);
     const isSquareRoot = root?.kind === 'function' && root.word.type === 'root' && root.word.degree === 2;
     if (!isSquareRoot || radicand?.kind !== 'number' || !isLetter(letter)) return null;
-    return bracketing(index, index + 1, lastSideBySide(index + 1));
+    return bracketing(index, index + 1, lastSideBySide(radicandAt));
   };
 
   const firstOf = <Place>(places: readonly Place[], match: (place: Place) => Offer | null): Offer | null => {

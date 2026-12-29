@@ -154,6 +154,12 @@ export function tokenise(text: string): Token[] {
       tokens.push(...superscriptTokens(superscript, start));
       continue;
     }
+    // A straight double quote means two primes, but only straight after f or g.
+    if (lowered[position] === '"' && tokens.at(-1)?.kind === 'reference') {
+      position += 1;
+      tokens.push({ kind: 'symbol', symbol: "'", start, end: position }, { kind: 'symbol', symbol: "'", start, end: position });
+      continue;
+    }
     const sign = SIGNS.find(([spelling]) => lowered.startsWith(spelling, position));
     if (sign === undefined) {
       const symbol = String.fromCodePoint(text.codePointAt(start) ?? 0);

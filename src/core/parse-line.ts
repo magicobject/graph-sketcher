@@ -57,19 +57,32 @@ function refuseOtherUsesOfR(tokens: readonly Token[]): void {
   throw polarForm({ start: letter.start, end: exponent?.end ?? letter.end });
 }
 
-/** dy/dx and d^2y/dx^2 at the start of a line. */
+/** dy/dx, d/dx and d^2y/dx^2, wherever they are typed. */
 function refuseGradientNotation(tokens: readonly Token[]): void {
-  const isD = (token: Token | undefined): boolean => token?.kind === 'parameter' && token.name === 'd';
+  const isD = (at: number): boolean => {
+    const token = tokens[at];
+    return token?.kind === 'parameter' && token.name === 'd';
+  };
   const isSquaredAt = (at: number): boolean => {
     const exponent = tokens[at + 1];
     return isSymbol(tokens[at], '^') && exponent?.kind === 'number' && exponent.value === 2;
   };
-  const isSecond = isSquaredAt(1);
-  const yAt = isSecond ? 3 : 1;
-  const [y, slash, bottomD, x] = tokens.slice(yAt, yAt + 4);
-  if (!isD(tokens[0]) || !isVariable(y, 'y') || !isSymbol(slash, '/') || !isD(bottomD) || !isVariable(x, 'x')) return;
-  if (isSecond && !isSquaredAt(yAt + 4)) return;
-  throw gradientNotation(rangeOf(tokens.slice(0, isSecond ? yAt + 6 : yAt + 4)));
+  /** The index of the last token of the derivative that starts at "from", or null. */
+  const derivativeEnd = (from: number): number | null => {
+    if (!isD(from)) return null;
+    const isSecond = isSquaredAt(from + 1);
+    let at = from + (isSecond ? 3 : 1);
+    if (isVariable(tokens[at], 'y')) at += 1;
+    // d/dx has no y, but the second derivative is only d^2y/dx^2.
+    else if (isSecond) return null;
+    if (!isSymbol(tokens[at], '/') || !isD(at + 1) || !isVariable(tokens[at + 2], 'x')) return null;
+    if (!isSecond) return at + 2;
+    return isSquaredAt(at + 3) ? at + 4 : null;
+  };
+  for (const from of tokens.keys()) {
+    const end = derivativeEnd(from);
+    if (end !== null) throw gradientNotation(rangeOf(tokens.slice(from, end + 1)));
+  }
 }
 
 /** "(2, 3)" or "(cos t, sin t)", or null when the line is not one pair of brackets with a comma inside. */
@@ -213,6 +226,7 @@ export function readBody(body: Segment): Reading {
 /** The range typed after "for", about the curve's own variable. null when there is no "for". */
 export function readDomain(domainTokens: readonly Token[], forToken: Token | undefined, variable: VariableName | null): Interval | null {
   if (forToken === undefined) return null;
+  refuseGradientNotation(domainTokens);
   const range: TextRange = { start: domainTokens[0]?.start ?? forToken.start, end: domainTokens.at(-1)?.end ?? forToken.end };
   if (variable === null) throw domainNotAllowed({ start: forToken.start, end: range.end });
 

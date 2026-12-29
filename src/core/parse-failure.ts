@@ -37,6 +37,8 @@ export const functionsSideBySide = (outer: CurveName, inner: CurveName, range: T
   new ParseFailure('unsupported-form', range, `Write ${outer}${inner}(x) as ${outer}(${inner}(x)).`);
 export const functionSquared = (name: CurveName, range: TextRange): ParseFailure =>
   new ParseFailure('unsupported-form', range, `Write ${name}\u00b2(x) as ${name}(${name}(x)).`);
+export const functionPower = (name: CurveName, range: TextRange): ParseFailure =>
+  new ParseFailure('unsupported-form', range, `I can't read this power of ${name}. Write ${name}(${name}(x)) for ${name} twice.`);
 export const inverseOfFunction = (name: CurveName, range: TextRange): ParseFailure =>
   new ParseFailure('unsupported-form', range, `To see the inverse of ${name}, use the Inverse tool.`);
 export const polarForm = failureWith('unsupported-form', 'Write polar curves as r = ..., such as r = sqrt(cos 2\u03b8).');
