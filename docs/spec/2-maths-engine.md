@@ -10,6 +10,8 @@ Everything in `src/core/` is pure: no page, no clock, no storage. Every function
 4. `restrictTo` with this line's own domain.
 5. `compile`, `differentiate`, `findFeatures`, `sample...`, `areaUnderCurve`.
 
+**Draw curves, and find their gaps, from the expression as typed, never from the result of `simplify`.** Collecting terms can move a value by a rounding error, which can put a value where there is none.
+
 `applySteps` and `findInverseFormula` start from the tree as typed (after 1), because their results are shown to the student. What they return goes through steps 2 to 5 like anything else.
 
 **Domains travel inside the expression.** `restrict(operand, argument, domain)` has the value of the operand where the argument is in the domain, and no value elsewhere. Putting x + 2 in place of x changes the operand and the argument together, so the domain of `f(x + 2)` moves by itself. Its derivative is the derivative of the operand, with the same restriction. When written out, only the operand is shown.
@@ -33,17 +35,23 @@ In degrees, `sin(u)` becomes `sin(u × π/180)` and `sin^-1(u)` becomes `sin^-1(
 
 ## 2.4 Differentiating and tidying
 
-`differentiate` uses the standard rules for every `Expr` kind. `u^v`: use the power rule when `v` has no variable, `a^v ln a × v'` when `u` has none, and `u^v (v' ln u + v u'/u)` otherwise. `|u|` gives `u' × u/|u|`, which has no value where u = 0.
+`differentiate` uses the standard rules for every `Expr` kind. `u^v`: use the power rule when `v` has no variable, `a^v ln a × v'` when `u` has none, and `u^v (v' ln u + v u'/u)` otherwise. `|u|` gives `u' × u/|u|`, which has no value where u = 0. Two exceptions keep a gradient that really exists there: where u can never be negative, `|u|` is differentiated as `u`; and `u × |u|` gives `2|u| × u'`.
 
-A derivative can have values where the function has none (`1/x` for `ln x` with x < 0). Whoever draws a gradient graph draws it only where the function itself has a value: sample the tree f' + 0 × f, built after simplifying and not simplified again. NaN spreads, so it is blank wherever f is.
+**Numbers underneath.** A number factor in a denominator is taken out first: `u/(kv)` is differentiated as `(1/k)(u/v)`. So `1/(2x)` gives `-1/(2x^2)`, not `-2/(2x)^2`. A term that is 0 times something with a value everywhere is 0.
 
-`simplify` must never change a value and **never fill a gap**: `x/x` keeps its gap at 0, `(x^2 - 1)/(x - 1)` keeps its hole. It may: work out arithmetic on numbers; turn `ln e` into 1; drop `+ 0`, `× 1`, `^1`; turn `0 × u` into 0 only when u has a value everywhere (it is built from numbers, sliders, x, +, -, ×, whole powers, sin, cos, e^); gather number factors at the front (`x × 3` to `3x`, `4x^3/4` to `x^3`); collect like terms with whole-number or fraction coefficients; turn double minus signs into plus. It moves a minus sign to the front of a product or fraction. Numbers that are not whole stay as fractions if they were typed as fractions. It repeats until nothing changes, at most 20 times.
+**Sliders.** For graphs and features, put the slider values into the expression with `substituteParameters` before differentiating. Then `x^a` with a = 0 is the line y = 1, with gradient 0 everywhere, and with a = 1 has the right second derivative at 0. The formula shown to a student keeps the letters. `differentiate` tidies the expression once before it starts, so that `|0x|` is seen to be 0 and its gradient is 0.
+
+**Size.** A derivative of more than 2,000 parts is given up: `differentiate` returns an expression with no value anywhere, `isGivenUp` says so, and `expandReferences` reports `too-big`. Whoever uses a derivative must check `isGivenUp` before concluding anything from it, such as "no turning points". A second derivative a student would meet has a few hundred parts at most.
+
+A derivative can have values where the function has none (`1/x` for `ln x` with x < 0). Whoever draws a gradient graph draws it only where the function itself has a value: sample the tree f' + 0 × f, built after simplifying and not simplified again. NaN spreads, so it is blank wherever f is. `expandReferences` does this itself: f'(x) becomes f' + 0 × f, and f''(x) becomes f'' + 0 × f, before the argument is put in. So with f(x) = ln x, the line y = f'(x) has no curve for negative x. (f'' is worked out from the plain f', not from the sum.)
+
+`simplify` must never change a value and **never fill a gap**: `x/x` keeps its gap at 0, `(x^2 - 1)/(x - 1)` keeps its hole. It may: work out arithmetic on numbers; turn `ln e` into 1; drop `+ 0`, `× 1`, `^1`; turn `0 × u` into 0 only when u has a value everywhere (it is built from numbers, sliders, x, +, -, ×, whole powers, odd roots, moduli, e^, sin, cos, sinh, cosh, tanh, sech, tan^-1, cot^-1 and sinh^-1); gather number factors at the front (`x × 3` to `3x`, `4x^3/4` to `x^3`); collect like terms with whole-number or fraction coefficients; turn double minus signs into plus. Whole positive powers of the same factor may be gathered: `x × x^2` to `x^3`, `(x^2)^2` to `x^4`. A common factor u may be cancelled, and a term that is 0 dropped, only if what is left certainly has no value wherever u = 0. So `2x/x^4` becomes `2/x^3` and `ln x + x/x` becomes `ln x + 1`, but `x/x` alone stays. When in doubt, leave it. A number is rounded to 15 figures only when arithmetic was done on it (`x^1.1` gives `1.1x^0.1`); a number as typed is never altered. It moves a minus sign to the front of a product or fraction. Numbers that are not whole stay as fractions if they were typed as fractions. It repeats until nothing changes, at most 20 times.
 
 ## 2.5 Features
 
 Three files, one package. `trouble-spots.ts` and `find-zeros.ts` have **no limit on how many** they return, and are what drawing and areas use. Only `findFeatures` has a limit, because it is for labels.
 
-**Trouble spots.** Walk the expression and collect every inner expression that could cause a gap: each denominator; the base of a negative power, and of any power whose exponent has the variable in it; the argument of `ln`, `log`, even roots and fractional powers; `cos u` for tan and sec; `sin u` for cot and cosec; `sinh u` for coth and cosech; `u - 1` and `u + 1` for sin^-1, cos^-1, tanh^-1, coth^-1, sec^-1, cosec^-1; `u - 1` for cosh^-1; `u` and `u - 1` for sech^-1; `u` for sec^-1, cosec^-1 and cosech^-1; the inside of every modulus; for a `restrict`, the argument minus each finite end. A place where one of these is zero is a trouble spot. This is how asymptotes are found: from the equation, never by spotting a big jump.
+**Trouble spots.** Walk the expression and collect every inner expression that could cause a gap: each denominator; the base of a negative power, and of any power whose exponent has the variable in it; the argument of `ln`, `log`, every root and fractional powers; `cos u` for tan and sec; `sin u` for cot and cosec; `sinh u` for coth and cosech; `u - 1` and `u + 1` for sin^-1, cos^-1, tanh^-1, coth^-1, sec^-1, cosec^-1; `u - 1` for cosh^-1; `u` and `u - 1` for sech^-1; `u` for sec^-1, cosec^-1 and cosech^-1; the inside of every modulus; for a `restrict`, the argument minus each finite end. A place where one of these is zero is a trouble spot. This is how asymptotes are found: from the equation, never by spotting a big jump.
 
 Then decide its kind, looking at f at distances h = 1e-3, 1e-5, 1e-7, 1e-9 (times the larger of 1 and |x|) on each side:
 
@@ -51,14 +59,14 @@ Then decide its kind, looking at f at distances h = 1e-3, 1e-5, 1e-7, 1e-9 (time
 2. **edge**, if f has values on one side only.
 3. Estimate the height on each side as 2f(h) - f(2h) with h = 1e-3. If the two differ by more than 1e-5 of the larger: **jump**. If they agree and f has no value at the spot: **hole**, at the average of the two. Do not use tiny distances here: `(1 - cos x)/x^2` rounds to 0 at 1e-9, and the right height is 1/2.
 4. **corner**, if f has a value there and the slopes on the two sides, each found the same way, differ by more than 1e-4 of the larger, or both slopes grow without limit (`x^(2/3)`), except where f crosses straight up (`∛x`).
-5. Otherwise **smooth**: nothing is wrong.
+5. Otherwise **smooth**: nothing is wrong. If f' has no value there, as for `cos|x|` or `|x|^3` at 0, its value is the slope found from the two sides. Turning points, tangents and gradient graphs use that value.
 
 **`findZeros`** on each stretch between cuts: look at 400 evenly spaced points (or 40 for each trouble spot in the range, if more) plus points crowding towards each end (1e-1 to 1e-9 of the width).
 
 - A change of sign is closed in on by Brent's method, to 1e-14 relative.
 - Every zero of the derivative is found the same way, and is itself a place to look: if f there has the opposite sign to its neighbours, there is a root on each side, even if both fell between two sample points (`x^2 - 0.0001`). If |f| there is under 1e-12 times the largest |f| within 1% of the range either side, it is a zero that does not change sign.
 - **Rounding.** A change of sign counts only if |g|, somewhere between it and the next zero or cut on each side, is at least 1e-9 times the largest size of the numbers it was worked out from (for f'' use |f| nearby, divided by the square of the search spacing, times 1e-9). If g fails that everywhere, g is zero there, not wavering about zero, and has no zeros to report. Without this, `(x^2 - 1)/(x - 1)` gets made-up inflections.
-- Zeros closer than 1e-9 of the width of the range are the same. Snap to `recogniseExact` when within 1e-11.
+- Zeros closer than 1e-9 of the width of the range are the same. Snap to the value of `recogniseExact` when it finds one (2.7 sets how close).
 
 | Feature | Rule |
 |---|---|
@@ -103,11 +111,34 @@ Uses `findTroubleSpots` and `findZeros`, never `findFeatures`.
 
 ## 2.7 Exact values (`recogniseExact`)
 
-Whole numbers up to 1,000,000; and p/q, (p/q)√n, (p/q)π, (p/q)e, 1/e, e^k, (p/q) ln n, where p is at most 24, q at most 12, n at most 20 (square-free for roots, not a perfect power for ln) and k is a whole number from -3 to 5, not 0. For plain fractions p may be up to 1000.
+Whole numbers up to 1,000,000; and these, where k is a whole number from -3 to 5, not 0:
 
-A value counts only if it is within 1e-10 (relative, or absolute below 1). Forms are tried in the order listed and the first wins. Written like this: `3/2`, `-7/12`, `2√3`, `√3/2`, `5√2/3`, `π/3`, `5π/6`, `1/e`, `e^2`, `ln 2`, `(ln 5)/2`.
+- p/q, with p up to 1000 and q up to 100;
+- (p/q)√n and (p/q)π, with p up to 100, q up to 12, and n square-free up to 21;
+- (p/q)e^k, (p/q)√e and (p/q)/√e, with p up to 32 and q up to 12;
+- (p/q) ln n, with p up to 24, q up to 12, and n up to 20 and not a perfect power;
+- ln(p/q), with p and q up to 12.
+
+Every p/q is in its lowest terms. A value counts only if it is within 1e-12 (relative, or absolute below 1). Forms are tried in the order listed and the first wins. If a longer list ever makes an ordinary number look exact, shorten the list; never loosen the limit.
+
+Written like this: `3/2`, `-7/12`, `2√3`, `√3/2`, `5√2/3`, `π/3`, `5π/6`, `1/e`, `e^2`, `3e^2`, `e^2/2`, `4/e^2`, `1/(2e)`, `√e`, `1/√e`, `ln 2`, `(ln 5)/2`, `ln(3/2)`.
 
 If nothing fits, the result is null and the interface shows `≈` and 3 significant figures. The student can ask for more.
+
+**A curve that is only getting close.** A computer cannot tell `tanh 30` from 1, so the interface must ask the curve, not the number. It writes `≈`, whatever `recogniseExact` says, when:
+
+- the curve has **settled** on an end asymptote at the point traced (for a gradient: f' has settled on the asymptote's gradient), or at either limit of an area. Settled means within 1e-9 of it (relative, or absolute below 1) at x and also 1.37 and 3.91 further out on that side. The steps are uneven on purpose. A curve that only crosses its asymptote has not settled;
+- a traced height or gradient comes back as 0, but `findZeros` has no zero of f (or f') there and the curve is not constant;
+- the area of a region comes back as 0. A region is never exactly 0.
+
+So the area under `sin x` from 0 to π is exactly 2, and the area under `1 - e^-x` from 0 to 30 is `≈ 29.0`.
+
+**How it reads.** The same for text, MathML and speech:
+
+- A minus sign goes in front of a fraction, not on its top: `-1/2x + 3` is written `-(1/2)x + 3`, and `x + (-2/3)x` is written `x - (2/3)x`. In MathML, `-1/x^2` is a minus sign and then the fraction.
+- Two factors side by side with the same letter underneath get a times sign: `x × x`, `2x × x`, `x^2 × x^3`.
+- A fraction with a top from 1 to 9 and a bottom from 2 to 10 is said in words: "one half times x", "x to the power two thirds". Other fractions keep "over".
+- A number times one letter needs no spoken brackets after a function name or as a power: "sine of 2 x", "e to the power 2 x". Underneath a fraction it keeps them, because "1 over 2 x" sounds like half of x.
 
 ## 2.8 Areas
 
