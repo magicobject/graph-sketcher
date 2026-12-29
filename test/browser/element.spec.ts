@@ -75,13 +75,18 @@ for (const [place, address] of PLACES) {
       const outcome = await page.evaluate(async (chosen) => {
         const { element, svgElement } = globalThis.elementModule;
         const code = 'javascript:void(document.body.dataset.ran = "yes")';
-        const pause = (): Promise<void> => new Promise((done) => setTimeout(done, 100));
         const linkText = (): SVGTextElement => svgElement('text', { x: 0, y: 15 }, ['go']);
+        // Reached only if the helper let the address through. Waits for the code to run, not for a fixed time, so that a
+        // slow machine cannot make it look as though nothing happened.
+        const nextFrame = (): Promise<unknown> => new Promise((done) => requestAnimationFrame(done));
         const press = async (made: Element, target: Element): Promise<void> => {
           document.body.append(made);
-          await pause();
+          // Two frames, so that an animation such as <set> has taken effect before the click.
+          await nextFrame();
+          await nextFrame();
           target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-          await pause();
+          const giveUpAtMs = performance.now() + 5000;
+          while (document.body.dataset['ran'] === undefined && performance.now() < giveUpAtMs) await nextFrame();
         };
         let refused = false;
         try {
@@ -147,6 +152,8 @@ test('refuses an address that is not #..., relative or https:, however it is wri
     'javascript:alert(1)', 'JavaScript:alert(1)', '  javascript:alert(1)', '\u0001javascript:alert(1)', 'java\tscript:alert(1)',
     'java\nscript:alert(1)', 'data:text/html,x', 'vbscript:x', 'http://example.org/', 'file:///C:/x', 'C:\\x',
     '//192.0.2.1/x', '\\\\192.0.2.1\\x', '/\t/192.0.2.1/x',
+    // The names the helper itself stands relative addresses on, now (one and two) and before.
+    '//one.invalid/', '//two.invalid/', '//relative.invalid/', '/\\relative.invalid',
   ];
   for (const address of bad) expect(await isRefused(page, 'element', 'a', { href: address }), JSON.stringify(address)).toBe(true);
   for (const name of ['HREF', 'xlink:href', 'Xlink:Href', 'action', 'FormAction', 'src']) {
@@ -164,4 +171,8 @@ test('refuses the tags that run or fetch things, or rewrite attributes, at run t
   for (const tag of ['script', 'SCRIPT', 'style', 'iframe', 'object', 'embed']) expect(await isRefused(page, 'element', tag, {}), tag).toBe(true);
   for (const tag of ['script', 'style', 'set', 'animate', 'animateMotion', 'animateTransform']) expect(await isRefused(page, 'svgElement', tag, {}), tag).toBe(true);
   expect(await isRefused(page, 'mathElement', 'script', {})).toBe(true);
+  // A prefix hides the name from the list, but "x:script" in the SVG namespace is still a script.
+  for (const tag of ['x:script', 'x:set']) expect(await isRefused(page, 'svgElement', tag, {}), tag).toBe(true);
+  expect(await isRefused(page, 'element', 'x:script', {})).toBe(true);
+  expect(await isRefused(page, 'mathElement', 'x:script', {})).toBe(true);
 });

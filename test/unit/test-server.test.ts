@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { get, type IncomingHttpHeaders } from 'node:http';
 import { connect, createServer as createSocketServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,6 +14,11 @@ const folder = mkdtempSync(join(tmpdir(), 'graph-sketcher-server-'));
 mkdirSync(join(folder, 'dist'));
 writeFileSync(join(folder, 'dist', 'index.html'), 'the page');
 writeFileSync(join(folder, 'secret.txt'), 'outside dist');
+// A link to a folder, inside dist but leading out of it. "junction" needs no special rights on Windows; elsewhere the
+// type is ignored and an ordinary link is made.
+mkdirSync(join(folder, 'elsewhere'));
+writeFileSync(join(folder, 'elsewhere', 'secret.txt'), 'outside dist');
+symlinkSync(join(folder, 'elsewhere'), join(folder, 'dist', 'linked'), 'junction');
 
 const server = createTestServer(join(folder, 'dist'));
 let port = 0;
@@ -71,6 +76,12 @@ test('never serves a file outside dist', async () => {
     assert.doesNotMatch(answer.body, /outside dist/, path);
     assert.equal(answer.headers['content-security-policy'], HEADER, path);
   }
+});
+
+test('never follows a link inside dist to a file outside it', async () => {
+  const answer = await ask('/graph-sketcher/linked/secret.txt');
+  assert.equal(answer.status, 404);
+  assert.doesNotMatch(answer.body, /outside dist/);
 });
 
 test('refuses the address of another computer at once, without trying to reach it', async () => {
