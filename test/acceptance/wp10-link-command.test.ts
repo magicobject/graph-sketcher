@@ -56,6 +56,13 @@ const COMMANDS: readonly (readonly [string, Command])[] = [
   ['translate (3, -2)', { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 3, up: -2 }] } }],
   ['translate 3, -2', { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 3, up: -2 }] } }],
   ['fit now', { kind: 'draw', text: 'fit now' }],
+  ...([['translate (1+2)/3, 1', 1, 1], ['translate 1, (1+2)/3', 1, 1], ['translate (1+2), (3)', 3, 3], ['translate ((1+2)/3, 1)', 1, 1], ['translate(3, -2)', 3, -2],
+    ['translate 2(1+2) (3-1)', 6, 2], ['translate (3 -2)', 3, -2]] as const).map(([typed, right, up]): readonly [string, Command] =>
+    [typed, { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right, up }] } }]),
+  ...['area(0 to 3)', 'area (0 to 3)', 'area (0) to (3)', 'area (1-1) to (1+2)'].map((typed): readonly [string, Command] =>
+    [typed, { kind: 'use-tool', tool: { kind: 'area', from: 0, to: 3, strips: null, against: null } }]),
+  ['gradient(at 2)', { kind: 'use-tool', tool: { kind: 'gradient', at: 2, chord: null } }],
+  ['window(-5 to 5)', { kind: 'set-window', left: -5, right: 5 }], ['window 1000 to 1000.01', { kind: 'set-window', left: 1000, right: 1000.01 }],
 ];
 for (const [typed, command] of COMMANDS) {
   packageTest('WP10', `the command "${typed}"`, () => assert.deepEqual(parseCommand(typed), command));
@@ -64,6 +71,8 @@ for (const [typed, command] of COMMANDS) {
 const COMMAND_MISTAKES: readonly (readonly [string, RegExp])[] = [
   ['area', /area 0 to 3/], ['area 0 - 3', /area 0 to 3/], ['area 0 to 3 with 200 strips', /1 to 100 strips/], ['gradient 2', /gradient at 2/], ['translate 3', /translate 3 -2/],
   ['window 5 to -5', /window -5 to 5/], ['area 0 to 10^300', /too big/], ['translate 10^300 0', /too big/], ['window 10^15 to 10^15+1', /too wide or too narrow/],
+  ['window 0 to 5*10^7', /too wide or too narrow/], ['window 0 to 5*10^-7', /too wide or too narrow/], ['window 10^6 to 10^6+0.0005', /too wide or too narrow/],
+  ['area 0 to 10^400', /area 0 to 3/], ['translate (3, -2', /translate 3 -2/], ['translate (1, 2), 3', /translate 3 -2/], ['translate 1, 2, 3', /translate 3 -2/],
 ];
 for (const [typed, message] of COMMAND_MISTAKES) {
   packageTest('WP10', `"${typed}" says how to type it`, () => {
@@ -90,6 +99,28 @@ packageTest('WP10', 'a damaged line keeps its place, and tools only get values t
   assert.deepEqual(decodeState('#line=x&tool=area&from=-1e308&to=1e308').tool, { kind: 'explore' });
   assert.deepEqual(decodeState('#line=x&tool=transform&step=sx,5e-324&step=move,1e308,0&step=rx').tool, { kind: 'transform', steps: [{ kind: 'reflect-in-x-axis' }] });
   assert.doesNotMatch(decodeState('#line=a%0Ab%00%E2%80%AEc').lines[0] ?? '', /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/);
+});
+
+packageTest('WP10', 'a very long link is ignored at once', () => {
+  const started = performance.now();
+  for (const piece of ['%E0%A4', '&', '&line=x', '%', 'x', '&%E0%A4=1']) assert.deepEqual(decodeState(`#line=x&line=${piece.repeat(Math.ceil(2_000_000 / piece.length))}`), defaultState(), piece);
+  assert.ok(performance.now() - started < 500, 'too slow');
+  assert.deepEqual(decodeState(`#line=x&other=${'y'.repeat(19_000)}`).lines, ['x']);
+});
+
+packageTest('WP10', 'the longest link the app can make still opens', () => {
+  const state: AppState = { ...defaultState(), lines: Array.from({ length: 6 }, () => '\u{1F600}'.repeat(200)) };
+  assert.deepEqual(decodeState(`#${encodeState(state)}`), state);
+  const tooLong = encodeState({ ...defaultState(), lines: Array.from({ length: 6 }, () => '%'.repeat(50_000)) });
+  assert.ok(tooLong.length <= 20_000, String(tooLong.length));
+  assert.deepEqual(decodeState(tooLong).lines, Array.from({ length: 6 }, () => '%'.repeat(200)));
+});
+
+packageTest('WP10', 'a link cannot be cut short by a quote or a tag, and hides no direction marks', () => {
+  const state: AppState = { ...defaultState(), lines: ['a"b<c>d`e'] };
+  assert.doesNotMatch(encodeState(state), /["<>`]/);
+  assert.deepEqual(decodeState(encodeState(state)), state);
+  assert.deepEqual(decodeState('#line=a%D8%9Cb').lines, ['a b']);
 });
 
 packageTest('WP10', 'links are readable', () => {
