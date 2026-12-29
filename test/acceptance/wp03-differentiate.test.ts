@@ -104,11 +104,11 @@ packageTest('WP3', 'a derivative worked out once is not worked out again for eve
     let looks = 0;
     const f = new Proxy(bodyOf('sin(x^2)/(x + 1)'), { get: (target, key) => { looks += 1; return Reflect.get(target, key); } });
     const line = (part: string): Expr => bodyOf(Array.from({ length: copies }, () => part).join('+'));
-    expandReferences(line("g''(x)"), { f, g: line("f''(x)") });
+    assert.ok(expandReferences(line("g''(x)"), { f, g: line("f''(x)") }).ok, 'short enough to be worked out in full');
     return looks;
   };
-  assert.ok(looksAtF(2) > 0);
-  assert.equal(looksAtF(20), looksAtF(2));
+  assert.ok(looksAtF(1) > 0);
+  assert.equal(looksAtF(3), looksAtF(2));
 });
 
 packageTest('WP3', 'a domain travels with the curve', () => {

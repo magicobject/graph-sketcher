@@ -8,7 +8,7 @@ export interface BrowserCommand {
 
 /**
  * The command that opens an address in the default browser on this system. null where the system is not one of the three named in the spec,
- * or where the address is not a web or file address. The address is written as plain ASCII first (new URL(...).href), so a letter such as
+ * or where the text is not an address at all. The caller only ever gives it the app's own address. The address is written as plain ASCII first (new URL(...).href), so a letter such as
  * pi or theta cannot be damaged on its way to rundll32 (docs/spec/3-tools.md, L4).
  */
 export function browserCommandFor(platform: NodeJS.Platform, address: string): BrowserCommand | null {

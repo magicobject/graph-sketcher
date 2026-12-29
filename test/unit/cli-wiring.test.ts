@@ -27,6 +27,9 @@ childProcess.spawn = (program, programArguments, options) => {
   });
   return child;
 };
+for (const otherWay of ['exec', 'execFile', 'execSync', 'execFileSync', 'spawnSync', 'fork']) {
+  childProcess[otherWay] = () => { throw new Error('the stub lets no program start: ' + otherWay); };
+}
 syncBuiltinESMExports();
 `;
 
