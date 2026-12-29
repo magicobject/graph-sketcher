@@ -218,3 +218,14 @@ test('a slider at 0 that flattens part of a curve leaves a gradient of 0 there',
     for (const x of text.startsWith('x^') ? [0, 1, 3] : [-2, 0, 1, 3]) assertClose(gradient(x), slope, 0, `${text} at ${x}`);
   }
 });
+
+test('a number underneath is taken out before the quotient rule, and stays a fraction as written', () => {
+  for (const text of ['1/(2x)', '1/(3x^2)', 'x/(3(x + 1))', '(x + 1)/(-2x)', 'sin x/(0.5x)', '7/(3 ln x)']) assertGradientMatches(bodyOf(text), text);
+  const third = differentiate(bodyOf('1/(3x)'), 'x');
+  assert.deepEqual(third, simplify(bodyOf('-1/(3x^2)')));
+});
+
+test('0 times something with a value everywhere is 0, and otherwise is kept', () => {
+  for (const text of ['cosh x - cosh x', '0 tanh x', '0 \u221bx', '0 |x|', '0 atan x', 'sinh x cosh x - cosh x sinh x']) assert.equal(countParts(simplify(bodyOf(text))), 1, text);
+  for (const text of ['0 coth x', '0 \u221ax', '0 cosech x', 'tanh^-1 x - tanh^-1 x']) assert.ok(countParts(simplify(bodyOf(text))) > 1, text);
+});

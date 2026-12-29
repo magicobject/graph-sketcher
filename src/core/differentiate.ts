@@ -150,6 +150,9 @@ export function writtenFractionOf(expr: Expr): Fraction | null {
   return whole === null ? null : { numerator: whole, denominator: 1 };
 }
 
+/** Functions with a value for every number put into them (overflow far out apart). */
+const VALUE_AT_EVERY_NUMBER: ReadonlySet<FunctionName> = new Set<FunctionName>(['sin', 'cos', 'sinh', 'cosh', 'tanh', 'sech', 'atan', 'acot', 'asinh', 'abs']);
+
 const valuedEverywhere = new WeakMap<Expr, boolean>();
 
 /** True when the expression has a value for every value of its variables (spec 2.4), so 0 times it may be dropped. */
@@ -173,7 +176,7 @@ function isBuiltToHaveValues(expr: Expr): boolean {
     case 'negate':
       return hasValueEverywhere(expr.operand);
     case 'call':
-      return (expr.name === 'sin' || expr.name === 'cos') && hasValueEverywhere(expr.argument);
+      return VALUE_AT_EVERY_NUMBER.has(expr.name) && hasValueEverywhere(expr.argument);
     case 'binary': {
       if (expr.operator === 'divide') return false;
       if (expr.operator !== 'power') return hasValueEverywhere(expr.left) && hasValueEverywhere(expr.right);
@@ -181,8 +184,9 @@ function isBuiltToHaveValues(expr: Expr): boolean {
       const exponent = wholeNumberLiteralOf(expr.right);
       return exponent !== null && exponent >= 0 && hasValueEverywhere(expr.left);
     }
-    case 'log':
     case 'root':
+      return expr.degree % 2 === 1 && hasValueEverywhere(expr.argument);
+    case 'log':
     case 'restrict':
     case 'reference':
       return false;
@@ -254,6 +258,16 @@ function slopeOfFunction(name: FunctionName, u: Expr): Expr {
       return unreachable;
     }
   }
+}
+
+/** A product as its number factors times the rest, or null if it has no number to take out or nothing else. */
+function withoutNumberFactors(product: Expr): { readonly number: Expr; readonly rest: Expr } | null {
+  const { isNegated, factors } = productFactorsOf(product);
+  const numbers = factors.filter((factor) => factor.kind === 'number' && factor.value !== 0);
+  const others = factors.filter((factor) => !numbers.includes(factor));
+  if (numbers.length === 0 || others.length === 0) return null;
+  const number = productOf(numbers);
+  return { number: isNegated ? negate(number) : number, rest: productOf(others) };
 }
 
 /** True when the shape of the expression shows it is never negative, so its modulus is itself. */
@@ -410,10 +424,14 @@ function rawDerivative(expr: Expr, variable: VariableName): Expr {
         if (!depends(right)) return multiply(derivativeOf(left), right);
         return add(multiply(derivativeOf(left), right), multiply(left, derivativeOf(right)));
       }
-      case 'divide':
+      case 'divide': {
+        // u/(kv) is (1/k)(u/v): the quotient rule would otherwise square the number too.
+        const underneath = withoutNumberFactors(right);
+        if (underneath !== null && depends(underneath.rest)) return divide(derivativeOf(divide(left, underneath.rest)), underneath.number);
         if (!depends(right)) return divide(derivativeOf(left), right);
         if (!depends(left)) return divide(negate(multiply(left, derivativeOf(right))), squared(right));
         return divide(subtract(multiply(derivativeOf(left), right), multiply(left, derivativeOf(right))), squared(right));
+      }
       case 'power':
         return powerRule(left, right);
       default: {

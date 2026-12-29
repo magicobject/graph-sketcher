@@ -111,6 +111,27 @@ export function expandReferences(expr: Expr, definitions: Readonly<Partial<Recor
     return body;
   };
 
+  /** The derived curves as they are put into a line: f' + 0 x f. Kept so that copies share one expression. */
+  const blankedBodies = new Map<string, Expr>();
+
+  /**
+   * A derivative can have values where its curve has none (1/x for ln x), so adding 0 times the curve leaves it
+   * blank there (spec 2.4). simplify keeps that term unless the curve certainly has a value everywhere.
+   */
+  const bodyAsPutIn = (name: CurveName, derivativeOrder: 0 | 1 | 2, namesBeingExpanded: readonly CurveName[]): Expr => {
+    const derivative = bodyOfCurve(name, derivativeOrder, namesBeingExpanded);
+    if (derivativeOrder === 0) return derivative;
+    const key = `${name} ${derivativeOrder}`;
+    let blanked = blankedBodies.get(key);
+    if (blanked === undefined) {
+      const curve = bodyOfCurve(name, 0, namesBeingExpanded);
+      const nothing: Expr = { kind: 'binary', operator: 'multiply', left: { kind: 'number', value: 0 }, right: curve };
+      blanked = { kind: 'binary', operator: 'add', left: derivative, right: nothing };
+      blankedBodies.set(key, blanked);
+    }
+    return blanked;
+  };
+
   /** The last curve put in, which is the one to name if the whole becomes too long. */
   let latestName: CurveName = 'f';
 
@@ -126,7 +147,7 @@ export function expandReferences(expr: Expr, definitions: Readonly<Partial<Recor
     }
     const { name, derivativeOrder } = part;
     const argument = expand(part.argument, namesBeingExpanded);
-    const body = bodyOfCurve(name, derivativeOrder, namesBeingExpanded);
+    const body = bodyAsPutIn(name, derivativeOrder, namesBeingExpanded);
     latestName = name;
     // f(x) is the curve itself. Sharing it, not copying it, lets each later step work it out once.
     const isPlainX = argument.kind === 'variable' && argument.name === 'x';

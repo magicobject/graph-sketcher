@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { differentiate } from '../../src/core/differentiate.ts';
+import { differentiate, simplify } from '../../src/core/differentiate.ts';
 import { compile } from '../../src/core/evaluate.ts';
 import { expandReferences, restrictTo, substituteParameters } from '../../src/core/references.ts';
 import type { CurveName, Expr } from '../../src/core/types.ts';
@@ -77,4 +77,29 @@ test('slider values put into an expression give the same curve as the sliders', 
 test('a negative slider value is written as a minus sign in front of a number', () => {
   assert.deepEqual(substituteParameters(bodyOf('a'), { a: -2 }), bodyOf('-2'));
   assert.deepEqual(substituteParameters(bodyOf('a x'), {}), bodyOf('1x'));
+});
+
+test("a derived curve keeps the gaps of the curve it comes from, through simplify and a second derivative", () => {
+  const cases: readonly (readonly [string, string, number])[] = [
+    ['ln x', "g(x)", -2], ['ln x', "g'(x)", -2], ['x ln x', "f'(x)", -2], ['e^x ln x', "f'(x)", -2], ['2 ln x', "f''(x)", -2], ['1/x + ln x', "f'(f(x))", -2],
+    ['sin^-1 x', "f'(2x)", 1], ['\u221a(x - 1)', "f'(x)", 0.5],
+  ];
+  for (const [f, typed, blankAt] of cases) {
+    const expansion = expandReferences(bodyOf(typed), { f: bodyOf(f), g: bodyOf("f'(x)") });
+    assert.ok(expansion.ok, typed);
+    for (const expr of [expansion.expr, simplify(expansion.expr)]) assertClose(compile(expr, 'x', {})(blankAt), NaN, 0, `${typed} with f = ${f}`);
+  }
+});
+
+test('a derived curve of a curve with values everywhere reads as the derivative alone', () => {
+  for (const [f, typed, written] of [['x^2', "f'(x)", '2x'], ['cosh x', "f'(x)", 'sinh x'], ['x^3', "f''(x)", '6x'], ['sin x', "f'(x)", 'cos x']] as const) {
+    const expansion = expandReferences(bodyOf(typed), { f: bodyOf(f) });
+    assert.ok(expansion.ok);
+    assert.deepEqual(simplify(expansion.expr), simplify(bodyOf(written)), `${typed} with f = ${f}`);
+  }
+});
+
+test('an ordinary line using derived curves is well inside the size limit', () => {
+  const definitions = { f: bodyOf('(x^2 + 1) e^x sin x/(x - 1)'), g: bodyOf("f'(x)") };
+  for (const text of ["f'(x) + f''(x) + f(x)", "g'(x) - f'(2x)", "f'(f'(x))"]) assert.ok(expandReferences(bodyOf(text), definitions).ok, text);
 });
