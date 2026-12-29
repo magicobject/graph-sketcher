@@ -2,7 +2,7 @@
 
 Five tools. One is in use at a time, on the **selected** curve. Codes like `T3` are acceptance criteria: each has a browser test with the same code.
 
-Everywhere: numbers are exact when `recogniseExact` finds a form, otherwise `≈` and 3 significant figures. Every drag can also be done with the arrow keys and by typing a number.
+Everywhere: numbers are exact when `recogniseExact` finds a form, otherwise `≈` and 3 significant figures. A number that is a decimal of at most 2 places, and would otherwise be a fraction with a bottom over 12, is shown as that decimal, without `≈`: 0.37, not 37/100. Spec 2.7 says when a curve that is only getting close must show `≈`. Every drag can also be done with the arrow keys and by typing a number.
 
 **Which tools work on what.** A tool that does not work is greyed out, and choosing it says why in one line.
 
@@ -59,7 +59,7 @@ In release 1 only Explore exists. The other tabs are not shown, and the commands
 
 - **G1** A point on the curve with its tangent. Drag it along the curve. The gradient is shown as a number.
 - **G2** As it moves, it leaves a trail: the gradient graph is drawn on the same axes in the "derived graph" style (spec 4.4), labelled "gradient". "Draw it all" completes it.
-- **G3** The derivative's equation is hidden behind "Show f'(x)", so a student can guess first.
+- **G3** The derivative's equation is hidden behind "Show f'(x)", so a student can guess first. When a formula is shown, terms that are 0 × something are left out; the graph still uses them.
 - **G4** Parts of the curve with positive, negative and zero gradient can be shown by colour and by the words increasing, decreasing, stationary.
 - **G5** Tangent and normal: their equations, in the form y = mx + c (x = k for an upright one).
 - **G6** Chord mode: a second point at distance h, with the gradient of the chord. Drag h to 0 and watch it settle: differentiation from first principles. At 0 itself the app shows the tangent and says there is no chord there.

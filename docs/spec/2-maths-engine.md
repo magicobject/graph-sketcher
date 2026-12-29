@@ -66,7 +66,7 @@ Then decide its kind, looking at f at distances h = 1e-3, 1e-5, 1e-7, 1e-9 (time
 - A change of sign is closed in on by Brent's method, to 1e-14 relative.
 - Every zero of the derivative is found the same way, and is itself a place to look: if f there has the opposite sign to its neighbours, there is a root on each side, even if both fell between two sample points (`x^2 - 0.0001`). If |f| there is under 1e-12 times the largest |f| within 1% of the range either side, it is a zero that does not change sign.
 - **Rounding.** A change of sign counts only if |g|, somewhere between it and the next zero or cut on each side, is at least 1e-9 times the largest size of the numbers it was worked out from (for f'' use |f| nearby, divided by the square of the search spacing, times 1e-9). If g fails that everywhere, g is zero there, not wavering about zero, and has no zeros to report. Without this, `(x^2 - 1)/(x - 1)` gets made-up inflections.
-- Zeros closer than 1e-9 of the width of the range are the same. Snap to `recogniseExact` when within 1e-11.
+- Zeros closer than 1e-9 of the width of the range are the same. Snap to the value of `recogniseExact` when it finds one (2.7 sets how close).
 
 | Feature | Rule |
 |---|---|
@@ -111,11 +111,34 @@ Uses `findTroubleSpots` and `findZeros`, never `findFeatures`.
 
 ## 2.7 Exact values (`recogniseExact`)
 
-Whole numbers up to 1,000,000; and p/q, (p/q)√n, (p/q)π, (p/q)e, 1/e, e^k, (p/q) ln n, where p is at most 24, q at most 12, n at most 20 (square-free for roots, not a perfect power for ln) and k is a whole number from -3 to 5, not 0. For plain fractions p may be up to 1000.
+Whole numbers up to 1,000,000; and these, where k is a whole number from -3 to 5, not 0:
 
-A value counts only if it is within 1e-10 (relative, or absolute below 1). Forms are tried in the order listed and the first wins. Written like this: `3/2`, `-7/12`, `2√3`, `√3/2`, `5√2/3`, `π/3`, `5π/6`, `1/e`, `e^2`, `ln 2`, `(ln 5)/2`.
+- p/q, with p up to 1000 and q up to 100;
+- (p/q)√n and (p/q)π, with p up to 100, q up to 12, and n square-free up to 21;
+- (p/q)e^k, (p/q)√e and (p/q)/√e, with p up to 32 and q up to 12;
+- (p/q) ln n, with p up to 24, q up to 12, and n up to 20 and not a perfect power;
+- ln(p/q), with p and q up to 12.
+
+Every p/q is in its lowest terms. A value counts only if it is within 1e-12 (relative, or absolute below 1). Forms are tried in the order listed and the first wins. If a longer list ever makes an ordinary number look exact, shorten the list; never loosen the limit.
+
+Written like this: `3/2`, `-7/12`, `2√3`, `√3/2`, `5√2/3`, `π/3`, `5π/6`, `1/e`, `e^2`, `3e^2`, `e^2/2`, `4/e^2`, `1/(2e)`, `√e`, `1/√e`, `ln 2`, `(ln 5)/2`, `ln(3/2)`.
 
 If nothing fits, the result is null and the interface shows `≈` and 3 significant figures. The student can ask for more.
+
+**A curve that is only getting close.** A computer cannot tell `tanh 30` from 1, so the interface must ask the curve, not the number. It writes `≈`, whatever `recogniseExact` says, when:
+
+- the curve has **settled** on an end asymptote at the point traced (for a gradient: f' has settled on the asymptote's gradient), or at either limit of an area. Settled means within 1e-9 of it (relative, or absolute below 1) at x and also 1.37 and 3.91 further out on that side. The steps are uneven on purpose. A curve that only crosses its asymptote has not settled;
+- a traced height or gradient comes back as 0, but `findZeros` has no zero of f (or f') there and the curve is not constant;
+- the area of a region comes back as 0. A region is never exactly 0.
+
+So the area under `sin x` from 0 to π is exactly 2, and the area under `1 - e^-x` from 0 to 30 is `≈ 29.0`.
+
+**How it reads.** The same for text, MathML and speech:
+
+- A minus sign goes in front of a fraction, not on its top: `-1/2x + 3` is written `-(1/2)x + 3`, and `x + (-2/3)x` is written `x - (2/3)x`. In MathML, `-1/x^2` is a minus sign and then the fraction.
+- Two factors side by side with the same letter underneath get a times sign: `x × x`, `2x × x`, `x^2 × x^3`.
+- A fraction with a top from 1 to 9 and a bottom from 2 to 10 is said in words: "one half times x", "x to the power two thirds". Other fractions keep "over".
+- A number times one letter needs no spoken brackets after a function name or as a power: "sine of 2 x", "e to the power 2 x". Underneath a fraction it keeps them, because "1 over 2 x" sounds like half of x.
 
 ## 2.8 Areas
 
