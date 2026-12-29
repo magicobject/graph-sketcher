@@ -29,7 +29,7 @@ Rules for deciding, in this order: brackets with a comma at the top level (param
 - Sliders: `a b c d h k m n p q`. A slider with no value set is 1.
 - A run of letters is split into known names, always taking the longest name that fits: `xsin` is x then sin. If any part of the run is not a known name, the whole run is `unknown-word`.
 - `mixed-variables` marks the first letter that does not belong: `t` in `y = x + t`.
-- Also understood: `×` and `·`, `÷`, `−` and `–`, `²`, `³`, `√`, `∛`, `≤`, `≥`, `θ`.
+- Also understood: `×` and `·`, `÷`, `−` and `–`, `²`, `³`, `√`, `∛`, `≤`, `≥`, `θ`. The curly and prime marks `’` and `′` mean the same as `'`, because phone keyboards type them.
 
 ## 1.3 Functions
 
@@ -50,7 +50,7 @@ From tightest to loosest:
 4. Multiplying and dividing, left to right. **Side by side is ordinary multiplying**, so `1/2x` is `(1/2)x`. The calculator in the courses does the same.
 5. Adding and subtracting, left to right.
 
-**A function without a bracket** takes: an optional minus sign, then numbers, constants, letters, powers and roots multiplied side by side. It stops at `+ - × * ÷ / ) | , =`, at another function name, or at the end. It also stops at a bracket if it already has a variable or slider in it. A modulus counts as a bracket, so `ln|x|` is `ln(|x|)`. So:
+**A function without a bracket** takes: an optional minus sign, then numbers, constants, letters, powers and roots multiplied side by side. It stops at `+ - × * ÷ / ) | , =`, at another function name, or at the end. It also stops at a bracket if it already has a variable or slider in it. A modulus counts as a bracket, so `ln|x|` is `ln(|x|)`. When another function comes first, with nothing before it but an optional minus sign, that function and what it takes are the whole of the argument: `ln sin x` is `ln(sin x)`, and `sin x cos x` is still `sin(x) cos(x)`. So:
 
 | Typed | Means |
 |---|---|
