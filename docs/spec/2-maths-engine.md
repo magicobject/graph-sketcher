@@ -127,11 +127,11 @@ If nothing fits, the result is null and the interface shows `≈` and 3 signific
 
 **A curve that is only getting close.** A computer cannot tell `tanh 30` from 1, so the interface must ask the curve, not the number. It writes `≈`, whatever `recogniseExact` says, when:
 
-- a traced height equals the height of a level end asymptote of the curve;
-- a traced gradient equals the gradient of an end asymptote, and the point is not a turning point;
-- an area has a limit where the curve's height is under 1e-9 but not 0.
+- the curve has **settled** on an end asymptote at the point traced (for a gradient: f' has settled on the asymptote's gradient), or at either limit of an area. Settled means within 1e-9 of it (relative, or absolute below 1) at x and also 1.37 and 3.91 further out on that side. The steps are uneven on purpose. A curve that only crosses its asymptote has not settled;
+- a traced height or gradient comes back as 0, but `findZeros` has no zero of f (or f') there and the curve is not constant;
+- the area of a region comes back as 0. A region is never exactly 0.
 
-`findFeatures` reports an end asymptote only when the curve does not lie on it, so a straight line still shows its exact values.
+So the area under `sin x` from 0 to π is exactly 2, and the area under `1 - e^-x` from 0 to 30 is `≈ 29.0`.
 
 **How it reads.** The same for text, MathML and speech:
 

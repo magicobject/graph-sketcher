@@ -2,7 +2,7 @@
 
 Five tools. One is in use at a time, on the **selected** curve. Codes like `T3` are acceptance criteria: each has a browser test with the same code.
 
-Everywhere: numbers are exact when `recogniseExact` finds a form, otherwise `≈` and 3 significant figures. Every drag can also be done with the arrow keys and by typing a number.
+Everywhere: numbers are exact when `recogniseExact` finds a form, otherwise `≈` and 3 significant figures. A number that is a decimal of at most 2 places, and would otherwise be a fraction with a bottom over 12, is shown as that decimal, without `≈`: 0.37, not 37/100. Spec 2.7 says when a curve that is only getting close must show `≈`. Every drag can also be done with the arrow keys and by typing a number.
 
 **Which tools work on what.** A tool that does not work is greyed out, and choosing it says why in one line.
 
