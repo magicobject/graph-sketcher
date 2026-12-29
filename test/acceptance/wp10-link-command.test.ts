@@ -62,6 +62,8 @@ const COMMANDS: readonly (readonly [string, Command])[] = [
   ...['area(0 to 3)', 'area (0 to 3)', 'area (0) to (3)', 'area (1-1) to (1+2)'].map((typed): readonly [string, Command] =>
     [typed, { kind: 'use-tool', tool: { kind: 'area', from: 0, to: 3, strips: null, against: null } }]),
   ['gradient(at 2)', { kind: 'use-tool', tool: { kind: 'gradient', at: 2, chord: null } }],
+  ...([['gradient at x=-1', -1], ['gradient at (x = 2)', 2], ['gradient at (1+2)/3', 1], ['gradient at 2e', 2 * Math.E], ['gradient at e^2', Math.E ** 2]] as const).map(([typed, at]): readonly [string, Command] =>
+    [typed, { kind: 'use-tool', tool: { kind: 'gradient', at, chord: null } }]),
   ['window(-5 to 5)', { kind: 'set-window', left: -5, right: 5 }], ['window 1000 to 1000.01', { kind: 'set-window', left: 1000, right: 1000.01 }],
 ];
 for (const [typed, command] of COMMANDS) {
@@ -73,6 +75,9 @@ const COMMAND_MISTAKES: readonly (readonly [string, RegExp])[] = [
   ['window 5 to -5', /window -5 to 5/], ['area 0 to 10^300', /too big/], ['translate 10^300 0', /too big/], ['window 10^15 to 10^15+1', /too wide or too narrow/],
   ['window 0 to 5*10^7', /too wide or too narrow/], ['window 0 to 5*10^-7', /too wide or too narrow/], ['window 10^6 to 10^6+0.0005', /too wide or too narrow/],
   ['area 0 to 10^400', /area 0 to 3/], ['translate (3, -2', /translate 3 -2/], ['translate (1, 2), 3', /translate 3 -2/], ['translate 1, 2, 3', /translate 3 -2/],
+  ...['sin x = 1', 'e^x = 2', '(1/2)x = 3', 'πx = 2', '√x = 2', 'x = x = 2', '1e3', '2e-1'].map((typed): readonly [string, RegExp] => [`gradient at ${typed}`, /gradient at 2/]),
+  ...['0 to 3 - x = 2', 'sin x = 0 to 3', '0 to 1e3', '1e+1 to 20', '0 to 3 with 1e1 strips'].map((typed): readonly [string, RegExp] => [`area ${typed}`, /area 0 to 3/]),
+  ['translate 1e3 0', /translate 3 -2/], ['window 0 to 1e3', /window -5 to 5/],
 ];
 for (const [typed, message] of COMMAND_MISTAKES) {
   packageTest('WP10', `"${typed}" says how to type it`, () => {

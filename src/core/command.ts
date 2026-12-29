@@ -49,15 +49,15 @@ export function parseCommand(text: string): Command {
 
 /** "0 to 3", "from 0 to 2pi", "0 to 2 with 4 strips", "(0 to 3)". Numbers may have spaces inside: "0 to ln 3". */
 function parseArea(argumentsText: string): Command {
-  const words = wordsOf(argumentsText, true);
+  const words = wordsOf(argumentsText);
   if (words === null) return notUnderstood(AREA_HELP);
   const body = words[0] === 'from' ? words.slice(1) : words;
   const toIndex = body.indexOf('to');
   if (toIndex < 1) return notUnderstood(AREA_HELP);
   const afterTo = body.slice(toIndex + 1);
   const withIndex = afterTo.indexOf('with');
-  const from = readLimitedNumber(body.slice(0, toIndex).join(' '));
-  const to = readLimitedNumber((withIndex < 0 ? afterTo : afterTo.slice(0, withIndex)).join(' '));
+  const from = readLimitedNumber(withoutAxisLabel(body.slice(0, toIndex).join(' ')));
+  const to = readLimitedNumber(withoutAxisLabel((withIndex < 0 ? afterTo : afterTo.slice(0, withIndex)).join(' ')));
   if (from.kind === 'too-big' || to.kind === 'too-big') return notUnderstood(TOO_BIG_MESSAGE);
   if (from.kind === 'unreadable' || to.kind === 'unreadable') return notUnderstood(AREA_HELP);
   const strips = withIndex < 0 ? null : readStrips(afterTo.slice(withIndex + 1));
@@ -78,9 +78,9 @@ function readStrips(words: readonly string[]): number | 'malformed' | 'out-of-ra
 
 /** "gradient at 2", "gradient at x = 2", "gradient(at 2)". */
 function parseGradient(argumentsText: string): Command {
-  const words = wordsOf(argumentsText, true);
+  const words = wordsOf(argumentsText);
   if (words === null || words[0] !== 'at') return notUnderstood(GRADIENT_HELP);
-  const at = readLimitedNumber(words.slice(1).join(' '));
+  const at = readLimitedNumber(withoutAxisLabel(words.slice(1).join(' ')));
   if (at.kind === 'too-big') return notUnderstood(TOO_BIG_MESSAGE);
   if (at.kind === 'unreadable') return notUnderstood(GRADIENT_HELP);
   return { kind: 'use-tool', tool: { kind: 'gradient', at: at.value, chord: null } };
@@ -105,7 +105,7 @@ function parseTranslate(argumentsText: string): Command {
 
 /** "window -5 to 5": the x range, with the zoom limits of spec 2.10. */
 function parseWindow(argumentsText: string): Command {
-  const words = wordsOf(argumentsText, false);
+  const words = wordsOf(argumentsText);
   if (words === null) return notUnderstood(WINDOW_HELP);
   const toIndex = words.indexOf('to');
   if (toIndex < 1) return notUnderstood(WINDOW_HELP);
@@ -120,10 +120,14 @@ function notUnderstood(message: string): Command {
   return { kind: 'not-understood', message };
 }
 
-/** The words of the arguments, split at spaces outside brackets; with allowsAxisLabel, "x =" is removed first. Null when the brackets do not match. */
-function wordsOf(argumentsText: string, allowsAxisLabel: boolean): string[] | null {
-  const inside = withoutOuterBrackets(argumentsText);
-  return splitAtSpaces(allowsAxisLabel ? inside.replace(/\bx\s*=\s*/g, ' ') : inside);
+/** The words of the arguments, split at spaces outside brackets. Null when the brackets do not match. */
+function wordsOf(argumentsText: string): string[] | null {
+  return splitAtSpaces(withoutOuterBrackets(argumentsText));
+}
+
+/** "x = 2" and "(x = 2)" are read as "2" and "(2)". Only at the start, because "sin x = 1" is an equation and not a number. */
+function withoutAxisLabel(numberText: string): string {
+  return numberText.replace(/^(\(?)\s*x\s*=\s*/, '$1');
 }
 
 /** One pair of brackets round everything after the command word is ignored: only when the first bracket's partner is the last character. */
@@ -179,8 +183,12 @@ function splitAtSpaces(text: string): string[] | null {
   return splitOutsideBrackets(text, isSpace)?.filter((piece) => piece !== '') ?? null;
 }
 
+/** "1e3": a thousand to a computer, but 1 × e × 3 in maths. Refused, because either reading could surprise the student. */
+const COMPUTER_POWER_OF_TEN = /\de[+-]?\d/;
+
 /** A number typed in a command: "3", "-1.5", "2pi", "3/2", "ln 3", "(1+2)/3". Null when it cannot be read or is not finite. */
 function readNumberText(text: string): number | null {
+  if (COMPUTER_POWER_OF_TEN.test(text)) return null;
   const value = constantValue(text);
   return value !== null && Number.isFinite(value) ? value : null;
 }
