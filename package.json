@@ -4,15 +4,26 @@
   "description": "A graph sketching app for GCSE, A-level and Further Maths, in the browser",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "sketch": "dist-cli/sketch.js"
+  },
   "scripts": {
     "typecheck": "tsc",
     "test:unit": "node --test \"test/**/*.test.ts\"",
     "test": "npm run typecheck && npm run test:unit",
+    "build": "node scripts/build.ts",
+    "test:browser": "npm run build && playwright test",
     "fixtures": "python fixtures/generate.py && node test/support/write-checksums.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@fontsource/source-sans-3": "6.0.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "^26.6.12",
+    "esbuild": "0.28.2",
     "typescript": "^7.1.2"
   }
 }

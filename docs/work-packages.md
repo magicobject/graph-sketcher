@@ -11,7 +11,7 @@ Paths are inside `src/` unless they start with a folder that is not.
 | **Wave 1** | | | | | |
 | WP1 Parser | `core/parse.ts` | 1 | - | Sonnet | Opus |
 | WP9 Axes, zoom and fit | `core/view.ts` | 2.10 | - | Haiku | Sonnet |
-| WP12a Build and empty page | `package.json` (with the `bin` entry for `sketch`), `scripts/`, `index.html`, `styles/base.css`, `app/element.ts`, the test server, Playwright, `gate.yml` | 4.4, 5.1, 5.3 | - | Sonnet | Opus |
+| WP12a Build and empty page | `package.json` (with the `bin` entry for `sketch`), `scripts/`, `index.html`, `styles/base.css`, `draw/element.ts`, the test server, Playwright, `gate.yml` | 4.4, 5.1, 5.3 | - | Sonnet | Opus |
 | **Wave 2** | | | | | |
 | WP2 Values | `core/evaluate.ts` | 2.1 to 2.3 | 1 | Haiku | Sonnet |
 | WP10 Links and commands | `core/link.ts`, `core/command.ts` | 3.8, 3.10, 5.2 | 1 | Haiku | Opus |

@@ -1,0 +1,190 @@
+/* The look shared by every package (spec 4.4): colour tokens, type, buttons, inputs, tabs and panels.
+   The build joins every file in this folder into one stylesheet: this one first, phone.css last. */
+
+@font-face {
+  font-family: "Source Sans 3";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/source-sans-3/files/source-sans-3-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+1D5-1D8, U+1DB-1DC, U+1FA-1FB, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-30A, U+323, U+329, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF;
+}
+
+@font-face {
+  font-family: "Source Sans 3";
+  font-weight: 600;
+  font-display: swap;
+  src: url("@fontsource/source-sans-3/files/source-sans-3-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+1D5-1D8, U+1DB-1DC, U+1FA-1FB, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-30A, U+323, U+329, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF;
+}
+
+@font-face {
+  font-family: "Source Sans 3";
+  font-weight: 700;
+  font-display: swap;
+  src: url("@fontsource/source-sans-3/files/source-sans-3-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+20-7E, U+A0-FF, U+131, U+152-153, U+1D5-1D8, U+1DB-1DC, U+1FA-1FB, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+300-304, U+308-30A, U+323, U+329, U+1EA0-1EA1, U+1EA4-1EAD, U+1EB8-1EB9, U+1EBE-1EC7, U+1ECC-1ECD, U+1ED0-1ED9, U+2009, U+200B, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+2032-2033, U+2039-203A, U+2044, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF;
+}
+
+@font-face {
+  font-family: "Source Sans 3";
+  font-weight: 400;
+  font-display: swap;
+  src: url("@fontsource/source-sans-3/files/source-sans-3-greek-400-normal.woff2") format("woff2");
+  unicode-range: U+20, U+A0, U+374-375, U+37A, U+37E, U+384-38A, U+38C, U+38E-3A1, U+3A3-3D1, U+3D5, U+3D7, U+3D9, U+3DB, U+3DD, U+3E1, U+3F4, U+3F7-3F8;
+}
+
+@font-face {
+  font-family: "Source Sans 3";
+  font-weight: 600;
+  font-display: swap;
+  src: url("@fontsource/source-sans-3/files/source-sans-3-greek-600-normal.woff2") format("woff2");
+  unicode-range: U+20, U+A0, U+374-375, U+37A, U+37E, U+384-38A, U+38C, U+38E-3A1, U+3A3-3D1, U+3D5, U+3D7, U+3D9, U+3DB, U+3DD, U+3E1, U+3F4, U+3F7-3F8;
+}
+
+@font-face {
+  font-family: "Source Sans 3";
+  font-weight: 700;
+  font-display: swap;
+  src: url("@fontsource/source-sans-3/files/source-sans-3-greek-700-normal.woff2") format("woff2");
+  unicode-range: U+20, U+A0, U+374-375, U+37A, U+37E, U+384-38A, U+38C, U+38E-3A1, U+3A3-3D1, U+3D5, U+3D7, U+3D9, U+3DB, U+3DD, U+3E1, U+3F4, U+3F7-3F8;
+}
+
+/* Each contrast figure is between this colour and the one named; test/unit/colour-contrast.test.ts checks them all. */
+:root {
+  color-scheme: light;
+
+  --navy: #0f2440;       /* 15.6 on white, 14.3 on paper: headings, chosen things, handles */
+  --ink: #1b2430;        /* 15.7 on white, 14.4 on paper: text */
+  --soft: #4a5568;       /* 7.5 on white, 6.9 on paper: quieter text, control edges */
+  --focus: #1a5bb0;      /* 6.6 on white, 6.1 on paper, 5.5 on dim: focus ring */
+  --white: #ffffff;      /* 15.6 on navy */
+  --paper: #f8f5ee;      /* behind the panel */
+  --dim: #efe9db;        /* behind a note: 12.9 with ink, 6.2 with soft */
+  --line: #dfd8c4;       /* decoration only: edges of cards */
+  --gold: #c19a49;       /* decoration only, 2.6 on white: never words or a control's edge */
+  --grid: #e6e8ec;       /* grid lines */
+
+  /* The curves, in order. Each also has its own line style (spec 4.4). */
+  --curve-1: #1a5bb0;    /* 6.6 on white: blue, solid */
+  --curve-2: #a14400;    /* 6.3 on white: orange, long dashes */
+  --curve-3: #6a3aa2;    /* 7.7 on white: purple, dash and dot */
+  --curve-4: #1c7338;    /* 5.9 on white: green, dots */
+  --curve-5: #ad1f5c;    /* 6.7 on white: pink, long dash, two dots */
+  --curve-6: #7a5800;    /* 6.5 on white: brown, short dashes */
+  --asymptote: #4a5568;  /* 7.5 on white: thin, always labelled */
+  --original: #6b7a90;   /* 4.4 on white: the curve before a transformation */
+  --derived: #0a6a6a;    /* 6.4 on white: gradient and running total, long dashes */
+
+  --radius: 0.5rem;
+  --touch: 44px;         /* the smallest height or width of anything to tap */
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  font-family: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--ink);
+  background: var(--white);
+}
+
+h1, h2, h3 { margin: 0; color: var(--navy); line-height: 1.25; }
+h1 { font-size: 1.125rem; }
+h2 { font-size: 1.0625rem; }
+h3 { font-size: 1rem; }
+p { margin: 0; }
+
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The page frame: graph above the panel when narrow, panel left of the graph from 900 pixels (spec 4.1). */
+
+.app { display: flex; flex-direction: column; min-height: 100dvh; }
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 1.125rem;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+
+.graph-area {
+  order: -1;
+  position: relative;
+  flex: 1;
+  min-height: 16rem;
+  background: var(--white);
+}
+
+@media (min-width: 900px) {
+  .app { flex-direction: row; height: 100dvh; }
+  .panel { flex: none; width: 340px; overflow-y: auto; border-top: 0; border-right: 1px solid var(--line); }
+  .graph-area { order: 0; min-width: 0; }
+}
+
+/* The graph reaches the edges of the window, so its focus ring goes inside it. */
+.graph-area:focus-visible { outline-offset: -3px; }
+
+/* Panel pieces */
+
+.card { padding: 0.5625rem 0.75rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+.note { padding: 0.625rem 0.8125rem; background: var(--dim); border-left: 5px solid var(--gold); border-radius: 0 var(--radius) var(--radius) 0; }
+
+/* Buttons. A toggle or switch that is on looks like the main button, and says so to a screen reader. */
+
+button {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0.375rem 0.8125rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--soft);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+button.primary, button[aria-pressed="true"], button[aria-checked="true"] { color: var(--white); background: var(--navy); border-color: var(--navy); }
+button:disabled { cursor: default; border-style: dashed; color: var(--soft); background: var(--paper); }
+
+/* Inputs */
+
+label { font-size: 0.875rem; color: var(--soft); }
+
+input[type="text"], input[type="number"], select {
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0.4375rem 0.75rem;
+  font: inherit;
+  font-size: 1.125rem; /* at least 16 pixels, or an iPhone zooms in on focus */
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--soft);
+  border-radius: var(--radius);
+}
+
+/* A checkbox goes inside its label, and the whole label is the thing to touch. */
+
+label:has(input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 0.5rem; min-width: var(--touch); min-height: var(--touch); cursor: pointer; }
+input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--navy); }
+
+/* Tabs: a navy bar with the chosen tab white. They wrap onto a second row when they do not fit. */
+
+[role="tablist"] { display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; background: var(--navy); border-radius: 0.75rem; }
+[role="tab"] { flex: 1 0 auto; padding-inline: 0.125rem; font-size: 0.875rem; color: var(--white); background: var(--navy); border-color: transparent; }
+[role="tab"][aria-selected="true"] { color: var(--navy); background: var(--white); font-weight: 700; }
+[role="tab"]:focus-visible { outline-color: var(--white); outline-offset: -5px; }
+[role="tab"][aria-selected="true"]:focus-visible { outline-color: var(--focus); }
