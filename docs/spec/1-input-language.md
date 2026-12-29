@@ -79,7 +79,7 @@ The tree is exactly what was typed. No tidying: `2*x` and `2x` give the same tre
 
 ## 1.5 Did you mean
 
-Offered when the reading is correct but probably not what was wanted. `reads` is the true meaning of the whole product the pattern sits in, with brackets that show it, so `1/e^2x` reads `(1/e^2)x`; `replacement` is what a tap puts in the box, and it changes only that part of the line. The new bracket takes in every number, constant and letter that follows side by side, with their powers: `e^2πx` offers `e^(2πx)`, and `1/2x^2` offers `1/(2x^2)`.
+Offered when the reading is correct but probably not what was wanted. `reads` is the true meaning of the whole product the pattern sits in, with brackets that show it, so `1/e^2x` reads `(1/e^2)x`; `replacement` is what a tap puts in the box, and it changes only that part of the line. The new bracket takes in every number, constant and letter that follows side by side, with their powers: `e^2πx` offers `e^(2πx)`, and `1/2x^2` offers `1/(2x^2)`. The exception is a power of 1 or -1 then `/`: only the fraction goes in the bracket, so `x^1/2x` offers `x^(1/2)x`.
 
 | Pattern | Example | Offer |
 |---|---|---|
@@ -122,7 +122,8 @@ Never throws, never crashes, however long or deeply nested the text. Over 200 ch
 |---|---|
 | `h(x) = ...`, or any slider letter then `(x) =` | Only f and g can be functions here. Try f(x) = ... |
 | `f'(x) = ...`, `f(2) = ...`, `f(x + 1) = ...` | On the left, f can only be f(x). Try f(x) = ... |
-| `dy/dx = ...` | I can't draw from dy/dx. Type y = ..., then use the Gradient tool. |
+| `dy/dx = ...`, `d^2y/dx^2 = ...` | I can't draw from dy/dx. Type y = ..., then use the Gradient tool. |
+| `f(x) = ...` with a letter other than x on the right, such as `f(x) = y` | After f(x) = use only x. |
 | `fg(x)`, `gf(x)`, `ff(x)` | Write fg(x) as f(g(x)). (With the letters typed.) |
 | `f²(x)` | Write f²(x) as f(f(x)). |
 | `f^-1(x)` | To see the inverse of f, use the Inverse tool. |
