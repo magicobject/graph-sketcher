@@ -8,3 +8,4 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **Hearing a root of a fraction:** `√(1/2)x` is spoken "square root of one half times x", which sounds like the root of half x. It needs spoken brackets, as `(√2)x` already has (`asFactor` in `src/core/format-layout.ts`).
 - **Hearing a negative power:** `e^(-2x)` still says "open bracket" and "close bracket". Shorter wording must first be checked for clashes.
 - **A slider or π underneath:** the gradient of `1/(ax)` is written `-a/(ax)^2`. It is correct, but `-1/(ax^2)` would be nicer, as already done for numbers.
+- **Windows and a project folder with unusual letters:** if the project's own folder path has letters outside the computer's code page (such as Łódź), `rundll32` opens nothing, and `sketch` cannot tell, so it reports no error. Use `--print` and open the address by hand until this is fixed.

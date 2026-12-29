@@ -4,7 +4,8 @@ import { PARAMETER_NAMES, type AngleUnit, type AppState, type Level, type Parame
 // once or twice, and checks every value against what the spec allows, ignoring what it cannot use (docs/spec/5-architecture.md, 5.2).
 
 const LINK_VERSION = '1';
-const MAX_LINES = 6;
+/** Most curves a link holds. The command refuses a seventh (docs/spec/3-tools.md, L7). */
+export const MAX_LINES = 6;
 /** A link longer than this is ignored as a whole, before anything else is done with it (spec 5.2). */
 const MAX_LINK_CHARACTERS = 20000;
 const MAX_LINE_CHARACTERS = 200;
@@ -31,7 +32,9 @@ const CHARACTER_TO_ESCAPE = new RegExp(`[%&#\\s"<>\`${CONTROL_OR_DIRECTION_CHARA
 type NameValuePair = readonly [name: string, value: string];
 type LinkValues = Map<string, string[]>;
 
-const LEVEL_BY_NAME = new Map<string, Level>([['gcse', 'gcse'], ['a-level', 'a-level'], ['further', 'further']]);
+/** The levels, in the order the course gives them. A link and the command both name a level with one of these. */
+export const LEVELS: readonly Level[] = ['gcse', 'a-level', 'further'];
+const LEVEL_BY_NAME = new Map<string, Level>(LEVELS.map((level) => [level, level]));
 const ANGLE_UNIT_BY_NAME = new Map<string, AngleUnit>([['deg', 'degrees'], ['rad', 'radians']]);
 const TOOL_KIND_BY_NAME = new Map<string, Tool['kind']>([
   ['explore', 'explore'], ['transform', 'transform'], ['inverse', 'inverse'], ['gradient', 'gradient'], ['area', 'area'],
@@ -102,7 +105,7 @@ export function isWindowSideUsable(side: number, furthestEdgeFromZero: number): 
   return side >= MIN_WINDOW_SIDE && side <= MAX_WINDOW_SIDE && side >= MIN_WINDOW_SIDE_RATIO * furthestEdgeFromZero;
 }
 
-function defaultAngleUnitFor(level: Level): AngleUnit {
+export function defaultAngleUnitFor(level: Level): AngleUnit {
   return level === 'gcse' ? 'degrees' : 'radians';
 }
 

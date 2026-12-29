@@ -17,6 +17,35 @@ Type `y = x^2 - 4` and the graph appears, with its roots, turning points and asy
 | [docs/test-plan.md](docs/test-plan.md) | How we will know it works |
 | [docs/work-packages.md](docs/work-packages.md) | The build, cut into pieces that can be handed out |
 
+## From a terminal
+
+You can open the app with curves already drawn, straight from a terminal. It works on Windows, a Mac and Linux. Node 24 or later is needed, as for the rest of the project.
+
+In the project folder, run these three commands once, in order:
+
+```
+npm ci                # installs the project's build tools
+npm run build         # makes dist/, the app, and dist-cli/sketch.js, the command
+npm link              # makes "sketch" available in any folder on this computer
+```
+
+Until the live site is working, `sketch` opens the copy you built. Here are three examples:
+
+```
+sketch "y = x^2 - 4" "y = x" "area 0 to 3" --level a-level
+sketch "sin x" --degrees
+sketch "x^2" "window -5 to 5" --print
+```
+
+The first draws two curves and shades the area between 0 and 3. The second draws a sine curve in degrees. The third prints the address and opens nothing. Add `--help` to see every option.
+
+Always put each curve in double quotes, because some characters mean something else to the terminal. Two cases need more care:
+
+- **PowerShell (Windows):** inside double quotes a `$` starts a variable and a backtick is an escape character. For a curve with either of them, use single quotes instead, where both are plain text.
+- **bash or zsh (Mac and Linux):** inside double quotes a `$` starts a variable and a backtick runs a command. For a curve with either of them, use single quotes instead, where both are plain text.
+
+If a curve cannot be read, the command explains why in the terminal and opens nothing.
+
 ## Working on it
 
 Node 24 or later.
