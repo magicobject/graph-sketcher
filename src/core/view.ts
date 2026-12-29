@@ -21,6 +21,9 @@ const FIT_FAR_LIMIT_UNITS = 1e6;
 /** A mark may be a rounding error away from a whole number of steps and still count. */
 const STEP_COUNT_TOLERANCE = 1e-9;
 
+/** When rounding could move a mark by more than this share of a step, the marks cannot be told apart. */
+const LARGEST_COUNT_TOLERANCE = 0.01;
+
 const PI_SYMBOL = String.fromCharCode(0x03c0);
 const MANTISSAS = [1, 2, 5] as const;
 
@@ -42,6 +45,7 @@ export function axisTicks(from: number, to: number, lengthPx: number, style: 'de
   if (step === undefined) return [];
   const firstCountExact = from / step.unit;
   const lastCountExact = to / step.unit;
+  if (Math.max(countTolerance(firstCountExact), countTolerance(lastCountExact)) > LARGEST_COUNT_TOLERANCE) return [];
   const firstCount = Math.ceil(firstCountExact - countTolerance(firstCountExact));
   const lastCount = Math.floor(lastCountExact + countTolerance(lastCountExact));
   const markCount = lastCount - firstCount + 1;
@@ -162,7 +166,7 @@ function zoomedWidthUnits(view: Viewport, factor: number, fixed: { readonly x: n
   let widthAfterUnits = askedWidthUnits;
   for (let attempt = 0; attempt < NARROWEST_WIDTH_ATTEMPTS; attempt += 1) {
     const resultingView = scaledAbout(view, widthAfterUnits / widthUnits, fixed);
-    const furthestEdgeFromZeroUnits = Math.max(Math.abs(resultingView.left), Math.abs(resultingView.right));
+    const furthestEdgeFromZeroUnits = Math.max(...[resultingView.left, resultingView.right, resultingView.bottom, resultingView.top].map(Math.abs));
     const narrowestWidthUnits = Math.min(Math.max(MINIMUM_WIDTH_UNITS, MINIMUM_WIDTH_SHARE_OF_EDGE * furthestEdgeFromZeroUnits), widthUnits);
     if (widthAfterUnits >= narrowestWidthUnits) break;
     widthAfterUnits = narrowestWidthUnits;

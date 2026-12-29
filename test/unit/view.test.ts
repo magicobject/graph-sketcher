@@ -108,3 +108,16 @@ test('fit leaves out points further than 1e6 from 0', () => {
   assert.deepEqual(fitWindow([{ x: 2e6, y: 0 }, { x: 3, y: 4 }], 10, 800, 600, false), fitWindow([{ x: 3, y: 4 }], 10, 800, 600, false));
   assert.deepEqual(fitWindow([{ x: 3, y: -5e6 }, { x: 3, y: 4 }], 10, 800, 600, false), fitWindow([{ x: 3, y: 4 }], 10, 800, 600, false));
 });
+
+test('marks are never outside the window, even where numbers run out of digits', () => {
+  for (const [from, to] of [[5e8, 500000000.000001], [8e8, 800000000.000001], [1000.000023, 1000.000033]] as const) {
+    for (const tick of axisTicks(from, to, 800, 'decimal', 60)) assert.ok(tick.value >= from - 1e-9 && tick.value <= to + 1e-9, `${tick.value}`);
+  }
+});
+
+test('zooming in a long way up the y-axis stops before the height is lost', () => {
+  let view: Viewport = { left: -10, right: 10, bottom: 1e10 - 5, top: 1e10 + 5, widthPx: 800, heightPx: 400 };
+  for (let step = 0; step < 30; step += 1) view = zoomAbout(view, 2, { x: 0, y: 1e10 });
+  assert.ok(view.top - view.bottom > 1, `${view.top - view.bottom}`);
+  assert.ok(axisTicks(view.bottom, view.top, 400, 'decimal', 60).length >= 2);
+});
