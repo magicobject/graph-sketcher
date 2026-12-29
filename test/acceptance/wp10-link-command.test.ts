@@ -49,8 +49,51 @@ const COMMANDS: readonly (readonly [string, Command])[] = [
   ['area 0 to 2 with 4 strips', { kind: 'use-tool', tool: { kind: 'area', from: 0, to: 2, strips: 4, against: null } }],
   ['Gradient at -1.5', { kind: 'use-tool', tool: { kind: 'gradient', at: -1.5, chord: null } }], ['inverse', { kind: 'use-tool', tool: { kind: 'inverse', stretchAt: null } }],
   ['translate 3 -2', { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 3, up: -2 }] } }],
-  ['window -5 to 5', { kind: 'set-window', left: -5, right: 5 }], ['fit', { kind: 'fit' }], ['clear', { kind: 'clear' }], ['area', { kind: 'draw', text: 'area' }],
+  ['window -5 to 5', { kind: 'set-window', left: -5, right: 5 }], ['fit', { kind: 'fit' }], ['clear', { kind: 'clear' }],
+  ['area 0 to ln 3', { kind: 'use-tool', tool: { kind: 'area', from: 0, to: Math.log(3), strips: null, against: null } }],
+  ['area from x = 0 to x = 2 pi', { kind: 'use-tool', tool: { kind: 'area', from: 0, to: 2 * Math.PI, strips: null, against: null } }],
+  ['gradient at x = 2', { kind: 'use-tool', tool: { kind: 'gradient', at: 2, chord: null } }],
+  ['translate (3, -2)', { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 3, up: -2 }] } }],
+  ['translate 3, -2', { kind: 'use-tool', tool: { kind: 'transform', steps: [{ kind: 'translate', right: 3, up: -2 }] } }],
+  ['fit now', { kind: 'draw', text: 'fit now' }],
 ];
 for (const [typed, command] of COMMANDS) {
   packageTest('WP10', `the command "${typed}"`, () => assert.deepEqual(parseCommand(typed), command));
 }
+
+const COMMAND_MISTAKES: readonly (readonly [string, RegExp])[] = [
+  ['area', /area 0 to 3/], ['area 0 - 3', /area 0 to 3/], ['area 0 to 3 with 200 strips', /1 to 100 strips/], ['gradient 2', /gradient at 2/], ['translate 3', /translate 3 -2/],
+  ['window 5 to -5', /window -5 to 5/], ['area 0 to 10^300', /too big/], ['translate 10^300 0', /too big/], ['window 10^15 to 10^15+1', /too wide or too narrow/],
+];
+for (const [typed, message] of COMMAND_MISTAKES) {
+  packageTest('WP10', `"${typed}" says how to type it`, () => {
+    const command = parseCommand(typed);
+    assert.ok(command.kind === 'not-understood', command.kind);
+    assert.match(command.message, message);
+  });
+}
+
+packageTest('WP10', 'a window the zoom made survives a link, and an impossible one does not', () => {
+  const windowOf = (text: string): AppState['window'] => decodeState(`#window=${text}`).window;
+  for (const made of [[-5e6, 5e6, -1e7, 1e7], [-5e-7, 5e-7, -2.5e-7, 2.5e-7], [0.3, 0.3 + 9.99999999e-7, 0.7, 0.7 + 1e-6]]) {
+    const [left = 0, right = 0, bottom = 0, top = 0] = made;
+    assert.deepEqual(windowOf(made.join(',')), { left, right, bottom, top });
+  }
+  for (const impossible of ['1e15,1000000000000001,0,1', '1e13,10000000000000.01,0,1', '0,1e9,0,1', '0,1e-8,0,1']) assert.equal(windowOf(impossible), null, impossible);
+});
+
+packageTest('WP10', 'a damaged line keeps its place, and tools only get values they can use', () => {
+  const damaged = decodeState('#line=100%&line=x&line=x^2&selected=1&tool=area&from=0&to=1&against=2');
+  assert.deepEqual(damaged.lines, ['100%', 'x', 'x^2']);
+  assert.deepEqual(damaged.tool, { kind: 'area', from: 0, to: 1, strips: null, against: 2 });
+  assert.deepEqual(decodeState('#line=x&line=x^2&selected=1&tool=area&from=0&to=1&against=1').tool, { kind: 'area', from: 0, to: 1, strips: null, against: null });
+  assert.deepEqual(decodeState('#line=x&tool=area&from=-1e308&to=1e308').tool, { kind: 'explore' });
+  assert.deepEqual(decodeState('#line=x&tool=transform&step=sx,5e-324&step=move,1e308,0&step=rx').tool, { kind: 'transform', steps: [{ kind: 'reflect-in-x-axis' }] });
+  assert.doesNotMatch(decodeState('#line=a%0Ab%00%E2%80%AEc').lines[0] ?? '', /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/);
+});
+
+packageTest('WP10', 'links are readable', () => {
+  const link = encodeState({ ...defaultState(), lines: ['y=|x|^2+1'], tool: { kind: 'transform', steps: [{ kind: 'translate', right: 3, up: -2 }] } });
+  assert.ok(link.includes('line=y=|x|^2+1'), link);
+  assert.ok(link.includes('step=move,3,-2'), link);
+});

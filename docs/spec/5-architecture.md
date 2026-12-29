@@ -27,19 +27,19 @@ After `#`, so the graph is never sent to a server or kept in its logs. Written a
 | `v` | 1 | must be 1 (or absent), otherwise the whole link is ignored |
 | `level` | gcse, a-level, further | a-level |
 | `unit` | deg, rad | deg at gcse, otherwise rad |
-| `line` | one curve; repeat for more. First 6 kept, each cut to 200 characters | none |
+| `line` | one curve; repeat for more. If it cannot be decoded, its raw text is kept, so that line numbers do not shift. Control characters and characters that change the direction of text become spaces. First 6 kept, each cut to 200 characters | none |
 | `selected` | 0 to 5, and a line that exists | 0 |
 | a slider letter | a finite number from -1e6 to 1e6 | absent |
 | `tool` | explore, transform, inverse, gradient, area | explore |
-| `at` | for gradient, a finite number; for inverse, an x inside the chosen stretch | 0; null |
-| `chord` | for gradient, the distance h | null |
-| `from`, `to`, `strips`, `against` | for area. Both limits are needed and must be finite; `strips` is 1 to 100; `against` is the number of a line that exists, 0 to 5 | tool becomes explore; strips null; against null (the x-axis) |
-| `step` | for transform; repeat, at most 8. `move,3,-2`, `sx,0.5`, `sy,3`, `rx`, `ry`, `modout`, `modin`, `recip` | bad steps are dropped |
-| `window` | left,right,bottom,top. Finite, left < right, bottom < top, widths within spec 2.10 | null (fit) |
+| `at` | for gradient, a number from -1e6 to 1e6; for inverse, the same, an x inside the chosen stretch | 0; null |
+| `chord` | for gradient, the distance h, from 0 to 1e6 | null |
+| `from`, `to`, `strips`, `against` | for area. Both limits are needed and are from -1e6 to 1e6; `strips` is 1 to 100; `against` is the number of a line that exists, 0 to 5, and is not the selected line | tool becomes explore; strips null; against null (the x-axis) |
+| `step` | for transform; repeat, at most 8. `move,3,-2`, `sx,0.5`, `sy,3`, `rx`, `ry`, `modout`, `modin`, `recip` | bad steps are dropped. Numbers in `move` are from -1e6 to 1e6; the size of a stretch factor is from 1e-3 to 1e3 |
+| `window` | left,right,bottom,top. Finite, left < right, bottom < top. The width and the height are each from 1e-7 to 1e8, and each at least 1e-10 of the size of that axis's furthest edge from 0. This is ten times looser than where zooming stops (2.10), so rounding and the shape of the screen never lose a window the app made. The `window` command has the same limits | null (fit) |
 | `sketch` | 1 | off |
 | `negr` | hide | r < 0 is drawn dashed |
 
-Unknown names are ignored. `encodeState` leaves out defaults. Numbers are written in full so nothing changes on a round trip. The address is replaced, not added to the browser's history, at most once every half second.
+Unknown names are ignored. `encodeState` leaves out defaults. Numbers are written in full so nothing changes on a round trip. Links stay readable: only characters that would change the meaning (`& # %`), or that an address cannot hold, are escaped. Commas, `=`, `+`, `^`, `|` and brackets are not. The address is replaced, not added to the browser's history, at most once every half second.
 
 The core allows a link with no lines. The interface then shows the first-visit example.
 

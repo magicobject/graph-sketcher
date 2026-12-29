@@ -105,7 +105,18 @@ The entry box understands these words. Anything else is a curve.
 
 - **C1** `/` puts the cursor in the box from anywhere. `?` lists the commands and keys. Single-key shortcuts can be turned off in that list.
 - **C2** Undo and redo cover every change, 100 deep. Ctrl+Z and Ctrl+Y, and buttons.
-- Numbers in commands go through `constantValue` (spec 1.1) and have no spaces inside: `2pi`, `-1.5`, `3/2`. A command with a word missing is treated as a curve, not an error, so `area` alone goes to the parser.
+- Numbers in commands go through `constantValue` (spec 1.1), so `2pi`, `-1.5`, `3/2`, `ln 3` and `2 pi` all work. A `to`, `with` or comma separates them. `translate` takes two numbers with a space between (each without spaces inside), or with a comma, with or without brackets: `translate (3, -2)`. `x =` may come before a number in `area` and `gradient`: `gradient at x = 2`.
+- When the first word is `area`, `gradient`, `translate` or `window` and the rest cannot be used, the answer is `not-understood` with one of these messages. Anything else that is not a command is a line to draw.
+
+| Mistake | Message |
+|---|---|
+| `area`, `area 0 - 3` | Type an area like this: area 0 to 3, or area 0 to 3 with 6 strips. |
+| `area 0 to 3 with 200 strips` | Use from 1 to 100 strips. |
+| `gradient 2` | Type a gradient like this: gradient at 2. |
+| `translate 3` | Type a translation like this: translate 3 -2. |
+| `window 5 to -5` | Type a window like this: window -5 to 5. |
+| A number outside the limits in spec 5.2 | That number is too big for me. Use numbers from -1000000 to 1000000. |
+| A window outside the limits in spec 5.2 | That window is too wide or too narrow for me. |
 
 ## 9. From a terminal (L)
 

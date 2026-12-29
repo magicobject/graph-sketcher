@@ -7,7 +7,9 @@ export type Command =
   | { readonly kind: 'use-tool'; readonly tool: Tool }
   | { readonly kind: 'set-window'; readonly left: number; readonly right: number }
   | { readonly kind: 'fit' }
-  | { readonly kind: 'clear' };
+  | { readonly kind: 'clear' }
+  /** The first word is a command but the rest cannot be used. The message is for the student. */
+  | { readonly kind: 'not-understood'; readonly message: string };
 
 const MAX_STRIPS = 100;
 const MIN_WINDOW_WIDTH = 1e-6;
