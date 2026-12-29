@@ -65,3 +65,46 @@ test('fit with a box that already spans more than the minimum keeps the 15% padd
   assert.equal(fitted.widthPx, 800);
   assert.equal(fitted.heightPx, 600);
 });
+
+test('a window far from 0 whose marks cannot be told apart exactly returns none, quickly', () => {
+  assert.deepEqual(axisTicks(1e9, 1000000000.000001, 800, 'decimal', 60), []);
+  assert.deepEqual(axisTicks(1e15, 1e15 + 1, 800, 'decimal', 60), []);
+  assert.deepEqual(axisTicks(1e16, 1e16 + 10, 800, 'decimal', 60), []);
+});
+
+test('marks far from 0 that are still exact keep their digits', () => {
+  assert.deepEqual(axisTicks(3e9, 3000000000.000005, 800, 'decimal', 60), []);
+});
+
+test('a mark exactly on the left edge of a window far from 0 is kept', () => {
+  assert.deepEqual(labelsOf(axisTicks(1000.000024, 1000.000033, 800, 'decimal', 60)), [
+    '1000.000024', '1000.000025', '1000.000026', '1000.000027', '1000.000028',
+    '1000.000029', '1000.00003', '1000.000031', '1000.000032', '1000.000033',
+  ]);
+});
+
+test('zooming in far from 0 stops at a limit set by the distance from 0, and the marks there are correct', () => {
+  let view: Viewport = { left: -10, right: 10, bottom: -5, top: 5, widthPx: 800, heightPx: 600 };
+  for (let count = 0; count < 60; count += 1) view = zoomAbout(view, 2, { x: 1e9, y: 0 });
+  const widthUnits = view.right - view.left;
+  const furthestEdgeUnits = Math.max(Math.abs(view.left), Math.abs(view.right));
+  assert.ok(widthUnits >= 1e-9 * furthestEdgeUnits, `width ${widthUnits} against edge ${furthestEdgeUnits}`);
+  assert.ok(widthUnits < 2, `width ${widthUnits}`);
+  const ticks = axisTicks(view.left, view.right, 800, 'decimal', 60);
+  assert.ok(ticks.length >= 2 && ticks.length <= 14, `${ticks.length} marks`);
+  for (const tick of ticks) assert.ok(tick.value >= view.left - 1e-6 && tick.value <= view.right + 1e-6, tick.label);
+});
+
+test('zooming out of a window already wider than 1e7 leaves it unchanged, and zooming in still works', () => {
+  const wide: Viewport = { left: -1e8, right: 1e8, bottom: -1e8, top: 1e8, widthPx: 800, heightPx: 600 };
+  const zoomedOut = zoomAbout(wide, 0.5, { x: 0, y: 0 });
+  assert.equal(zoomedOut.left, -1e8);
+  assert.equal(zoomedOut.right, 1e8);
+  const zoomedIn = zoomAbout(wide, 2, { x: 0, y: 0 });
+  assert.equal(zoomedIn.right - zoomedIn.left, 1e8);
+});
+
+test('fit leaves out points further than 1e6 from 0', () => {
+  assert.deepEqual(fitWindow([{ x: 2e6, y: 0 }, { x: 3, y: 4 }], 10, 800, 600, false), fitWindow([{ x: 3, y: 4 }], 10, 800, 600, false));
+  assert.deepEqual(fitWindow([{ x: 3, y: -5e6 }, { x: 3, y: 4 }], 10, 800, 600, false), fitWindow([{ x: 3, y: 4 }], 10, 800, 600, false));
+});

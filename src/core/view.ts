@@ -6,8 +6,17 @@ export interface Tick { readonly value: number; readonly label: string }
 const MINIMUM_WIDTH_UNITS = 1e-6;
 const MAXIMUM_WIDTH_UNITS = 1e7;
 
+/** The visible width is never less than this share of the furthest edge from 0 (spec 2.10). */
+const MINIMUM_WIDTH_SHARE_OF_EDGE = 1e-9;
+
+/** Each try moves the narrowest width by a tiny share of the edge, so a few tries settle it. */
+const NARROWEST_WIDTH_ATTEMPTS = 8;
+
 /** Fit adds this share of the box's own size on each side (spec 2.10). */
 const FIT_PADDING_SHARE = 0.15;
+
+/** Fit leaves out any point further than this from 0 in x or y (spec 2.10). */
+const FIT_FAR_LIMIT_UNITS = 1e6;
 
 /** A mark may be a rounding error away from a whole number of steps and still count. */
 const STEP_COUNT_TOLERANCE = 1e-9;
@@ -15,8 +24,15 @@ const STEP_COUNT_TOLERANCE = 1e-9;
 const PI_SYMBOL = String.fromCharCode(0x03c0);
 const MANTISSAS = [1, 2, 5] as const;
 
-/** One possible spacing of marks: its size in plot units, and how to write the mark count steps from zero. */
-interface MarkStep { readonly unit: number; readonly labelOf: (count: number) => string }
+/**
+ * One possible spacing of marks: its size in plot units, how to write the mark count steps from zero, and the largest
+ * whole number that the label multiplies that count by (so that the label's digits can be checked for exactness).
+ */
+interface MarkStep {
+  readonly unit: number;
+  readonly labelOf: (count: number) => string;
+  readonly digitFactor: number;
+}
 
 /** Sensible axis marks at least minGapPx apart. 'pi' gives multiples of pi, 'degrees' gives 1, 5, 15, 30, 45, 90, 180, 360, 720, 1800, 3600 and so on (spec 2.10). */
 export function axisTicks(from: number, to: number, lengthPx: number, style: 'decimal' | 'pi' | 'degrees', minGapPx: number): readonly Tick[] {
@@ -24,19 +40,30 @@ export function axisTicks(from: number, to: number, lengthPx: number, style: 'de
   const pixelsPerUnit = lengthPx / (to - from);
   const step = markStepsFor(style).find((candidate) => candidate.unit * pixelsPerUnit >= minGapPx);
   if (step === undefined) return [];
-  const firstCount = Math.ceil(from / step.unit - STEP_COUNT_TOLERANCE);
-  const lastCount = Math.floor(to / step.unit + STEP_COUNT_TOLERANCE);
+  const firstCountExact = from / step.unit;
+  const lastCountExact = to / step.unit;
+  const firstCount = Math.ceil(firstCountExact - countTolerance(firstCountExact));
+  const lastCount = Math.floor(lastCountExact + countTolerance(lastCountExact));
+  const markCount = lastCount - firstCount + 1;
+  // Past 2^53 the counts and their labels are no longer exact, so no marks are better than wrong ones (spec 2.10).
+  if (markCount <= 0 || !countsAreExact(firstCount, lastCount, step.digitFactor)) return [];
   const ticks: Tick[] = [];
-  for (let count = firstCount; count <= lastCount; count += 1) ticks.push({ value: count * step.unit, label: step.labelOf(count) });
+  for (let index = 0; index < markCount; index += 1) {
+    const count = firstCount + index;
+    ticks.push({ value: count * step.unit, label: step.labelOf(count) });
+  }
   return ticks;
 }
 
 /** Zooms about a fixed point of the plane. factor 2 shows half as much. Stops at the limits in spec 2.10. */
 export function zoomAbout(view: Viewport, factor: number, fixed: { readonly x: number; readonly y: number }): Viewport {
   const widthUnits = view.right - view.left;
-  const widthAfterUnits = Math.min(MAXIMUM_WIDTH_UNITS, Math.max(MINIMUM_WIDTH_UNITS, widthUnits / factor));
-  // Both axes shrink by the same share, so the fixed point stays put and the scales stay equal.
-  const keepShare = widthAfterUnits / widthUnits;
+  const widthAfterUnits = zoomedWidthUnits(view, factor, fixed);
+  return scaledAbout(view, widthAfterUnits / widthUnits, fixed);
+}
+
+/** The window scaled about a fixed point by keepShare. Both axes shrink by the same share, so the scales stay equal. */
+function scaledAbout(view: Viewport, keepShare: number, fixed: { readonly x: number; readonly y: number }): Viewport {
   return {
     left: fixed.x - (fixed.x - view.left) * keepShare,
     right: fixed.x + (view.right - fixed.x) * keepShare,
@@ -64,8 +91,9 @@ export function withEqualScales(view: Viewport): Viewport {
  * centre to at least minimumSpan in each direction, then given equal scales if asked.
  */
 export function fitWindow(points: readonly Point[], minimumSpan: number, widthPx: number, heightPx: number, equalScales: boolean): Viewport {
-  const horizontal = fittedRange([0, ...points.map((point) => point.x)], minimumSpan);
-  const vertical = fittedRange([0, ...points.map((point) => point.y)], minimumSpan);
+  const nearbyPoints = points.filter((point) => Math.abs(point.x) <= FIT_FAR_LIMIT_UNITS && Math.abs(point.y) <= FIT_FAR_LIMIT_UNITS);
+  const horizontal = fittedRange([0, ...nearbyPoints.map((point) => point.x)], minimumSpan);
+  const vertical = fittedRange([0, ...nearbyPoints.map((point) => point.y)], minimumSpan);
   const fitted: Viewport = { left: horizontal.low, right: horizontal.high, bottom: vertical.low, top: vertical.high, widthPx, heightPx };
   return equalScales ? withEqualScales(fitted) : fitted;
 }
@@ -82,6 +110,7 @@ function markStepsFor(style: 'decimal' | 'pi' | 'degrees'): readonly MarkStep[] 
       const piSteps = multiplesOfPi.map(([numerator, denominator]): MarkStep => ({
         unit: (numerator / denominator) * Math.PI,
         labelOf: (count) => piLabel(count * numerator, denominator),
+        digitFactor: numerator,
       }));
       return [...decimalsBelowTwelfthPi, ...piSteps].sort((first, second) => first.unit - second.unit);
     }
@@ -89,7 +118,7 @@ function markStepsFor(style: 'decimal' | 'pi' | 'degrees'): readonly MarkStep[] 
       // Below 1 degree the marks are plain decimals (spec 2.10).
       const decimalsBelowOneDegree = decimalSteps().filter((step) => step.unit < 1);
       const wholeDegreeSizes = [1, 5, 15, 30, 45, 90, 180, ...oneTwoFive(0, 12).map((whole) => whole * 360)];
-      const degreeSteps = wholeDegreeSizes.map((size): MarkStep => ({ unit: size, labelOf: (count) => decimalLabel(count * size, 0) }));
+      const degreeSteps = wholeDegreeSizes.map((size): MarkStep => ({ unit: size, labelOf: (count) => decimalLabel(count * size, 0), digitFactor: size }));
       return [...decimalsBelowOneDegree, ...degreeSteps].sort((first, second) => first.unit - second.unit);
     }
     default: {
@@ -104,10 +133,41 @@ function decimalSteps(): readonly MarkStep[] {
   const steps: MarkStep[] = [];
   for (let exponent = -15; exponent <= 15; exponent += 1) {
     for (const mantissa of MANTISSAS) {
-      steps.push({ unit: Number(`${mantissa}e${exponent}`), labelOf: (count) => decimalLabel(count * mantissa, exponent) });
+      steps.push({ unit: Number(`${mantissa}e${exponent}`), labelOf: (count) => decimalLabel(count * mantissa, exponent), digitFactor: mantissa });
     }
   }
   return steps;
+}
+
+/** A count is a whole number that may be off by a rounding error. The allowance grows with the count, since so does the error. */
+function countTolerance(exactCount: number): number {
+  return STEP_COUNT_TOLERANCE + Math.abs(exactCount) * 8 * Number.EPSILON;
+}
+
+/** True when every count, and every count times the label's digit factor, is a whole number that a computer holds exactly. */
+function countsAreExact(firstCount: number, lastCount: number, digitFactor: number): boolean {
+  const largestCount = Math.max(Math.abs(firstCount), Math.abs(lastCount));
+  return Number.isSafeInteger(firstCount) && Number.isSafeInteger(lastCount) && largestCount * digitFactor <= Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * The width after one zoom step. Zooming out never narrows the window, and zooming in never widens it. A window already past
+ * a limit stays where it is. Otherwise the width stops at the limit it is heading for (spec 2.10).
+ */
+function zoomedWidthUnits(view: Viewport, factor: number, fixed: { readonly x: number; readonly y: number }): number {
+  const widthUnits = view.right - view.left;
+  const askedWidthUnits = widthUnits / factor;
+  if (askedWidthUnits >= widthUnits) return Math.min(askedWidthUnits, Math.max(MAXIMUM_WIDTH_UNITS, widthUnits));
+  // The narrowest width depends on the furthest edge of the window it gives, so settle on a width that clears its own limit.
+  let widthAfterUnits = askedWidthUnits;
+  for (let attempt = 0; attempt < NARROWEST_WIDTH_ATTEMPTS; attempt += 1) {
+    const resultingView = scaledAbout(view, widthAfterUnits / widthUnits, fixed);
+    const furthestEdgeFromZeroUnits = Math.max(Math.abs(resultingView.left), Math.abs(resultingView.right));
+    const narrowestWidthUnits = Math.min(Math.max(MINIMUM_WIDTH_UNITS, MINIMUM_WIDTH_SHARE_OF_EDGE * furthestEdgeFromZeroUnits), widthUnits);
+    if (widthAfterUnits >= narrowestWidthUnits) break;
+    widthAfterUnits = narrowestWidthUnits;
+  }
+  return widthAfterUnits;
 }
 
 /** 1, 2 or 5 times each power of ten from lowestExponent to highestExponent, in order: 1, 2, 5, 10, 20, 50 and so on. */
