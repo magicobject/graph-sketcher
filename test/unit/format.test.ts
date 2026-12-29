@@ -62,6 +62,11 @@ const TYPED_AND_WRITTEN: readonly (readonly [string, string])[] = [
   ['-(x + 1)', '-(x + 1)'],
   ['(sin x)^x', '(sin(x))^x'],
   ['cot^-1 x', 'cot^-1(x)'],
+  ['-(x - 3)/2', '-(x - 3)/2'],
+  ['(-1/2)/x', '-(1/2)/x'],
+  ['x (-2/3)', 'x \u00d7 (-2/3)'],
+  ['(-1/2)^x', '(-1/2)^x'],
+  ['pi pi^2', '\u03c0 \u00d7 \u03c0^2'],
 ];
 
 test('writing: what is typed, set out', () => {
@@ -77,9 +82,14 @@ test('speech says where each bracket, root and modulus ends', () => {
   assert.equal(spoken('sin(x^2)'), 'sine of open bracket x squared close bracket');
   assert.equal(spoken('|x|^2'), 'modulus of x end modulus squared');
   assert.equal(spoken('|x^2|'), 'modulus of x squared end modulus');
-  assert.equal(spoken('e^(2x) + 1'), 'e to the power open bracket 2 x close bracket plus 1');
+  assert.equal(spoken('e^(2x) + 1'), 'e to the power 2 x plus 1');
   assert.equal(spoken('arsinh x'), 'inverse hyperbolic sine of x');
   assert.equal(spoken('log_2 x'), 'log base 2 of x');
+  assert.equal(spoken('ln 2x'), 'natural log of 2 x');
+  assert.equal(spoken('-1/2x'), 'minus one half times x');
+  assert.equal(spoken('(1/2)^x'), 'open bracket one half close bracket to the power x');
+  assert.equal(spoken('x^(-3/2)'), 'x to the power minus three halves');
+  assert.equal(spoken('x^(11/2)'), 'x to the power open bracket 11 over 2 close bracket');
 });
 
 // ---------- Random expressions, written, read back and compared by value ----------
@@ -171,9 +181,26 @@ test('every listed form is recognised, and its text and tree both give the value
   }
 });
 
+test('forms with e underneath or a root of e, and logs of fractions, give their value by text and tree', () => {
+  const values: number[] = [];
+  for (let top = 1; top <= 32; top += 1) {
+    for (let bottom = 1; bottom <= 12; bottom += 1) {
+      for (const unit of [Math.E ** -3, Math.E ** -1, Math.E ** 2, Math.E ** 5, Math.sqrt(Math.E), 1 / Math.sqrt(Math.E)]) values.push((top * unit) / bottom);
+    }
+  }
+  for (let top = 1; top <= 12; top += 1) for (let bottom = 1; bottom <= 12; bottom += 1) values.push(Math.log(top / bottom));
+  for (const value of values) {
+    const exact = recogniseExact(value);
+    assert.ok(exact !== null, String(value));
+    assertClose(exact.value, value, 1e-12, exact.text);
+    assertClose(constantValue(exact.text) ?? NaN, value, 1e-12, exact.text);
+    assertClose(constantValue(toPlainText(exact.expr)) ?? NaN, value, 1e-12, exact.text);
+  }
+});
+
 test('exact forms are written as the spec writes them', () => {
   const written = (value: number): string | undefined => recogniseExact(value)?.text;
-  assert.equal(written(1 / Math.E ** 2), 'e^-2');
+  assert.equal(written(1 / Math.E ** 2), '1/e^2');
   assert.equal(written(-1 / Math.E), '-1/e');
   assert.equal(written((3 * Math.log(2)) / 4), '(3 ln 2)/4');
   assert.equal(written(Math.log(4)), '2 ln 2');
@@ -182,7 +209,7 @@ test('exact forms are written as the spec writes them', () => {
 });
 
 test('numbers that are not of a listed form are not exact', () => {
-  for (const value of [NaN, Infinity, -Infinity, 1000001, 1001 / 3, 1 / 13, 25 * Math.PI, Math.sqrt(21), Math.E ** 6, 0.333333333, 1.7320508, 1e-9]) {
+  for (const value of [NaN, Infinity, -Infinity, 1000001, 1001 / 3, 1 / 101, 101 * Math.PI, Math.sqrt(22), Math.E ** 6, 0.333333333, 1.7320508, 1e-9]) {
     assert.equal(recogniseExact(value), null, String(value));
   }
   for (let count = 0; count < 5_000; count += 1) {

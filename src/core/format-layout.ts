@@ -81,12 +81,7 @@ const group = (inside: Layout): Layout => ({ kind: 'group', inside, isForLineOnl
 const lineGroup = (inside: Layout): Layout => ({ kind: 'group', inside, isForLineOnly: true });
 
 /** The same layout without the minus sign it starts with, or null when it does not start with one. */
-function withoutLeadingMinus(layout: Layout): Layout | null {
-  if (layout.kind === 'negation') return layout.operand;
-  if (layout.kind !== 'fraction') return null;
-  const top = withoutLeadingMinus(layout.top);
-  return top === null ? null : { ...layout, top };
-}
+const withoutLeadingMinus = (layout: Layout): Layout | null => (layout.kind === 'negation' ? layout.operand : null);
 
 // ---------- Sums ----------
 
@@ -131,8 +126,18 @@ function isNumericPower(layout: Layout): boolean {
   return !isVariableBase && isLetterOrNumber(exponent);
 }
 
+/** The letter a factor is, or is a power of, when no bracket is seen round it. */
+function letterUnderneath(layout: Layout): string | null {
+  if (layout.kind === 'letter') return layout.symbol;
+  if (layout.kind === 'power') return letterUnderneath(layout.base);
+  return layout.kind === 'group' && layout.isForLineOnly ? letterUnderneath(layout.inside) : null;
+}
+
 function needsTimesSign(previous: Layout, next: Layout, isInsideModulus: boolean): boolean {
   if (startsWithDigit(next)) return true;
+  // x x and x^2 x^3 are written with a times sign.
+  const letter = letterUnderneath(next);
+  if (letter !== null && letter === letterUnderneath(previous)) return true;
   // Inside a modulus a bar straight after a value may be read as closing it (spec 1.4).
   if (isInsideModulus && startsWithBar(next)) return true;
   if (next.kind !== 'group') return false;
@@ -150,6 +155,15 @@ function asFactor(layout: Layout, next: Layout | undefined): Layout {
   return isNumericPower(layout) && startsWithLetter(next) ? lineGroup(layout) : layout;
 }
 
+function joinFactors(layouts: readonly Layout[], isInsideModulus: boolean): Layout {
+  const bracketed = layouts.map((layout, index) => asFactor(layout, layouts[index + 1]));
+  const [first, ...others] = bracketed;
+  if (first === undefined) return { kind: 'number', digits: '1' };
+  if (others.length === 0) return first;
+  const rest = others.map((factor, index): ProductFactor => ({ factor, hasTimesSign: needsTimesSign(bracketed[index] ?? first, factor, isInsideModulus) }));
+  return { kind: 'product', first, rest };
+}
+
 function productLayout(factors: readonly Expr[], isInsideModulus: boolean): Layout {
   const [head, ...tail] = factors;
   // A minus sign on the first factor goes in front of the whole product.
@@ -157,12 +171,10 @@ function productLayout(factors: readonly Expr[], isInsideModulus: boolean): Layo
     return negationOf(productLayout([...factorsOf(head.operand), ...tail], isInsideModulus));
   }
   const layouts = factors.map((factor) => layoutOf(factor, isInsideModulus));
-  const bracketed = layouts.map((layout, index) => asFactor(layout, layouts[index + 1]));
-  const [first, ...others] = bracketed;
-  if (first === undefined) return { kind: 'number', digits: '1' };
-  if (others.length === 0) return first;
-  const rest = others.map((factor, index): ProductFactor => ({ factor, hasTimesSign: needsTimesSign(bracketed[index] ?? first, factor, isInsideModulus) }));
-  return { kind: 'product', first, rest };
+  const [lead, ...others] = layouts;
+  // So does the minus sign that stands in front of a first fraction.
+  if (lead?.kind === 'negation' && lead.operand.kind === 'fraction') return negationOf(joinFactors([lead.operand, ...others], isInsideModulus));
+  return joinFactors(layouts, isInsideModulus);
 }
 
 // ---------- Negations, fractions and powers ----------
@@ -173,8 +185,9 @@ function negationOf(operand: Layout): Layout {
 }
 
 function fractionLayout(top: Layout, bottom: Layout): Layout {
-  const isTopNegatedFraction = top.kind === 'negation' && top.operand.kind === 'fraction';
-  const topNeedsBrackets = top.kind === 'sum' || top.kind === 'fraction' || isTopNegatedFraction;
+  // A minus sign on the top goes in front of the fraction. The fraction bar then does the work of any brackets round the rest.
+  if (top.kind === 'negation') return negationOf(fractionLayout(top.operand.kind === 'group' ? top.operand.inside : top.operand, bottom));
+  const topNeedsBrackets = top.kind === 'sum' || top.kind === 'fraction';
   const bottomNeedsBrackets = bottom.kind === 'sum' || bottom.kind === 'product' || bottom.kind === 'fraction' || bottom.kind === 'negation';
   return { kind: 'fraction', top: topNeedsBrackets ? lineGroup(top) : top, bottom: bottomNeedsBrackets ? lineGroup(bottom) : bottom };
 }

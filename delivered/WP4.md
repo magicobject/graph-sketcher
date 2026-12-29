@@ -9,5 +9,5 @@
 - Text reads back as the same function, but not always the same tree: `x + (x - 1)` is written `x + x - 1`. Regrouping can move a value by rounding, which near a pole or the end of a domain can turn a gap into a huge value. Draw curves from the expression, never from its text.
 - The text can be longer than the 200 characters the parser accepts (derivatives often are).
 - A domain is not written (spec 2.1). A given-up derivative is written `0/0`, so test `isGivenUp` first and say it could not be worked out.
-- `recogniseExact` uses the spec's tolerance, 1e-10 relative (absolute below 1): 1e-11 is called 0, and near 1,000,000 anything within 0.0001 is called whole.
+- `recogniseExact` uses the spec's 1e-12 (absolute below 1), so a number that close to a form is called it: `tanh x` from x = 15 is 1, and `e^-28` is 0. Ask the curve before showing a value as exact (spec 2.7, "only getting close").
 - MathML keeps only the brackets that position does not show. `isForLineOnly` in the layout marks the others.
