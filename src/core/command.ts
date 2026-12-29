@@ -183,8 +183,9 @@ function splitAtSpaces(text: string): string[] | null {
   return splitOutsideBrackets(text, isSpace)?.filter((piece) => piece !== '') ?? null;
 }
 
-/** "1e3": a thousand to a computer, but 1 × e × 3 in maths. Refused, because either reading could surprise the student. */
-const COMPUTER_POWER_OF_TEN = /\de[+-]?\d/;
+/** "1e3": a thousand to a computer, but 1 × e × 3 in maths. Refused, because either reading could surprise the student.
+ * The sign may be any minus the parser reads (spec 1.2): a hyphen, a minus sign or a short dash. */
+const COMPUTER_POWER_OF_TEN = /\de[+\-\u2212\u2013]?\d/;
 
 /** A number typed in a command: "3", "-1.5", "2pi", "3/2", "ln 3", "(1+2)/3". Null when it cannot be read or is not finite. */
 function readNumberText(text: string): number | null {

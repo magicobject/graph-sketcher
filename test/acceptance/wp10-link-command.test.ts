@@ -77,6 +77,7 @@ const COMMAND_MISTAKES: readonly (readonly [string, RegExp])[] = [
   ['area 0 to 10^400', /area 0 to 3/], ['translate (3, -2', /translate 3 -2/], ['translate (1, 2), 3', /translate 3 -2/], ['translate 1, 2, 3', /translate 3 -2/],
   ...['sin x = 1', 'e^x = 2', '(1/2)x = 3', 'πx = 2', '√x = 2', 'x = x = 2', '1e3', '2e-1'].map((typed): readonly [string, RegExp] => [`gradient at ${typed}`, /gradient at 2/]),
   ...['0 to 3 - x = 2', 'sin x = 0 to 3', '0 to 1e3', '1e+1 to 20', '0 to 3 with 1e1 strips'].map((typed): readonly [string, RegExp] => [`area ${typed}`, /area 0 to 3/]),
+  ['gradient at 1e\u22123', /gradient at 2/], ['gradient at 1e\u20133', /gradient at 2/], ['area 0 to 1e\u22123', /area 0 to 3/], ['translate 1e\u22123, 0', /translate 3 -2/], ['window 1e\u22123 to 5', /window -5 to 5/],
   ['translate 1e3 0', /translate 3 -2/], ['window 0 to 1e3', /window -5 to 5/],
 ];
 for (const [typed, message] of COMMAND_MISTAKES) {
