@@ -1,7 +1,10 @@
 // The server behind the browser tests: the course site's security header, and nothing outside dist/.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { get, type IncomingHttpHeaders } from 'node:http';
+import { connect, createServer as createSocketServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -67,5 +70,55 @@ test('never serves a file outside dist', async () => {
     assert.equal(answer.status, 404, path);
     assert.doesNotMatch(answer.body, /outside dist/, path);
     assert.equal(answer.headers['content-security-policy'], HEADER, path);
+  }
+});
+
+test('refuses the address of another computer at once, without trying to reach it', async () => {
+  // On Windows these name a share on another machine (192.0.2.x is reserved for examples, so nothing answers).
+  for (const path of ['/graph-sketcher/%5C%5C192.0.2.1%5Cs%5Cx', '/graph-sketcher/%2F%2F192.0.2.1%2Fs%2Fx']) {
+    const startedMs = performance.now();
+    const answer = await ask(path);
+    assert.equal(answer.status, 404, path);
+    const tookMs = Math.round(performance.now() - startedMs);
+    assert.ok(tookMs < 1000, path + ' took ' + tookMs + ' ms');
+  }
+});
+
+/** A port that was free a moment ago. */
+async function freePort(): Promise<number> {
+  const probe = createSocketServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const address = probe.address();
+  assert.ok(address !== null && typeof address !== 'string');
+  probe.close();
+  return address.port;
+}
+
+/** Whether something accepts a connection at this address. */
+function answers(host: string, onPort: number): Promise<boolean> {
+  return new Promise((decided) => {
+    const socket = connect({ host, port: onPort });
+    socket.setTimeout(2000);
+    const finish = (accepted: boolean): void => {
+      socket.destroy();
+      decided(accepted);
+    };
+    socket.on('connect', () => finish(true)).on('error', () => finish(false)).on('timeout', () => finish(false));
+  });
+}
+
+test('run as a program, listens on 127.0.0.1 only', async () => {
+  const chosenPort = await freePort();
+  const programPath = join(import.meta.dirname, '..', '..', 'scripts', 'test-server.ts');
+  const program = spawn(process.execPath, [programPath], { env: { GS_TEST_PORT: String(chosenPort) } });
+  try {
+    await once(program.stdout, 'data');
+    assert.equal(await answers('127.0.0.1', chosenPort), true);
+    // Other addresses of this computer: a server listening on every address would answer them.
+    assert.equal(await answers('127.0.0.2', chosenPort), false, '127.0.0.2');
+    assert.equal(await answers('::1', chosenPort), false, '::1');
+  } finally {
+    program.kill();
   }
 });

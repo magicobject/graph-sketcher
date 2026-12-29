@@ -7,8 +7,12 @@ import { pathToFileURL } from 'node:url';
 const DIST = join(import.meta.dirname, '..', '..', 'dist');
 
 test('dist holds the page, one stylesheet, one script, the fonts and their licence', () => {
-  // The hashes decide the order of the names, so put each name's hash aside before comparing.
-  expect(readdirSync(DIST).map((name) => name.replace(/-[A-Z0-9]{8}\./, '.')).sort()).toEqual(['app.css', 'app.js', 'fonts', 'index.html']);
+  const names = readdirSync(DIST);
+  expect(names).toHaveLength(4);
+  // The hashes decide the order of the names, so look for each kind rather than comparing a sorted list.
+  for (const kind of [/^app-[A-Z0-9]{8}\.css$/, /^app-[A-Z0-9]{8}\.js$/, /^fonts$/, /^index\.html$/]) {
+    expect(names.filter((name) => kind.test(name)), String(kind)).toHaveLength(1);
+  }
   const fonts = readdirSync(join(DIST, 'fonts'));
   expect(fonts.filter((name) => name.endsWith('.woff2'))).toHaveLength(6);
   for (const name of fonts) expect(name).toMatch(/^(source-sans-3-(latin|greek)-[467]00-normal-[A-Z0-9]{8}\.woff2|LICENSE\.txt)$/);

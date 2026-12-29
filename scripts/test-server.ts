@@ -18,13 +18,20 @@ const CONTENT_TYPES: ReadonlyMap<string, string> = new Map([
   ['.txt', 'text/plain; charset=utf-8'],
 ]);
 
+function isWithin(folder: string, path: string): boolean {
+  const fromFolder = relative(folder, path);
+  return fromFolder !== '..' && !fromFolder.startsWith(`..${sep}`) && !isAbsolute(fromFolder);
+}
+
 /** The file a request asks for, or null if there is none inside the folder. */
 function fileInside(folder: string, encodedName: string): string | null {
   try {
-    const path = realpathSync(resolve(folder, decodeURIComponent(encodedName) || 'index.html'));
-    const fromFolder = relative(realpathSync(folder), path);
-    const isOutside = fromFolder === '..' || fromFolder.startsWith(`..${sep}`) || isAbsolute(fromFolder);
-    return !isOutside && statSync(path).isFile() ? path : null;
+    const asked = resolve(folder, decodeURIComponent(encodedName) || 'index.html');
+    // Checked as text before the disk is touched: merely looking up "\\\\computer\\share" makes Windows contact it.
+    if (!isWithin(resolve(folder), asked)) return null;
+    // And again once links have been followed.
+    const path = realpathSync(asked);
+    return isWithin(realpathSync(folder), path) && statSync(path).isFile() ? path : null;
   } catch {
     // A badly encoded name, a NUL, or no such file.
     return null;

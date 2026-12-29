@@ -49,31 +49,31 @@
   unicode-range: U+20, U+A0, U+374-375, U+37A, U+37E, U+384-38A, U+38C, U+38E-3A1, U+3A3-3D1, U+3D5, U+3D7, U+3D9, U+3DB, U+3DD, U+3E1, U+3F4, U+3F7-3F8;
 }
 
-/* Contrast is written as "on white / on paper". test/unit/colour-contrast.test.ts works these out again. */
+/* Each contrast figure is between this colour and the one named; test/unit/colour-contrast.test.ts checks them all. */
 :root {
   color-scheme: light;
 
-  --navy: #0f2440;       /* 15.6 / 14.7: headings, chosen things, handles */
-  --ink: #1b2430;        /* 15.6 / 14.7: text */
-  --soft: #4a5568;       /*  7.5 /  7.1: quieter text, control edges */
-  --focus: #1a5bb0;      /*  6.6 /  6.2: focus ring */
+  --navy: #0f2440;       /* 15.6 on white, 14.3 on paper: headings, chosen things, handles */
+  --ink: #1b2430;        /* 15.7 on white, 14.4 on paper: text */
+  --soft: #4a5568;       /* 7.5 on white, 6.9 on paper: quieter text, control edges */
+  --focus: #1a5bb0;      /* 6.6 on white, 6.1 on paper, 5.5 on dim: focus ring */
   --white: #ffffff;      /* 15.6 on navy */
   --paper: #f8f5ee;      /* behind the panel */
-  --dim: #efe9db;        /* behind a note: ink 12.9, soft 6.2 */
+  --dim: #efe9db;        /* behind a note: 12.9 with ink, 6.2 with soft */
   --line: #dfd8c4;       /* decoration only: edges of cards */
   --gold: #c19a49;       /* decoration only, 2.6 on white: never words or a control's edge */
   --grid: #e6e8ec;       /* grid lines */
 
   /* The curves, in order. Each also has its own line style (spec 4.4). */
   --curve-1: #1a5bb0;    /* 6.6 on white: blue, solid */
-  --curve-2: #a14400;    /* 6.3: orange, long dashes */
-  --curve-3: #6a3aa2;    /* 7.6: purple, dash and dot */
-  --curve-4: #1c7338;    /* 5.9: green, dots */
-  --curve-5: #ad1f5c;    /* 6.8: pink, long dash, two dots */
-  --curve-6: #7a5800;    /* 6.5: brown, short dashes */
-  --asymptote: #4a5568;  /* 7.5: thin, always labelled */
-  --original: #6b7a90;   /* 4.3: the curve before a transformation */
-  --derived: #0a6a6a;    /* 6.4: gradient and running total, long dashes */
+  --curve-2: #a14400;    /* 6.3 on white: orange, long dashes */
+  --curve-3: #6a3aa2;    /* 7.7 on white: purple, dash and dot */
+  --curve-4: #1c7338;    /* 5.9 on white: green, dots */
+  --curve-5: #ad1f5c;    /* 6.7 on white: pink, long dash, two dots */
+  --curve-6: #7a5800;    /* 6.5 on white: brown, short dashes */
+  --asymptote: #4a5568;  /* 7.5 on white: thin, always labelled */
+  --original: #6b7a90;   /* 4.4 on white: the curve before a transformation */
+  --derived: #0a6a6a;    /* 6.4 on white: gradient and running total, long dashes */
 
   --radius: 0.5rem;
   --touch: 44px;         /* the smallest height or width of anything to tap */
@@ -135,6 +135,9 @@ p { margin: 0; }
   .graph-area { order: 0; min-width: 0; }
 }
 
+/* The graph reaches the edges of the window, so its focus ring goes inside it. */
+.graph-area:focus-visible { outline-offset: -3px; }
+
 /* Panel pieces */
 
 .card { padding: 0.5625rem 0.75rem; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -172,6 +175,11 @@ input[type="text"], input[type="number"], select {
   border: 1px solid var(--soft);
   border-radius: var(--radius);
 }
+
+/* A checkbox goes inside its label, and the whole label is the thing to touch. */
+
+label:has(input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 0.5rem; min-width: var(--touch); min-height: var(--touch); cursor: pointer; }
+input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--navy); }
 
 /* Tabs: a navy bar with the chosen tab white. They wrap onto a second row when they do not fit. */
 

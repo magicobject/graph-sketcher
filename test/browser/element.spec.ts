@@ -1,7 +1,8 @@
 // The element helper (spec 5.1 and 5.3): text is only ever text. Run in a real page, on the real DOM.
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { build } from 'esbuild';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { APP_PATH } from '../../scripts/test-server.ts';
 import type * as ElementModule from '../../src/draw/element.ts';
 
@@ -16,11 +17,13 @@ test.beforeAll(async () => {
   helperScript = bundle.outputFiles[0]?.text ?? '';
 });
 
-test.beforeEach(async ({ page }) => {
-  await page.goto(APP_PATH);
+async function openWithHelper(page: Page, address: string): Promise<void> {
+  await page.goto(address);
   // evaluate() is not held back by the page's security header, as an inline <script> would be.
   await page.evaluate(`${helperScript}; globalThis.elementModule = elementModule;`);
-});
+}
+
+test.beforeEach(async ({ page }) => openWithHelper(page, APP_PATH));
 
 test('text that looks like HTML stays text, in children and in attributes', async ({ page }) => {
   const made = await page.evaluate(() => {
@@ -55,4 +58,110 @@ test('refuses an attribute that would run text as code', async ({ page }) => {
     }, name);
     expect(refused, name).toBe(true);
   }
+});
+
+// Served, the security header stops a javascript: address. Opened from the disk there is no header, so the helper must.
+const PLACES = [
+  ['the server', APP_PATH],
+  ['a file: address', pathToFileURL(join(import.meta.dirname, '..', '..', 'dist', 'index.html')).href],
+] as const;
+
+const ATTACKS = ['HTML link', 'SVG link', 'form action', 'button formaction', 'SVG set'] as const;
+
+for (const [place, address] of PLACES) {
+  for (const attack of ATTACKS) {
+    test('from ' + place + ', a javascript: address does not run: ' + attack, async ({ page }) => {
+      await openWithHelper(page, address);
+      const outcome = await page.evaluate(async (chosen) => {
+        const { element, svgElement } = globalThis.elementModule;
+        const code = 'javascript:void(document.body.dataset.ran = "yes")';
+        const pause = (): Promise<void> => new Promise((done) => setTimeout(done, 100));
+        const linkText = (): SVGTextElement => svgElement('text', { x: 0, y: 15 }, ['go']);
+        const press = async (made: Element, target: Element): Promise<void> => {
+          document.body.append(made);
+          await pause();
+          target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+          await pause();
+        };
+        let refused = false;
+        try {
+          switch (chosen) {
+            case 'HTML link': {
+              const link = element('a', { href: code }, ['go']);
+              await press(link, link);
+              break;
+            }
+            case 'SVG link': {
+              const link = svgElement('a', { href: code }, [linkText()]);
+              await press(svgElement('svg', {}, [link]), link);
+              break;
+            }
+            case 'form action': {
+              const button = element('button', {}, ['go']);
+              await press(element('form', { action: code }, [button]), button);
+              break;
+            }
+            case 'button formaction': {
+              const button = element('button', { formaction: code }, ['go']);
+              await press(element('form', {}, [button]), button);
+              break;
+            }
+            case 'SVG set': {
+              // @ts-expect-error 'set' can rewrite another element's address, so the types refuse it too.
+              const rewrite: SVGElement = svgElement('set', { attributeName: 'href', to: code });
+              const link = svgElement('a', { href: '#here' }, [rewrite, linkText()]);
+              await press(svgElement('svg', {}, [link]), link);
+              break;
+            }
+            default: {
+              const unknown: never = chosen;
+              throw new Error(unknown);
+            }
+          }
+        } catch {
+          refused = true;
+        }
+        return { refused, ran: document.body.dataset['ran'] ?? 'no' };
+      }, attack);
+      expect(outcome).toEqual({ refused: true, ran: 'no' });
+    });
+  }
+}
+
+/** Whether the helper refuses to make this when asked by name at run time, as code that got past the types would. */
+async function isRefused(page: Page, maker: 'element' | 'svgElement' | 'mathElement', tag: string, attributes: Record<string, string>): Promise<boolean> {
+  return page.evaluate(([chosenMaker, chosenTag, chosenAttributes]) => {
+    const make: unknown = globalThis.elementModule[chosenMaker];
+    if (typeof make !== 'function') throw new Error(chosenMaker);
+    try {
+      make(chosenTag, chosenAttributes);
+      return false;
+    } catch {
+      return true;
+    }
+  }, [maker, tag, attributes] as const);
+}
+
+test('refuses an address that is not #..., relative or https:, however it is written', async ({ page }) => {
+  const bad = [
+    'javascript:alert(1)', 'JavaScript:alert(1)', '  javascript:alert(1)', '\u0001javascript:alert(1)', 'java\tscript:alert(1)',
+    'java\nscript:alert(1)', 'data:text/html,x', 'vbscript:x', 'http://example.org/', 'file:///C:/x', 'C:\\x',
+    '//192.0.2.1/x', '\\\\192.0.2.1\\x', '/\t/192.0.2.1/x',
+  ];
+  for (const address of bad) expect(await isRefused(page, 'element', 'a', { href: address }), JSON.stringify(address)).toBe(true);
+  for (const name of ['HREF', 'xlink:href', 'Xlink:Href', 'action', 'FormAction', 'src']) {
+    expect(await isRefused(page, 'svgElement', 'a', { [name]: 'javascript:alert(1)' }), name).toBe(true);
+  }
+});
+
+test('allows #..., relative and https: addresses', async ({ page }) => {
+  for (const address of ['#line=x^2', '', './fonts/LICENSE.txt', 'help.html?page=2', '/graph-sketcher/', 'https://example.org/a']) {
+    expect(await isRefused(page, 'element', 'a', { href: address }), JSON.stringify(address)).toBe(false);
+  }
+});
+
+test('refuses the tags that run or fetch things, or rewrite attributes, at run time too', async ({ page }) => {
+  for (const tag of ['script', 'SCRIPT', 'style', 'iframe', 'object', 'embed']) expect(await isRefused(page, 'element', tag, {}), tag).toBe(true);
+  for (const tag of ['script', 'style', 'set', 'animate', 'animateMotion', 'animateTransform']) expect(await isRefused(page, 'svgElement', tag, {}), tag).toBe(true);
+  expect(await isRefused(page, 'mathElement', 'script', {})).toBe(true);
 });
