@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Graph sketcher mock-ups (pictures only, nothing works)</title>
+<style>
+:root{--navy:#0f2440;--paper:#f8f5ee;--dim:#efe9db;--line:#dfd8c4;--ink:#1b2430;--soft:#4a5568;--gold:#c19a49;--blue:#1a5bb0;--orange:#a14400}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.45 "Source Sans 3","Segoe UI",sans-serif;color:var(--ink);background:#fff}
+.screen{position:relative;overflow:hidden;background:var(--paper);display:flex}
+#desktop{width:1280px;height:760px}
+.phone{width:390px;height:780px;flex-direction:column}
+.panel{width:340px;padding:18px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px}
+.brand{font-weight:700;color:var(--navy);display:flex;justify-content:space-between;align-items:center}
+.brand span{font-weight:600;font-size:14px;color:var(--soft);border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px}
+.entry{background:#fff;border:2px solid var(--navy);border-radius:10px;padding:11px 13px;font-size:18px}
+.entry::after{content:"";border-left:2px solid var(--navy);margin-left:2px}
+.curve{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font:italic 21px "Cambria Math",Cambria,serif}
+.curve b{width:26px;height:4px;border-radius:2px;background:var(--blue)}
+.curve i{margin-left:auto;font:16px sans-serif;color:var(--soft)}
+h2{font-size:17px;margin:2px 0 0;color:var(--navy)}
+.limits{display:flex;gap:10px}
+.limits label{flex:1;font-size:14px;color:var(--soft)}
+.limits div{background:#fff;border:1px solid var(--soft);border-radius:8px;padding:7px 10px;font-size:18px;color:var(--ink)}
+dl{margin:0;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+dl div{display:flex;justify-content:space-between;padding:8px 13px;border-top:1px solid var(--line)}
+dl div:first-child{border:0}
+dd{margin:0;font-weight:700}
+.key{background:var(--navy);color:#fff}
+.above dt::before,.below dt::before{content:"+";display:inline-block;width:22px;height:22px;line-height:20px;text-align:center;margin-right:9px;border-radius:5px;background:#d1deef;color:var(--blue);font-weight:700}
+.below dt::before{content:"−";color:var(--orange);background:repeating-linear-gradient(45deg,#ecd9cc 0 4px,#dfc0ab 4px 6px)}
+.why{margin:0;padding:10px 13px;border-left:5px solid var(--gold);background:var(--dim);border-radius:0 10px 10px 0;font-size:15.5px}
+.main{flex:1;display:flex;flex-direction:column}
+.tabs{display:flex;gap:6px;padding:12px 16px;background:var(--navy)}
+.tabs span{color:#fff;padding:8px 16px;border-radius:8px}
+.tabs .on{background:#fff;color:var(--navy);font-weight:700}
+.graph{flex:1;background:#fff;position:relative;min-height:0}
+.graph svg{display:block;width:100%;height:100%}
+.tools{position:absolute;right:16px;bottom:16px;display:flex;gap:8px}
+.tools span{background:#fff;border:1px solid var(--soft);border-radius:8px;padding:7px 13px;box-shadow:0 2px 6px #0f244022}
+svg text{font:16px "Source Sans 3","Segoe UI",sans-serif;fill:var(--ink)}
+.halo{paint-order:stroke;stroke:#fff;stroke-width:5px}
+.phone .graph{flex:none;height:432px}
+.sheet{flex:1;border-radius:18px 18px 0 0;margin-top:-14px;background:var(--paper);box-shadow:0 -6px 20px #0f244026;padding:8px 16px;position:relative}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--soft);margin:2px auto 10px}
+.phone .tabs{padding:4px;border-radius:12px;gap:2px}
+.phone .tabs span{flex:1;text-align:center;padding:10px 0;font-size:14px}
+.equation{font:italic 25px "Cambria Math",Cambria,serif;margin:14px 0 10px;text-align:center}
+.step{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 13px;display:flex;justify-content:space-between;align-items:center}
+.step small{display:block;color:var(--soft);font-size:15px}
+.vector{font:20px "Cambria Math",serif;line-height:1.05;border:solid var(--ink);border-width:0 2px;border-radius:12px;padding:3px 9px;text-align:center}
+.add{display:flex;gap:8px;margin-top:12px}
+.add span{flex:1;background:#fff;border:1px solid var(--soft);border-radius:10px;text-align:center;padding:12px 0;font-size:15px}
+
+.level{display:flex;border:1px solid var(--soft);border-radius:9px;overflow:hidden;background:#fff;font-size:14.5px}
+.level span{padding:7px 12px}.level .on{background:var(--navy);color:#fff}
+.panel .tabs{padding:4px;border-radius:12px;gap:0}.panel .tabs span{flex:1;text-align:center;padding:11px 0;font-size:14px}
+.curve{border-left:5px solid var(--blue)}.curve,.equation{font-style:normal}.curve em,.equation em{font-style:italic}
+.addcurve{color:var(--navy);font-weight:600}
+dt small{color:var(--soft)}
+.top{bottom:auto;top:14px}
+.left{right:auto;left:14px;top:14px;bottom:auto}
+.plate{fill:#fff;stroke:#dfd8c4}
+.phone .graph{height:auto;flex:1}.phone .sheet{flex:none;padding-bottom:16px}
+.phone .tabs span{padding:12px 0}
+.phone .entry{font-size:20px;border-width:1.5px;margin-bottom:10px}
+.button::after{display:none}
+.four{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.four div{background:#fff;border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-size:14.5px;display:flex;justify-content:space-between;align-items:center;line-height:1.2}
+.four b{font-size:22px}.four .key{background:var(--navy);color:#fff}
+.keys{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.keys span{background:#fff;border:1px solid var(--line);border-radius:8px;height:45px;display:grid;place-items:center;font-size:18px}
+.keys .fn{background:var(--dim);font-size:16px}.keys .go{background:var(--navy);color:#fff;font-size:16px;grid-column:span 2}
+.step input{width:46px;font:18px inherit;text-align:center;border:1px solid var(--soft);border-radius:7px;padding:5px}
+</style>
+</head>
+<body>
+<div class="screen" id="desktop">
+  <div class="panel">
+    <div class="brand">Graph sketcher <span>Level: A-level</span></div>
+    <div class="entry">sin x</div>
+    <div class="curve"><b></b><span><em>y</em> = sin <em>x</em></span><i>✕</i></div>
+    <div class="addcurve">+ Add a curve</div>
+    <div class="tabs"><span>Explore</span><span>Transform</span><span>Inverse</span><span>Gradient</span><span class="on">Area</span></div>
+    <div class="limits"><label>From<div>0</div></label><label>To<div>2π</div></label></div>
+    <dl>
+      <div class="above"><dt>Area above the x-axis</dt><dd>2</dd></div>
+      <div class="below"><dt>Area below the x-axis</dt><dd>2</dd></div>
+      <div class="key"><dt>Integral (above − below)</dt><dd>0</dd></div>
+      <div><dt>Total area (above + below)</dt><dd>4</dd></div>
+    </dl>
+    <p class="why">The integral counts area below the axis as negative, so here 2 − 2 = 0. The total area is 4.</p>
+  </div>
+  <div class="main"><div class="graph"><svg id="area"></svg>
+    <div class="tools top"><span>Undo</span><span>Redo</span><span>Menu</span></div>
+    <div class="tools left"><div class="level"><span>Degrees</span><span class="on">Radians</span></div></div>
+    <div class="tools"><span>−</span><span>+</span><span>Fit</span><span>Sketch style</span></div></div></div>
+</div>
+<div class="screen phone" id="phone-typing">
+  <div class="graph"><svg id="strip"></svg><div class="tools top"><span>Undo</span><span>Menu</span></div></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="entry">y = x² − 4</div>
+    <div class="keys"><span class="fn">sin</span><span class="fn">cos</span><span class="fn">tan</span><span class="fn">e</span><span class="fn">ln</span><span class="fn">|x|</span><span class="fn">√</span>
+    <span>x</span><span>y</span><span>7</span><span>8</span><span>9</span><span>/</span><span class="fn">x²</span>
+    <span>(</span><span>)</span><span>4</span><span>5</span><span>6</span><span>−</span><span class="fn">power</span>
+    <span>π</span><span>=</span><span>1</span><span>2</span><span>3</span><span>+</span><span class="fn">delete</span>
+    <span class="fn">f(x)</span><span class="fn">abc</span><span>0</span><span>.</span><span class="fn">◀ ▶</span><span class="go">Done</span></div>
+  </div>
+</div>
+<div class="screen phone" id="phone-area">
+  <div class="graph"><svg id="small-area"></svg><div class="tools top"><span>Undo</span><span>Fit</span><span>Menu</span></div></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="entry button">y = x² − 4</div>
+    <div class="tabs"><span>Explore</span><span>Transform</span><span>Inverse</span><span>Gradient</span><span class="on">Area</span></div>
+    <div class="four"><div>Area above<b>7/3</b></div><div>Area below<b>16/3</b></div><div class="key">Integral<br>above − below<b>−3</b></div><div>Total area<br>above + below<b>23/3</b></div></div>
+  </div>
+</div>
+<div class="screen phone" id="phone-transform">
+  <div class="graph"><svg id="move"></svg><div class="tools top"><span>Undo</span><span>Fit</span><span>Menu</span></div></div>
+  <div class="sheet">
+    <div class="grab"></div>
+    <div class="tabs"><span>Explore</span><span class="on">Transform</span><span>Inverse</span><span>Gradient</span><span>Area</span></div>
+    <div class="equation"><em>y</em> = (<em>x</em> − 3)² + 2</div>
+    <div class="step"><span>y = f(x − 3) + 2<small>Translation 3 units right and 2 units up</small></span><span class="vector">3<br>2</span></div>
+    <div class="add"><span>+ Translate</span><span>+ Stretch</span><span>+ Reflect</span><span>More</span></div>
+  </div>
+</div>
+<script>
+const curve = (f, from, to, X, Y) => Array.from({ length: 301 }, (_, i) => from + (to - from) * i / 300).map((x, i) => `${i ? 'L' : 'M'}${X(x).toFixed(1)} ${Y(f(x)).toFixed(1)}`).join('');
+const line = (x1, y1, x2, y2, look) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${look}/>`;
+const text = (x, y, words, look = '') => `<text class="halo" x="${x}" y="${y}" ${look}>${words}</text>`;
+const grid = 'stroke="#e6e8ec"', axis = 'stroke="#1b2430" stroke-width="1.5"', middle = 'text-anchor="middle"';
+const plate = (x, y, w, h) => `<rect class="plate" x="${x - w / 2}" y="${y - h / 2}" width="${w}" height="${h}" rx="7"/>`;
+const handle = (x, y, tag, below = true) => `<circle cx="${x}" cy="${y}" r="14" fill="#0f2440" stroke="#fff" stroke-width="3"/><path d="M${x - 3} ${y - 5}l-5 5 5 5M${x + 3} ${y - 5}l5 5-5 5" fill="none" stroke="#fff" stroke-width="2"/>` + plate(x, y + (below ? 36 : -36), tag.length * 8 + 14, 26) + text(x, y + (below ? 41 : -31), tag, middle);
+{
+  const W = 940, H = 700, X = (x) => 130 + x * 108, Y = (y) => 350 - y * 190, P = Math.PI;
+  let s = `<defs><pattern id="stripes" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#a14400" fill-opacity=".2"/><rect width="2.5" height="10" fill="#a14400" fill-opacity=".7"/></pattern></defs>`;
+  for (let k = 0; k <= 4; k++) s += line(X(k * P / 2), 0, X(k * P / 2), H, grid);
+  for (const y of [-1.5, -1, -0.5, 0.5, 1, 1.5]) s += line(0, Y(y), W, Y(y), grid);
+  s += `<path d="${curve(Math.sin, 0, P, X, Y)}Z" fill="#1a5bb0" fill-opacity=".2"/><path d="${curve(Math.sin, P, 2 * P, X, Y)}Z" fill="url(#stripes)"/>`;
+  s += line(0, Y(0), W, Y(0), axis) + line(X(0), 0, X(0), H, axis);
+  s += `<path d="${curve(Math.sin, -1.2, 7.5, X, Y)}" fill="none" stroke="#1a5bb0" stroke-width="3"/>`;
+  s += plate(X(P / 2), Y(0.44), 92, 36) + text(X(P / 2), Y(0.44) + 7, 'area 2', middle + ' style="font-size:20px;font-weight:700"');
+  s += plate(X(1.5 * P), Y(-0.46), 124, 58) + text(X(1.5 * P), Y(-0.46) - 4, 'area 2', middle + ' style="font-size:20px;font-weight:700"') + text(X(1.5 * P), Y(-0.46) + 18, 'counts as −2', middle);
+  s += text(X(P / 2), Y(1.09), 'max (π/2, 1)', middle) + text(X(1.5 * P), Y(-1.16), 'min (3π/2, −1)', middle) + text(X(P) + 8, Y(0.06), 'π');
+  s += handle(X(0), Y(0), 'from 0') + handle(X(2 * P), Y(0), 'to 2π') + text(X(0) - 26, Y(1) + 5, '1') + text(X(0) - 32, Y(-1) + 5, '−1');
+  const svg = document.getElementById('area'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s;
+}
+{
+  const W = 390, H = 500, X = (x) => 130 + x * 40, Y = (y) => 380 - y * 40;
+  let s = '';
+  for (let k = -3; k <= 6; k++) s += line(X(k), 0, X(k), H, grid);
+  for (let k = -2; k <= 8; k++) s += line(0, Y(k), W, Y(k), grid);
+  s += line(0, Y(0), W, Y(0), axis) + line(X(0), 0, X(0), H, axis);
+  s += `<path d="${curve((x) => x * x, -2.8, 2.8, X, Y)}" fill="none" stroke="#6b7a90" stroke-width="2"/><path d="${curve((x) => (x - 3) ** 2 + 2, 0.4, 5.6, X, Y)}" fill="none" stroke="#1a5bb0" stroke-width="3.5"/>`;
+  s += line(X(0), Y(0), X(3) - 12, Y(2) + 8, 'stroke="#a14400" stroke-width="2.5"') + `<path d="M${X(3) - 12} ${Y(2) + 8}l-13 1 6 9z" fill="#a14400"/>`;
+  s += `<circle cx="${X(0)}" cy="${Y(0)}" r="6" fill="#fff" stroke="#1a5bb0" stroke-width="3"/><circle cx="${X(3)}" cy="${Y(2)}" r="22" fill="#1a5bb0" fill-opacity=".15"/><circle cx="${X(3)}" cy="${Y(2)}" r="8" fill="#1a5bb0"/>`;
+  s += text(X(0) + 10, Y(0) + 22, '(0, 0)') + text(X(3), Y(2) + 44, '(3, 2)', middle + ' style="font-weight:700"') + text(X(-2.75), Y(6) + 6, 'original', 'style="fill:#4a5568"');
+  const svg = document.getElementById('move'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s;
+}
+for (const [id, H, shaded] of [['strip', 390, false], ['small-area', 520, true]]) {
+  const W = 390, X = (x) => 165 + x * 48, Y = (y) => H * 0.52 - y * (shaded ? 36 : 28), f = (x) => x * x - 4;
+  let s = '';
+  for (let k = -3; k <= 4; k++) s += line(X(k), 0, X(k), H, grid);
+  for (let k = -6; k <= 7; k++) s += line(0, Y(k), W, Y(k), grid);
+  if (shaded) s += `<path d="${curve(f, 0, 2, X, Y)}L${X(0)} ${Y(0)}Z" fill="url(#stripes)"/><path d="${curve(f, 2, 3, X, Y)}L${X(3)} ${Y(0)}Z" fill="#1a5bb0" fill-opacity=".2"/>`;
+  s += line(0, Y(0), W, Y(0), axis) + line(X(0), 0, X(0), H, axis) + (shaded ? line(X(3), Y(0), X(3), Y(5), 'stroke="#0f2440" stroke-width="1.5"') : '');
+  s += `<path d="${curve(f, -3.4, 3.4, X, Y)}" fill="none" stroke="#1a5bb0" stroke-width="3.5"/>`;
+  s += text(X(-2) - 10, Y(0) - 10, '−2', 'text-anchor="end"') + (shaded ? '' : text(X(2) + 10, Y(0) - 10, '2')) + text(X(0) + (shaded ? -10 : 0), Y(-4) + 28, 'min (0, −4)', shaded ? 'text-anchor="end"' : middle);
+  if (shaded) s += plate(X(0.9), Y(-1.5), 100, 48) + text(X(0.9), Y(-1.5) - 4, 'area 16/3', middle + ' style="font-weight:700"') + text(X(0.9), Y(-1.5) + 15, 'counts as −16/3', middle + ' style="font-size:13px"') + handle(X(0), Y(0), 'from 0', false) + handle(X(3), Y(0), 'to 3');
+  const svg = document.getElementById(id); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'xMidYMid slice'); svg.innerHTML = s;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,300 @@
+[
+ {
+  "text": "x^2",
+  "from": 0.0,
+  "to": 3.0,
+  "regions": [
+   {
+    "from": 0.0,
+    "to": 3.0,
+    "side": "above",
+    "size": 9.0
+   }
+  ],
+  "above": 9.0,
+  "below": 0,
+  "integral": 9.0,
+  "totalArea": 9.0
+ },
+ {
+  "text": "x^2 - 4",
+  "from": 0.0,
+  "to": 3.0,
+  "regions": [
+   {
+    "from": 0.0,
+    "to": 2.0,
+    "side": "below",
+    "size": 5.333333333333333
+   },
+   {
+    "from": 2.0,
+    "to": 3.0,
+    "side": "above",
+    "size": 2.3333333333333335
+   }
+  ],
+  "above": 2.3333333333333335,
+  "below": 5.333333333333333,
+  "integral": -2.9999999999999996,
+  "totalArea": 7.666666666666666
+ },
+ {
+  "text": "x^3 - 4x",
+  "from": -2.0,
+  "to": 2.0,
+  "regions": [
+   {
+    "from": -2.0,
+    "to": 0.0,
+    "side": "above",
+    "size": 4.0
+   },
+   {
+    "from": 0.0,
+    "to": 2.0,
+    "side": "below",
+    "size": 4.0
+   }
+  ],
+  "above": 4.0,
+  "below": 4.0,
+  "integral": 0.0,
+  "totalArea": 8.0
+ },
+ {
+  "text": "x(x-1)(x-3)",
+  "from": 0.0,
+  "to": 3.0,
+  "regions": [
+   {
+    "from": 0.0,
+    "to": 1.0,
+    "side": "above",
+    "size": 0.4166666666666667
+   },
+   {
+    "from": 1.0,
+    "to": 3.0,
+    "side": "below",
+    "size": 2.6666666666666665
+   }
+  ],
+  "above": 0.4166666666666667,
+  "below": 2.6666666666666665,
+  "integral": -2.25,
+  "totalArea": 3.083333333333333
+ },
+ {
+  "text": "sin x",
+  "from": 0.0,
+  "to": 6.283185307179586,
+  "regions": [
+   {
+    "from": 0.0,
+    "to": 3.141592653589793,
+    "side": "above",
+    "size": 2.0
+   },
+   {
+    "from": 3.141592653589793,
+    "to": 6.283185307179586,
+    "side": "below",
+    "size": 2.0
+   }
+  ],
+  "above": 2.0,
+  "below": 2.0,
+  "integral": 0.0,
+  "totalArea": 4.0
+ },
+ {
+  "text": "cos x",
+  "from": 0.0,
+  "to": 3.141592653589793,
+  "regions": [
+   {
+    "from": 0.0,
+    "to": 1.5707963267948966,
+    "side": "above",
+    "size": 1.0
+   },
+   {
+    "from": 1.5707963267948966,
+    "to": 3.141592653589793,
+    "side": "below",
+    "size": 1.0
+   }
+  ],
+  "above": 1.0,
+  "below": 1.0,
+  "integral": 0.0,
+  "totalArea": 2.0
+ },
+ {
+  "text": "-x^2 - 1",
+  "from": -1.0,
+  "to": 2.0,
+  "regions": [
+   {
+    "from": -1.0,
+    "to": 2.0,
+    "side": "below",
+    "size": 6.0
+   }
+  ],
+  "above": 0,
+  "below": 6.0,
+  "integral": -6.0,
+  "totalArea": 6.0
+ },
+ {
+  "text": "1/x",
+  "from": 1.0,
+  "to": 5.0,
+  "regions": [
+   {
+    "from": 1.0,
+    "to": 5.0,
+    "side": "above",
+    "size": 1.6094379124341003
+   }
+  ],
+  "above": 1.6094379124341003,
+  "below": 0,
+  "integral": 1.6094379124341003,
+  "totalArea": 1.6094379124341003
+ },
+ {
+  "text": "ln x",
+  "from": 0.5,
+  "to": 3.0,
+  "regions": [
+   {
+    "from": 0.5,
+    "to": 1.0,
+    "side": "below",
+    "size": 0.15342640972002736
+   },
+   {
+    "from": 1.0,
+    "to": 3.0,
+    "side": "above",
+    "size": 1.2958368660043291
+   }
+  ],
+  "above": 1.2958368660043291,
+  "below": 0.15342640972002736,
+  "integral": 1.1424104562843018,
+  "totalArea": 1.4492632757243564
+ },
+ {
+  "text": "e^-x",
+  "from": 0.0,
+  "to": 2.0,
+  "regions": [
+   {
+    "from": 0.0,
+    "to": 2.0,
+    "side": "above",
+    "size": 0.8646647167633873
+   }
+  ],
+  "above": 0.8646647167633873,
+  "below": 0,
+  "integral": 0.8646647167633873,
+  "totalArea": 0.8646647167633873
+ },
+ {
+  "text": "sinh x",
+  "from": -1.0,
+  "to": 2.0,
+  "regions": [
+   {
+    "from": -1.0,
+    "to": 0.0,
+    "side": "below",
+    "size": 0.5430806348152438
+   },
+   {
+    "from": 0.0,
+    "to": 2.0,
+    "side": "above",
+    "size": 2.7621956910836314
+   }
+  ],
+  "above": 2.7621956910836314,
+  "below": 0.5430806348152438,
+  "integral": 2.2191150562683877,
+  "totalArea": 3.305276325898875
+ },
+ {
+  "text": "|x - 1| - 1",
+  "from": -1.0,
+  "to": 4.0,
+  "regions": [
+   {
+    "from": -1.0,
+    "to": 0.0,
+    "side": "above",
+    "size": 0.5
+   },
+   {
+    "from": 0.0,
+    "to": 2.0,
+    "side": "below",
+    "size": 1.0
+   },
+   {
+    "from": 2.0,
+    "to": 4.0,
+    "side": "above",
+    "size": 2.0
+   }
+  ],
+  "above": 2.5,
+  "below": 1.0,
+  "integral": 1.5,
+  "totalArea": 3.5
+ },
+ {
+  "text": "x^2 - 4",
+  "from": 3.0,
+  "to": 0.0,
+  "regions": [
+   {
+    "from": 0.0,
+    "to": 2.0,
+    "side": "below",
+    "size": 5.333333333333333
+   },
+   {
+    "from": 2.0,
+    "to": 3.0,
+    "side": "above",
+    "size": 2.3333333333333335
+   }
+  ],
+  "above": 2.3333333333333335,
+  "below": 5.333333333333333,
+  "integral": 2.9999999999999996,
+  "totalArea": 7.666666666666666
+ },
+ {
+  "text": "(x-1)^2",
+  "from": 0.0,
+  "to": 2.0,
+  "regions": [
+   {
+    "from": 0.0,
+    "to": 2.0,
+    "side": "above",
+    "size": 0.6666666666666666
+   }
+  ],
+  "above": 0.6666666666666666,
+  "below": 0,
+  "integral": 0.6666666666666666,
+  "totalArea": 0.6666666666666666
+ }
+]

@@ -1,0 +1,168 @@
+# Spec 2: the maths engine
+
+Everything in `src/core/` is pure: no page, no clock, no storage. Every function gives the same answer for the same input.
+
+## 2.1 The path of a line
+
+1. `parseStatement`: the tree **as typed**.
+2. `normaliseAngles` on every line, first. (If f' were expanded before this, the gradient of sin x in degrees would lose its π/180.)
+3. `expandReferences`. The definitions of f and g are given with `restrictTo` already applied.
+4. `restrictTo` with this line's own domain.
+5. `compile`, `differentiate`, `findFeatures`, `sample...`, `areaUnderCurve`.
+
+`applySteps` and `findInverseFormula` start from the tree as typed (after 1), because their results are shown to the student. What they return goes through steps 2 to 5 like anything else.
+
+**Domains travel inside the expression.** `restrict(operand, argument, domain)` has the value of the operand where the argument is in the domain, and no value elsewhere. Putting x + 2 in place of x changes the operand and the argument together, so the domain of `f(x + 2)` moves by itself. Its derivative is the derivative of the operand, with the same restriction. When written out, only the operand is shown.
+
+## 2.2 Degrees (`normaliseAngles`)
+
+In degrees, `sin(u)` becomes `sin(u × π/180)` and `sin^-1(u)` becomes `sin^-1(u) × 180/π`. The same for all six trig functions and their inverses. Hyperbolic functions are never changed. After this step nothing else in the engine knows about degrees.
+
+- Polar angles are always radians, whatever the setting.
+- The gradient of `sin x` in degrees is therefore `(π/180) cos x`, which is true. When a student uses the gradient or area tool with trig in degrees, the app says so and offers radians: spec 3, G7.
+
+## 2.3 Values (`compile`)
+
+- Builds nested closures once, then calls them. No code from text.
+- **Every step checks its answer:** a result that is infinite or not real becomes `NaN`, and `NaN` spreads. So `1/(1/x)` has no value at 0.
+- `tan`, `sec`: `NaN` when |cos| < 1e-12. `cot`, `cosec`: the same with sin.
+- Powers: if the exponent has no variable in it, work it out first, sliders included. If that is a whole number, use the whole-number power, so `x^n` with n = 2 is the full parabola. If the exponent is a fraction of two whole numbers written in the expression (`1/3`, `-2/3`, `(1/3)`), cancel it down. With an odd denominator, a negative base has a real answer: `(-8)^(1/3)` is -2, `(-8)^(2/3)` is 4. Any other exponent with a negative base is `NaN`.
+- `root`: odd degree is real for negatives; even degree is not.
+
+## 2.4 Differentiating and tidying
+
+`differentiate` uses the standard rules for every `Expr` kind. `u^v`: use the power rule when `v` has no variable, `a^v ln a × v'` when `u` has none, and `u^v (v' ln u + v u'/u)` otherwise. `|u|` gives `u' × u/|u|`, which has no value where u = 0.
+
+A derivative can have values where the function has none (`1/x` for `ln x` with x < 0). Whoever draws a gradient graph draws it only where the function itself has a value: sample the tree f' + 0 × f, built after simplifying and not simplified again. NaN spreads, so it is blank wherever f is.
+
+`simplify` must never change a value and **never fill a gap**: `x/x` keeps its gap at 0, `(x^2 - 1)/(x - 1)` keeps its hole. It may: work out arithmetic on numbers; turn `ln e` into 1; drop `+ 0`, `× 1`, `^1`; turn `0 × u` into 0 only when u has a value everywhere (it is built from numbers, sliders, x, +, -, ×, whole powers, sin, cos, e^); gather number factors at the front (`x × 3` to `3x`, `4x^3/4` to `x^3`); collect like terms with whole-number or fraction coefficients; turn double minus signs into plus. It moves a minus sign to the front of a product or fraction. Numbers that are not whole stay as fractions if they were typed as fractions. It repeats until nothing changes, at most 20 times.
+
+## 2.5 Features
+
+Three files, one package. `trouble-spots.ts` and `find-zeros.ts` have **no limit on how many** they return, and are what drawing and areas use. Only `findFeatures` has a limit, because it is for labels.
+
+**Trouble spots.** Walk the expression and collect every inner expression that could cause a gap: each denominator; the base of a negative power, and of any power whose exponent has the variable in it; the argument of `ln`, `log`, even roots and fractional powers; `cos u` for tan and sec; `sin u` for cot and cosec; `sinh u` for coth and cosech; `u - 1` and `u + 1` for sin^-1, cos^-1, tanh^-1, coth^-1, sec^-1, cosec^-1; `u - 1` for cosh^-1; `u` and `u - 1` for sech^-1; `u` for sec^-1, cosec^-1 and cosech^-1; the inside of every modulus; for a `restrict`, the argument minus each finite end. A place where one of these is zero is a trouble spot. This is how asymptotes are found: from the equation, never by spotting a big jump.
+
+Then decide its kind, looking at f at distances h = 1e-3, 1e-5, 1e-7, 1e-9 (times the larger of 1 and |x|) on each side:
+
+1. **asymptote**, if on either side |f| grows at every step, and each growth is at least half the one before. (`1/x` grows faster and faster. `ln x` and `tanh^-1 x` grow by a steady amount. `50000 - |x|` grows by less and less, so it has none.)
+2. **edge**, if f has values on one side only.
+3. Estimate the height on each side as 2f(h) - f(2h) with h = 1e-3. If the two differ by more than 1e-5 of the larger: **jump**. If they agree and f has no value at the spot: **hole**, at the average of the two. Do not use tiny distances here: `(1 - cos x)/x^2` rounds to 0 at 1e-9, and the right height is 1/2.
+4. **corner**, if f has a value there and the slopes on the two sides, each found the same way, differ by more than 1e-4 of the larger, or both slopes grow without limit (`x^(2/3)`), except where f crosses straight up (`∛x`).
+5. Otherwise **smooth**: nothing is wrong.
+
+**`findZeros`** on each stretch between cuts: look at 400 evenly spaced points (or 40 for each trouble spot in the range, if more) plus points crowding towards each end (1e-1 to 1e-9 of the width).
+
+- A change of sign is closed in on by Brent's method, to 1e-14 relative.
+- Every zero of the derivative is found the same way, and is itself a place to look: if f there has the opposite sign to its neighbours, there is a root on each side, even if both fell between two sample points (`x^2 - 0.0001`). If |f| there is under 1e-12 times the largest |f| within 1% of the range either side, it is a zero that does not change sign.
+- **Rounding.** A change of sign counts only if |g|, somewhere between it and the next zero or cut on each side, is at least 1e-9 times the largest size of the numbers it was worked out from (for f'' use |f| nearby, divided by the square of the search spacing, times 1e-9). If g fails that everywhere, g is zero there, not wavering about zero, and has no zeros to report. Without this, `(x^2 - 1)/(x - 1)` gets made-up inflections.
+- Zeros closer than 1e-9 of the width of the range are the same. Snap to `recogniseExact` when within 1e-11.
+
+| Feature | Rule |
+|---|---|
+| root | f = 0. `touches` when f has the same sign on both sides. An edge of the curve that is on the axis is a root that does not touch. |
+| y-intercept | f(0), when it exists and 0 is in the range |
+| turning-point | f' = 0, f' changes sign, and **f has a value there and on both sides**. (`x + ln x` has f' = 0 at -1, where there is no curve.) From + to - is a maximum. |
+| inflection | f'' = 0, f'' changes sign, and f has a value there and on both sides. `stationary` when f' is also 0. |
+| corner, hole, vertical-asymptote | the trouble spots of that kind. A corner is not also a turning point. |
+| end-asymptote | see below |
+
+**End asymptotes**, for each side. Take f at 1234567.1, 123456789.3 and 12345678901.7 (with a minus sign on the left). The points are irregular on purpose: at 1e6, 1e8 and 1e10, `sin x` in degrees has the same value all three times, and so does `cos(πx)`. If f has no value at any of them, use 101.3, 211.7 and 433.9.
+
+1. m is f(x)/x at the last point, c is f(x) - mx there. Each must have settled: the last two differ by less than 5e-3.
+2. Snap m, then c, to the nearest exact value within 1e-3.
+3. **Confirm:** what is left over, |f(x) - mx - c|, falls to a third or less at each step, or is under 1e-9, or is under 8 rounding units of f(x).
+4. If that fails, try again with c not snapped, then with neither snapped. If all fail, there is no asymptote. (`1/x + 3.1416` must not be given y = π.)
+5. It is not an asymptote if the curve lies on the line: that is, the leftover is under 1e-12 of |f| at 0.01, 0.1 and 1 beyond the outermost other feature.
+
+When both sides give the same line, report `both`.
+
+**Order:** by kind, in the order of the `Feature` type, then by x. `left` comes before `right`.
+
+**Too many:** if there are more than 40 of a kind, leave out all of that kind and put it in `tooMany`.
+
+`findIntersections` is `findZeros` of first - second. When the rounding rule finds that difference is zero everywhere, the curves are the same and there are none to report.
+
+## 2.6 Drawing (`sample...`)
+
+Uses `findTroubleSpots` and `findZeros`, never `findFeatures`.
+
+**Cartesian.** Cut the visible range at the trouble spots. On each stretch start with 128 points and split any gap where the middle point is more than 0.35 pixels from the straight line, measured at right angles to it, down to 12 splits and at most 20,000 points in all. Test the quarter points as well as the middle, so a wave is not missed. Next to a gap in the domain, close in on its edge by halving so that `√x` starts at exactly 0. Next to an asymptote, stop when y is one screen height beyond the edge. A point more than one screen height off is cut back to that line, so no coordinate is ever huge or not finite. If splitting runs out and two neighbours are still more than a screen height apart, start a new piece: that is `tan x` seen from very far out.
+
+**Sideways** (x in terms of y) is the same with the axes swapped.
+
+**Polar.** x = r cos θ, y = r sin θ. Start with 128 points, or 64 for each half turn if that is more, then split as above. The default range (`defaultRange`) is 0 to 2π; if r contains a trig function of θ/2, θ/3 or similar, use the first multiple of 2π, up to 12π, after which it repeats; if r contains θ outside a trig function, 0 to 4π. Start a new piece whenever r changes sign, at r = 0 exactly. Pieces with r < 0 are `negative-r`.
+
+**Parametric.** The same as polar with x(t), y(t). Default range 0 to 2π if there is a trig function (0 to 360 in degrees), otherwise -10 to 10.
+
+**Implicit.** Marching squares on 8-pixel cells of left - right, each crossing improved by Brent's method along the cell edge, saddle cells settled by the value in the middle. Then split any segment more than 0.35 pixels from the curve. Join segments into pieces. Leave out a cell where the value jumps through infinity rather than zero.
+
+**Regions** (`sampleRegion`) use the same grid: whole cells where the relation is true, and the true part of each cell the boundary crosses, joined into as few polygons as is easy. The interface draws the boundary solid for ≤ and ≥ and dashed for < and >.
+
+## 2.7 Exact values (`recogniseExact`)
+
+Whole numbers up to 1,000,000; and p/q, (p/q)√n, (p/q)π, (p/q)e, 1/e, e^k, (p/q) ln n, where p is at most 24, q at most 12, n at most 20 (square-free for roots, not a perfect power for ln) and k is a whole number from -3 to 5, not 0. For plain fractions p may be up to 1000.
+
+A value counts only if it is within 1e-10 (relative, or absolute below 1). Forms are tried in the order listed and the first wins. Written like this: `3/2`, `-7/12`, `2√3`, `√3/2`, `5√2/3`, `π/3`, `5π/6`, `1/e`, `e^2`, `ln 2`, `(ln 5)/2`.
+
+If nothing fits, the result is null and the interface shows `≈` and 3 significant figures. The student can ask for more.
+
+## 2.8 Areas
+
+`areaUnderCurve`, for a curve with no domain of its own (the interface refuses limits outside a typed domain):
+
+1. A limit that is not finite: refuse, `range-not-finite`, at null. Equal limits: zero, no regions.
+2. Look at the trouble spots from the lower limit to the upper, both included. The first with an asymptote: refuse, `asymptote-in-range`. The first stretch with no value: refuse, `undefined-in-range`, at the start of it. A single missing point (a hole) is ignored. If both kinds occur, report the one further left. The trouble spots come from `findTroubleSpots`, which has no limit, so nothing is missed on a long range. An asymptote that ends the curve (`ln x` at 0) counts as an asymptote, even though the area is finite: release 3 deals with those.
+3. Cut at the trouble spots and at every root where the sign changes. Integrate each part by adaptive Gauss-Kronrod (7, 15) to 1e-12, at most 2,000 parts. If the error is still over 1e-7 of the answer when the parts run out, refuse with `not-accurate-enough`, at null (`sin(1/x)` from 0 to 1).
+4. Neighbouring parts on the same side join into one region.
+
+If the limits run backwards, `integral` changes sign. `above`, `below`, `totalArea` and `regions` do not.
+
+`areaBetweenCurves` is the same for first - second. `runningTotal` works from left to right once, adding a small piece at a time, so it can be redrawn during a drag. `polarArea` is ½∫r² dθ, and it counts r < 0 as area too. `trapeziumRule` says `equal` when the estimate is within 1e-9 of the integral.
+
+## 2.9 Transformations and inverses
+
+`applySteps`: each step acts on the graph **as it is now**. With F the current function, translate gives F(x - right) + up; stretch-x gives F(x/factor); and so on. So "right 4, then stretch by 2" and "stretch by 2, then right 4" are different, which is the point.
+
+Factors and distances in words are written with `recogniseExact`, or 2 decimal places.
+
+Numbers go into the new equation in exact form when `recogniseExact` finds one (`ExactValue.expr`), so a shift of π/6 reads `sin(x - π/6)`.
+
+Notation for a stretch in x, factor p/q: `f(qx/p)`, leaving out a 1. So 1/2 is `f(2x)`, 3 is `f(x/3)`, 2/3 is `f(3x/2)`. A factor with no exact form is written as a decimal times x.
+
+`oneToOnePieces`: cut at turning points, corners, jumps, holes and asymptotes, and at the edges of where f has values. A flat stretch is never one-to-one: leave it out. Then, from the left, join a stretch to the group before it if they take no y-value in common, not counting the point where they meet. So `1/x` and `2x + |x|` are one-to-one all in one, and `x^2` is not.
+
+The range it is given is the part on screen, so the app says "on the part shown", never "everywhere".
+
+`findInverseFormula`, for the chosen stretch, in this order:
+
+1. **x appears once.** Undo the steps from the outside in. Some steps have more than one answer when undone: an even power, a modulus and cosh have two (+ and -); sin has sin^-1 and π - sin^-1, cos has ± cos^-1, tan has tan^-1, each plus whole turns (half turns for tan) from -2 to 2. Try them all.
+2. **(ax + b)/(cx + d)** with ad ≠ bc: the inverse is (b - dx)/(cx - a), written with a positive leading term in the denominator.
+3. **ax^2 + bx + c**: complete the square, with + and - as two answers.
+4. **Check every candidate** at five points inside the stretch: putting f(x) into it must give x back, to 1e-9. Return the first that passes. If none does, return null.
+
+If null, the graph of the inverse is still drawn, by swapping x and y, and the app says "I can't give a formula for this inverse". (It does not say there isn't one.)
+
+The machine lists the steps from the inside out. It is given only when every step has one answer when undone. Words:
+
+| Step | does | undoneBy |
+|---|---|---|
+| u + 3, u - 3 | add 3; subtract 3 | subtract 3; add 3 |
+| 2u, u/2 | multiply by 2; divide by 2 | divide by 2; multiply by 2 |
+| -u | change the sign | change the sign |
+| 5 - u | subtract from 5 | subtract from 5 |
+| 3/u | divide 3 by it | divide 3 by it |
+| u^3, ∛u | cube; cube root | cube root; cube |
+| u^5 | raise to the power 5 | take the 5th root |
+| √u | square root | square |
+| e^u, 2^u | e to the power of it; 2 to the power of it | ln; log to base 2 |
+| ln u, log u | ln; log to base 10 | e to the power of it; 10 to the power of it |
+| any other function | its name: sin, sinh | sin^-1, sinh^-1, and the other way round |
+
+A step with two answers that is still in the middle of a stretch (`x^2` for x ≥ 0) counts as two, so it gives a formula but no machine. sin, cos and tan count as one when the stretch is inside the usual one for the inverse.
+
+## 2.10 Axes
+
+Marks go up in 1, 2 or 5 times a power of 10. In π: π/12, π/6, π/4, π/2, π, 2π, 5π, 10π and so on (not π/3, which clashes with quarter marks). In degrees: 1, 5, 15, 30, 45, 90, 180, 360, then 2, 5, 10, 20, 50 and so on times 360. Below the smallest of these, use decimals. Pick the smallest step whose marks are at least the given distance apart. The visible width stays between 1e-6 and 1e7.
+
+**Fit** (`fitWindow`): the interface passes the feature points, and a least width of 10, or 20 if there are no features. For trig it passes the ends of the range in E9 as points too. `window -5 to 5` sets x, and y comes from `fitWindow` with only the features in that range.
