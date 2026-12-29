@@ -125,7 +125,7 @@ export type Feature =
 
 export interface FeatureReport {
   readonly features: readonly Feature[];
-  /** Kinds left out because there are more than 40 of them: "too many to label, zoom in". */
+  /** Kinds left out because there are more than 40 of them, or because they could not be searched for fully (spec 2.5). */
   readonly tooMany: readonly Feature['kind'][];
 }
 

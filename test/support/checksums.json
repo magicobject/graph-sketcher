@@ -1,5 +1,5 @@
 {
-  "src/core/types.ts": "cdb898fd9bc4fb7b49b6c8f412dc30d853fb5cbfacd20cdd24aa5e529180cc7d",
+  "src/core/types.ts": "05f7c9258fea86f73ad5b1aac514f6e5bcc164a2773cdaa1026174bb69f076ab",
   "src/app/actions.ts": "ffd50483e9490923a340cb87f9152e80c45d207243a01472b4329882137d1d84",
   "test/support/helpers.ts": "f4af2aea482c67927a5fa71857aaf2e321db921df3c0e0b8683bc14bba9e8689",
   "test/support/package-test.ts": "d627868ac6ae57f115b5eab27b956c48154d9973a17632274aa13b645371f279",
@@ -13,7 +13,7 @@
   "test/acceptance/wp02-evaluate.test.ts": "300c7409564b94fc5a1361822004a279558c8f2e79e5f2aea53da4d00bc804bd",
   "test/acceptance/wp03-differentiate.test.ts": "6a6b4af927f02321400c1681e6278626c5bbb07896bd3860ddfdedff65afea0e",
   "test/acceptance/wp04-format.test.ts": "ea85e317064a120ba5a4aec8991af45ea5a637ed763be18c7c59dc0306a9f06b",
-  "test/acceptance/wp05-features.test.ts": "41e3bf37cb16cfe59a56b487a294e6365b97414f4b69a35cbe830f8a42f177bc",
+  "test/acceptance/wp05-features.test.ts": "a4a35b02c5e34ffec90db382fb5423dbe31813445c81a0d116e84bc3d20efa9b",
   "test/acceptance/wp06-sample.test.ts": "2ac83787db84bd2a322e36ad57f0021ac566353a8ed6755c2e00e50934e66d90",
   "test/acceptance/wp07-integrate.test.ts": "4a3422c3cf8acac5576424b8dd22be37cc001567d563570c85315516451e500c",
   "test/acceptance/wp08-transform-inverse.test.ts": "eb95c9d31deceeaad01d66fbbb14b2a2c9751d1774275c5fa7fa3465a8c3e389",
