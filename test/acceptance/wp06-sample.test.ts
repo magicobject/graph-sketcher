@@ -135,7 +135,7 @@ const HARD: readonly { readonly text: string; readonly view: Viewport; readonly 
   { text: 'x y^2 = 1', view: square(20, 390), branches: [1, -1].map((side) => spread(19.5 ** -0.5, 19.5).map((y) => ({ x: y ** -2, y: side * y }))) },
   // The two sides are less than half a pixel apart near the point.
   { text: 'y^2 = x^3', view: { left: -9.7, right: 10.3, bottom: -10.1, top: 9.9, widthPx: 800, heightPx: 800 }, branches: [spread(-2.14, 2.14).map((t) => ({ x: t ** 2, y: t ** 3 }))], withinPx: 2 },
-  { text: 'x^2 - y^2 = 1', view: { left: -3, right: 9, bottom: -40, top: 55, widthPx: 900, heightPx: 500 }, branches: [spread(-1.7, 2.88).map((t) => ({ x: Math.cosh(t), y: Math.sinh(t) })), spread(-1.7, 1.7).map((t) => ({ x: -Math.cosh(t), y: Math.sinh(t) }))] },
+  { text: 'x^2 - y^2 = 1', view: { left: -3, right: 9, bottom: -40, top: 55, widthPx: 900, heightPx: 500 }, branches: [spread(-2.88, 2.88).map((t) => ({ x: Math.cosh(t), y: Math.sinh(t) })), spread(-1.7, 1.7).map((t) => ({ x: -Math.cosh(t), y: Math.sinh(t) }))] },
 ];
 for (const { text, view, branches, withinPx = 1 } of HARD) {
   packageTest('WP6', `all of ${text} is drawn, and nothing else`, () => {
