@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import areas from '../../fixtures/areas.json' with { type: 'json' };
 import polarAreas from '../../fixtures/polar-areas.json' with { type: 'json' };
 import { areaBetweenCurves, areaUnderCurve, polarArea, runningTotal, trapeziumRule } from '../../src/core/integrate.ts';
+import { restrictTo } from '../../src/core/references.ts';
 import type { AreaRefusal } from '../../src/core/types.ts';
 import { packageTest } from '../support/package-test.ts';
 import { assertClose, bodyOf } from '../support/helpers.ts';
@@ -107,6 +108,29 @@ packageTest('WP7', 'the trapezium rule uses the height a curve comes to where it
   assertClose(trapeziumRule(bodyOf('x ln x'), {}, 0, 1, 2)?.estimate ?? NaN, Math.log(0.5) / 4, 1e-9, 'x ln x');
   // No value at 0, and -1 on one side with 1 on the other: no height to choose.
   assert.equal(trapeziumRule(bodyOf('|x|/x'), {}, -1, 1, 2), null);
+});
+
+packageTest('WP7', 'the trapezium rule is exact for a constant, whatever the ends of its domain and the number of strips', () => {
+  for (const [from, to] of [[0, 4], [-1, 1], [0, 2]] as const) {
+    const domains = [[true, false], [false, true], [false, false]] as const;
+    for (const [includesFrom, includesTo] of domains) {
+      for (let height = -20; height <= 20; height += 1) {
+        if (height === 0) continue;
+        const expr = restrictTo(bodyOf(String(height)), { from, to, includesFrom, includesTo });
+        for (const strips of [1, 2, 3, 4, 5, 7, 10, 13, 20]) {
+          const found = trapeziumRule(expr, {}, from, to, strips);
+          const label = `y = ${height} from ${from} to ${to} with ${strips} strips`;
+          assertClose(found?.estimate ?? NaN, height * (to - from), 1e-9, label);
+          assert.equal(found?.verdict, 'equal', label);
+        }
+      }
+    }
+  }
+});
+
+packageTest('WP7', 'the trapezium rule for a curve that lies on the axis is 0 and equal', () => {
+  const cases = [['sin^2 x + cos^2 x - 1', 0, 5], ['ln(x^2) - 2ln x', 1, 3], ['sin 2x - 2sin x cos x', 0, 3], ['x^2 - x^2', 0, 10000], ['e^x - e^x', 0, 10], ['0', -2, 2]] as const;
+  for (const [text, from, to] of cases) assert.deepEqual(trapeziumRule(bodyOf(text), {}, from, to, 4), { estimate: 0, verdict: 'equal' }, text);
 });
 
 packageTest('WP7', 'the running total follows the integral, down as well as up', () => {
