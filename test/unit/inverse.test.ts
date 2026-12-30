@@ -35,17 +35,16 @@ const EVERY_PIECE = [
   '(x + 1)/x', '1 + x/(x - 1)', '2(x + 1)/(3 - x)', '(x - 1)(x + 3)', 'x + x + 1', '(x^2 - 1)^2', 'ln|x|', '5 - 3/(x^3 + 1)',
 ];
 
-test('every formula given undoes the function right across its stretch', () => {
-  let formulas = 0;
+test('every stretch of each of these has a formula, and it undoes the function right across it', () => {
   for (const text of EVERY_PIECE) {
-    for (const piece of oneToOnePieces(typed(text), {}, between(-6, 6)).pieces) {
+    const { pieces } = oneToOnePieces(typed(text), {}, between(-6, 6));
+    assert.ok(pieces.length > 0, `${text}: no stretches`);
+    for (const piece of pieces) {
       const found = findInverseFormula(typed(text), 'radians', {}, piece);
-      if (found === null) continue;
-      formulas += 1;
+      assert.ok(found, `${text}: no formula from ${piece.from} to ${piece.to}`);
       assertUndoes(text, found, piece);
     }
   }
-  assert.ok(formulas > 70, `only ${formulas} formulas`);
 });
 
 test('pieces are never joined when they share a y-value', () => {
@@ -195,4 +194,113 @@ test('the values taken on a stretch, with ends that are only approached', () => 
   // Nothing is said about a curve that cannot be followed, or that has no values.
   assert.deepEqual(values('sin(1000x)', -10, 10), []);
   assert.deepEqual(values('ln x', -10, -5), []);
+});
+
+const formulaOn = (text: string, from: number, to: number): string | null => {
+  const found = findInverseFormula(typed(text), 'radians', {}, between(from, to));
+  return found && toPlainText(found.formula);
+};
+
+test('a stretch is compared with every stretch in its group, not only the last', () => {
+  // The third stretch shares values with the first, and none with the second.
+  const found = oneToOnePieces(typed('x + 5|x|/x - 8|x - 1|/(x - 1)'), {}, between(-10, 10));
+  assert.deepEqual([found.pieces.length, found.isOneToOne], [2, false]);
+});
+
+test('heights a hair apart are two heights, well clear of any asymptote', () => {
+  assert.equal(oneToOnePieces(typed('10^-13 x + 10^-13 |x|/x'), {}, between(-10, 10)).isOneToOne, true);
+});
+
+test('an end the range leaves out is left out of the stretch and of its values', () => {
+  const open: Interval = { from: 0, to: 2, includesFrom: false, includesTo: false };
+  const [piece] = oneToOnePieces(typed('x^2'), {}, open).pieces;
+  assert.deepEqual(piece, open);
+  assert.deepEqual(valuesOnStretch(typed('x^2'), {}, open), [{ from: 0, to: 4, includesFrom: false, includesTo: false }]);
+});
+
+test('nothing is told about a curve that cannot be judged', () => {
+  for (const text of ['sin(1/x)', 'tan(e^x)']) {
+    assert.deepEqual(oneToOnePieces(typed(text), {}, between(-10, 10)), { pieces: [], isOneToOne: false, isComplete: false }, text);
+    assert.deepEqual(valuesOnStretch(typed(text), {}, between(-10, 10)), [], text);
+  }
+});
+
+test('an asymptote gives an end of the values only where the curve runs out towards it', () => {
+  // All within 1e-9 of the asymptote, so the stretch keeps its own values.
+  assert.deepEqual(values('e^(-x)', 25, 30), ['[9.35762297e-14, 1.38879439e-11]']);
+  assert.deepEqual(values('1/x^2', 1e5, 2e5), ['[2.5e-11, 1e-10]']);
+  // It crosses the height of its asymptote again and again on the way, and takes that height.
+  for (const piece of oneToOnePieces(typed('e^(-x) sin x'), {}, between(0, 40)).pieces.slice(-2)) {
+    assert.equal(valuesOnStretch(typed('e^(-x) sin x'), {}, piece).length, 1);
+  }
+  assert.deepEqual(values('coth x', 0, 220), ['(1, Infinity)']);
+  assert.deepEqual(values('tanh x', 0, 400), ['[0, 1)']);
+});
+
+test('no end is written as minus 0', () => {
+  const [interval] = valuesOnStretch(typed('-x^2'), {}, between(0, 1));
+  assert.ok(interval && Object.is(interval.to, 0));
+});
+
+test('a gentle rise a long way up is still a rise', () => {
+  assert.equal(oneToOnePieces(typed('10^10 + x'), {}, between(0, 1)).isOneToOne, true);
+});
+
+test('no formula is given that could not be checked', () => {
+  // Every value is too large for a computer number, so there is nothing to check against.
+  assert.equal(formulaOn('e^x', 800, 900), null);
+  // About half the places can be checked here, and that is enough.
+  assert.equal(formulaOn('e^x', 700, 720), 'ln(x)');
+});
+
+test('the right one of two near answers is picked, even on a very narrow stretch', () => {
+  assert.equal(formulaOn('x^2 - 2x', 0.9999, 1), '1 - \u221a(x + 1)');
+  assert.equal(formulaOn('x^2 - 2x', 1, 1.0001), '1 + \u221a(x + 1)');
+});
+
+test('a ratio and a square are written with a positive term first', () => {
+  assert.equal(formulaOn('x/(1 - x)', 2, 5), 'x/(x + 1)');
+  assert.equal(formulaOn('(x + 1)/(2 - x)', 3, 5), '(2x - 1)/(x + 1)');
+  assert.equal(formulaOn('1 - x/(x + 1)', 0, 5), '(1 - x)/x');
+  assert.equal(formulaOn('4 - x^2', 0, 2), '\u221a(4 - x)');
+});
+
+test('a formula is found for a function with a domain of its own, and for turns of 2 either way', () => {
+  assert.equal(formulaOn('x^2 for x > 0', 1, 2), '\u221ax');
+  assert.equal(formulaOn('sin x', 11, 14), 'sin^-1(x) + 4\u03c0');
+  assert.equal(formulaOn('sin x', -14, -11), 'sin^-1(x) - 4\u03c0');
+  assert.equal(formulaOn('sec x', 4, 6), '2\u03c0 - sec^-1(x)');
+});
+
+test('a formula that takes many tries is still found', () => {
+  for (const piece of oneToOnePieces(typed('sin(x^2)^2'), {}, between(-3, 3)).pieces) {
+    assert.ok(findInverseFormula(typed('sin(x^2)^2'), 'radians', {}, piece), `${piece.from} to ${piece.to}`);
+  }
+});
+
+test('each machine says what it does and how it is undone', () => {
+  const rows: readonly (readonly [string, number, number, string, string])[] = [
+    ['tanh x', -1, 1, 'tanh', 'tanh^-1'], ['cosh^-1 x', 2, 3, 'cosh^-1', 'cosh'], ['tanh^-1 x', 0, 0.5, 'tanh^-1', 'tanh'],
+    ['x^11', 1, 2, 'raise to the power 11', 'take the 11th root'], ['x^(1/12)', 1, 2, 'take the 12th root', 'raise to the power 12'],
+    ['x^13', 1, 2, 'raise to the power 13', 'take the 13th root'], ['x^21', 1, 1.5, 'raise to the power 21', 'take the 21st root'],
+    ['x^-5', 1, 2, 'raise to the power -5', 'take the 5th root of 1 over it'],
+    ['log_x 8', 2, 4, 'take the log of 8 to base it', 'raise 8 to the power 1 over it'],
+  ];
+  for (const [text, from, to, does, undoneBy] of rows) {
+    assert.deepEqual(findInverseFormula(typed(text), 'radians', {}, between(from, to))?.machine, [{ does, undoneBy }], text);
+  }
+});
+
+test('an end where the function has no value is not part of the stretch', () => {
+  const [left, right] = oneToOnePieces(typed('1/x^2'), {}, between(-10, 10)).pieces;
+  assert.deepEqual([left?.includesTo, right?.includesFrom], [false, false]);
+});
+
+test('a formula is not given where rounding leaves too little to check it by', () => {
+  assert.equal(formulaOn('10^13 + x', 0, 1), null);
+});
+
+test('a lowest value of minus 0 is written as 0', () => {
+  const [interval] = valuesOnStretch(typed('-x'), {}, between(-1, 0));
+  assert.ok(interval && Object.is(interval.from, 0));
 });

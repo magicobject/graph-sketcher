@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { compile } from '../../src/core/evaluate.ts';
 import { toPlainText } from '../../src/core/format.ts';
 import { applySteps, describeStep, movePoint } from '../../src/core/transform.ts';
-import type { RealFunction, TransformStep } from '../../src/core/types.ts';
+import type { Expr, RealFunction, TransformStep } from '../../src/core/types.ts';
 import { assertClose, bodyOf, functionOf, statementOf } from '../support/helpers.ts';
 
 const INPUTS = [-4.3, -2.1, -0.6, 0.35, 1.7, 3.2, 5.9];
@@ -34,6 +34,8 @@ const STEPS: readonly TransformStep[] = [
   { kind: 'stretch-x', factor: Math.PI }, { kind: 'stretch-y', factor: -0.5 }, { kind: 'stretch-y', factor: 1.2345 }, { kind: 'reflect-in-x-axis' },
   { kind: 'reflect-in-y-axis' }, { kind: 'modulus-of-output' }, { kind: 'modulus-of-input' }, { kind: 'reciprocal' },
 ];
+
+const X: Expr = { kind: 'variable', name: 'x' };
 
 test('every pair of steps gives the equation of the transformed graph, gaps included', () => {
   for (const text of ['x^2 - 4x + 3', '1/(x - 1)', '\u221ax', '(x^2 - 1)/(x - 1)', 'sin x']) {
@@ -87,4 +89,13 @@ test('a point that disappears, including a root that rounding has left just off 
   assert.deepEqual(movePoint({ x: 2, y: -4 }, { kind: 'reciprocal' }), { x: 2, y: -0.25 });
   assert.deepEqual(movePoint({ x: 0, y: 3 }, { kind: 'modulus-of-input' }), { x: 0, y: 3 });
   assert.equal(movePoint({ x: 1, y: 1e308 }, { kind: 'stretch-y', factor: 10 }), null);
+});
+
+test('a number that is neither exact nor short stays itself in a new equation, sign and all', () => {
+  const stretched = applySteps(X, [{ kind: 'stretch-y', factor: -0.123456789 }]);
+  assert.equal(compile(stretched, 'x', {})(1), -0.123456789);
+});
+
+test('a stretch of 1 over \u03c0 multiplies by \u03c0', () => {
+  assert.equal(describeStep({ kind: 'stretch-x', factor: 1 / Math.PI }).notation, 'y = f(\u03c0x)');
 });

@@ -24,6 +24,8 @@ const MOST_ERROR_IN_HEIGHT = 1e-9;
 /** A curve has settled on an end asymptote when it is this close to it, here and further out (spec 2.7). */
 const SETTLED = 1e-9;
 const FURTHER_OUT = [0, 1.37, 3.91];
+/** How far into a stretch, for its width, the curve is looked at to see where it starts from. */
+const NEAR_OTHER_END = 1e-3;
 /** Poles and gaps are looked for this far out before the ends of the curve are judged, as for features. */
 const FURTHEST_BREAK = 1e12;
 
@@ -103,14 +105,21 @@ function vouchedHeight(height: number, heightError: number): Height | null {
   return snapped.error <= MOST_ERROR_IN_HEIGHT * size ? snapped : null;
 }
 
-/** The height of the end asymptote the curve has settled on by x, going the way given, if it has. */
-function settledHeight(curve: CurveLevel, asymptotes: readonly EndAsymptote[], x: number, way: 1 | -1): number | null {
+/**
+ * The height of the level end asymptote the curve has settled on by x, going the way given, if it has. otherX is
+ * near the other end of the stretch: the curve must be clear of the height there, on the same side of it, or the
+ * stretch is all asymptote, or crosses it, and its own values say more.
+ */
+function settledHeight(curve: CurveLevel, asymptotes: readonly EndAsymptote[], x: number, way: 1 | -1, otherX: number): number | null {
   const side = way === 1 ? 'right' : 'left';
   const level = asymptotes.find((line) => line.gradient === 0 && (line.side === side || line.side === 'both'));
   if (level === undefined) return null;
-  const isThere = (further: number): boolean =>
-    Math.abs(curve.valueAt(x + way * further) - level.intercept) <= SETTLED * Math.max(1, Math.abs(level.intercept));
-  return FURTHER_OUT.every(isThere) ? level.intercept : null;
+  const height = level.intercept;
+  const near = SETTLED * Math.max(1, Math.abs(height));
+  const isThere = (further: number): boolean => Math.abs(curve.valueAt(x + way * further) - height) <= near;
+  const awayThere = curve.valueAt(otherX) - height;
+  const isApproach = Math.abs(awayThere) > near && (curve.valueAt(x) - height) * awayThere >= 0;
+  return isApproach && FURTHER_OUT.every(isThere) ? height : null;
 }
 
 /** What the curve comes to at x from one side. null when that cannot be told. */
@@ -146,9 +155,11 @@ function stretchBetween(survey: Survey, curve: CurveLevel, asymptotes: () => rea
   const direction = directionOf(curve, from, to);
   if (direction === null) return null;
   const spotAt = (x: number): Spot | undefined => survey.spots.find((spot) => isSamePlace(x, spot.x));
-  /** way: the way out of the stretch at this end. */
+  /** way: the way out of the stretch at this end. Only an end of the whole range can be on the way out to an asymptote. */
   const settledAt = (x: number, way: 1 | -1): End | null => {
-    const height = direction === 'level' || spotAt(x)?.kind === 'asymptote' ? null : settledHeight(curve, asymptotes(), x, way);
+    const [rangeEnd, otherEnd] = way === 1 ? [survey.to, from] : [survey.from, to];
+    if (direction === 'level' || x !== rangeEnd || spotAt(x)?.kind === 'asymptote') return null;
+    const height = settledHeight(curve, asymptotes(), x, way, otherEnd + way * (to - from) * NEAR_OTHER_END);
     return height === null ? null : { value: height, error: 0, attainedAt: null };
   };
   const first = settledAt(from, -1) ?? endAt(curve, spotAt(from), from, 1, to - from, direction);
