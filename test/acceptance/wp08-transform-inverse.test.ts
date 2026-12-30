@@ -90,6 +90,40 @@ packageTest('WP8', 'heights close together are not the same height', () => {
   }
 });
 
+packageTest('WP8', 'a height at π, which a computer cannot hold exactly, is still the height it should be', () => {
+  const half = Math.PI / 2;
+  const notOneToOne = [
+    ['tan x', 0, Math.PI], ['tan x', -Math.PI, 0], ['tan x', Math.PI, 2 * Math.PI], ['2tan x', 0, Math.PI], ['(tan x)^3', 0, Math.PI], ['x tan x', 0, Math.PI],
+    ['cot x', -half, half], ['cos x/sin x', -half, half],
+  ] as const;
+  for (const [text, from, to] of notOneToOne) {
+    const { pieces, isOneToOne, isComplete } = oneToOnePieces(bodyOf(text), {}, between(from, to));
+    assert.deepEqual([pieces.length, isOneToOne, isComplete], [2, false, true], `${text} from ${from}`);
+  }
+  const oneToOne = [
+    ['1/tan x', 0, Math.PI], ['1/tan x', 0.1, 3], ['1/tan x', -half, half], ['1/sec x', 0, Math.PI], ['1/cot x', 0.1, 1.5], ['sin x/tan x', 0, Math.PI],
+    ['1/(1 + tan x)', -half, half], ['1/(2 + tan x)', -half, half], ['tan x', -half, half], ['cot x', 0, Math.PI], ['cos x', 0, Math.PI], ['cos x', Math.PI, 2 * Math.PI],
+  ] as const;
+  for (const [text, from, to] of oneToOne) {
+    const { pieces, isOneToOne, isComplete } = oneToOnePieces(bodyOf(text), {}, between(from, to));
+    assert.deepEqual([pieces.length, isOneToOne, isComplete], [1, true, true], `${text} from ${from}`);
+  }
+  const [left, right] = oneToOnePieces(bodyOf('tan x'), {}, between(0, Math.PI)).pieces;
+  assert.ok(left !== undefined && right !== undefined);
+  assertSameFunction(findInverseFormula(bodyOf('tan x'), 'radians', {}, left)?.formula ?? bodyOf('0'), 'tan^-1 x', [0.5, 1, 7]);
+  assertSameFunction(findInverseFormula(bodyOf('tan x'), 'radians', {}, right)?.formula ?? bodyOf('0'), 'tan^-1 x + π', [-0.5, -1, -7]);
+});
+
+packageTest('WP8', 'a turning point on an asymptote is a value the curve takes', () => {
+  const cases = [['(x - 20)^2 e^(-x)', 0, 20], ['(x - 10)^2 e^(-x^2)', (10 - Math.sqrt(104)) / 2, 10], ['(1 + sin x)e^(-x)', 6 * Math.PI, 7.5 * Math.PI]] as const;
+  for (const [text, from, to] of cases) {
+    const [values, ...others] = valuesOnStretch(bodyOf(text), {}, between(from, to));
+    assert.equal(others.length, 0, text);
+    assertClose(values?.from ?? NaN, 0, 1e-9, text);
+    assert.equal(values?.includesFrom, true, text);
+  }
+});
+
 packageTest('WP8', 'a curve is never called one-to-one, or not, on the strength of a guess', () => {
   // 9.9 and about 4.7e-13 both give -0.03523.
   assert.equal(oneToOnePieces(bodyOf('1/ln x - x/21'), {}, between(-10, 10)).isOneToOne, false);
