@@ -248,7 +248,7 @@ function follow(levels: readonly Level[], starting: readonly Look[], from: numbe
 // ---------- Closing in ----------
 
 /** Brent's method: the zero between two points where f has opposite signs. null if f has a gap or a pole there instead. */
-function closeInOnZero(f: RealFunction, from: number, to: number): number | null {
+export function closeInOnZero(f: RealFunction, from: number, to: number): number | null {
   let [before, best] = [from, to];
   let [beforeValue, bestValue] = [f(from), f(to)];
   if (beforeValue === 0) return from;
