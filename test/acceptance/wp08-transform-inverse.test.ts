@@ -259,6 +259,34 @@ packageTest('WP8', 'an edge that the curve only comes close to is still left out
   }
 });
 
+packageTest('WP8', 'an asymptote of any function is one, wherever it falls', () => {
+  // [lowest, highest, whether each is taken] for each interval of y-values, on a curve that is one-to-one.
+  const cases: readonly (readonly [string, number, number, readonly (readonly [number, number, boolean, boolean])[]])[] = [
+    ['coth(x^2 - 2)', 0, 5, [[-Infinity, -1 / Math.tanh(2), false, true], [1, Infinity, false, false]]],
+    ['cosech(x^2 - 3)', 0, 5, [[-Infinity, -1 / Math.sinh(3), false, true], [0, Infinity, false, false]]],
+    ['cosech^-1(x^2 - 2)', 0, 5, [[-Infinity, -Math.asinh(1 / 2), false, true], [Math.asinh(1 / 23), Infinity, true, false]]],
+    ['coth(e^x - 2)', 0, 5, [[-Infinity, -1 / Math.tanh(1), false, true], [1, Infinity, false, false]]],
+    ['√(coth(x^2 - 2))', 0, 5, [[1, Infinity, false, false]]],
+    ['tan^-1(coth(x^2 - 2))', 0, 5, [[-Math.PI / 2, -Math.atan(1 / Math.tanh(2)), false, true], [Math.PI / 4, Math.PI / 2, false, false]]],
+  ];
+  for (const [text, from, to, expected] of cases) {
+    assert.equal(oneToOnePieces(bodyOf(text), {}, between(from, to)).pieces.length, 1, `${text} is one-to-one`);
+    const values = valuesOnStretch(bodyOf(text), {}, between(from, to));
+    assert.deepEqual(values.map(({ includesFrom, includesTo }) => [includesFrom, includesTo]), expected.map(([, , low, high]) => [low, high]), text);
+    for (const [index, [low, high]] of expected.entries()) {
+      for (const [given, right] of [[values[index]?.from, low], [values[index]?.to, high]] as const) {
+        if (Number.isFinite(right)) assertClose(given ?? NaN, right, 1e-9, text);
+        else assert.equal(given, right, text);
+      }
+    }
+  }
+  for (const { values } of piecesAndValues('coth(sin x)', 0.1, 6)) {
+    for (const { from, to } of values) {
+      for (const height of [from, to]) assert.ok(!Number.isFinite(height) || Math.abs(height) < 11, `coth(sin x) has no end at ${height}`);
+    }
+  }
+});
+
 packageTest('WP8', 'a small height that is really there is not called 0', () => {
   const lowest = (text: string, from: number, to: number) => valuesOnStretch(bodyOf(text), {}, between(from, to))[0]?.from ?? NaN;
   assertClose(lowest('√(5 - x^2)', 0, 2.236), Math.sqrt(5 - 2.236 ** 2), 1e-9, '√(5 - x^2) at 2.236');
