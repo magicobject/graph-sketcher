@@ -91,7 +91,7 @@ test('a curve with a hole or a corner reaches it, and a corner stays one piece',
 });
 
 test('a curve ends exactly at the edge of where it has values', () => {
-  const ends = points(draw('√(4 - x^2)'));
+  const ends = points(draw('\u221a(4 - x^2)'));
   assert.ok(Math.abs((ends[0]?.x ?? 0) + 2) < 1e-9 && Math.abs(ends[0]?.y ?? 1) < 1e-4);
   assert.ok(Math.abs((ends.at(-1)?.x ?? 0) - 2) < 1e-9 && Math.abs(ends.at(-1)?.y ?? 1) < 1e-4);
   const open = points(draw('x^2', VIEW, { from: 1, to: 2, includesFrom: false, includesTo: false })).map(({ x }) => x);
@@ -142,7 +142,7 @@ test('sliders are used', () => {
 
 test('sideways curves have the same care with x and y swapped', () => {
   const inverse = statementOf('x = 1/y');
-  const rootOfY = statementOf('x = √y');
+  const rootOfY = statementOf('x = \u221ay');
   assert.ok(inverse.kind === 'sideways' && rootOfY.kind === 'sideways');
   const pieces = sampleSideways(inverse.body, {}, null, VIEW);
   assert.ok(segments(pieces).every(({ start, end }) => Math.sign(start.y) === Math.sign(end.y)));
@@ -156,18 +156,18 @@ test('sideways curves have the same care with x and y swapped', () => {
 const FULL_TURN = between(0, 2 * Math.PI);
 
 test('polar pieces change at r = 0 exactly', () => {
-  const pieces = samplePolar(bodyOf('r = 1 + 2cos θ'), {}, FULL_TURN, VIEW);
+  const pieces = samplePolar(bodyOf('r = 1 + 2cos \u03b8'), {}, FULL_TURN, VIEW);
   assert.deepEqual(pieces.map((piece) => piece.part), ['normal', 'negative-r', 'normal']);
   for (const [before, after] of [[pieces[0], pieces[1]], [pieces[1], pieces[2]]]) {
     assert.deepEqual(before?.points.at(-1), { x: 0, y: 0 });
     assert.deepEqual(after?.points[0], { x: 0, y: 0 });
   }
-  const rose = samplePolar(bodyOf('r = 5cos(2θ)'), {}, FULL_TURN, VIEW);
+  const rose = samplePolar(bodyOf('r = 5cos(2\u03b8)'), {}, FULL_TURN, VIEW);
   assert.deepEqual(rose.map((piece) => piece.part), ['normal', 'negative-r', 'normal', 'negative-r', 'normal']);
 });
 
 test('polar and parametric curves with poles are not joined across them', () => {
-  const parabola = samplePolar(bodyOf('r = 1/(1 - cos θ)'), {}, FULL_TURN, VIEW);
+  const parabola = samplePolar(bodyOf('r = 1/(1 - cos \u03b8)'), {}, FULL_TURN, VIEW);
   assertSafe(parabola, VIEW, 'a parabola in polars');
   const pair = statementOf('(t, 1/t)');
   assert.ok(pair.kind === 'parametric');
@@ -186,11 +186,11 @@ test('a fast parametric figure is followed', () => {
 test('how far an angle runs', () => {
   const end = (text: string) => defaultRange('polar', [bodyOf(text)], 'radians').to / Math.PI;
   assert.equal(end('r = 3'), 2);
-  assert.equal(end('r = cos(θ/3)'), 6);
-  assert.equal(end('r = cos(θ/6)'), 12);
-  assert.equal(end('r = cos(θ/40)'), 12);
-  assert.equal(end('r = cos(3θ)'), 2);
-  assert.equal(end('r = 1 + sin θ + θ'), 4);
+  assert.equal(end('r = cos(\u03b8/3)'), 6);
+  assert.equal(end('r = cos(\u03b8/6)'), 12);
+  assert.equal(end('r = cos(\u03b8/40)'), 12);
+  assert.equal(end('r = cos(3\u03b8)'), 2);
+  assert.equal(end('r = 1 + sin \u03b8 + \u03b8'), 4);
   assert.deepEqual(defaultRange('parametric', [bodyOf('r = 1')], 'radians'), between(-10, 10));
 });
 
@@ -247,14 +247,14 @@ const regionOf = (text: string) => {
 test('regions: the true part of cut cells', () => {
   for (const [text, area] of [
     ['x^2 + y^2 < 25', 25 * Math.PI], ['x^2 + y^2 >= 25', 400 - 25 * Math.PI], ['y <= x', 200], ['x y > 0.001', 200],
-    ['y < ln x', 0], ['y > √x', 0],
+    ['y < ln x', 0], ['y > \u221ax', 0],
   ] as const) {
     const { inside } = regionOf(text);
     assert.ok(inside.flat().every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y)), text);
     if (area > 0) assert.ok(Math.abs(areaOf(inside) - area) < 0.5, `${text}: ${areaOf(inside)}, not ${area}`);
   }
-  // Below ln x, only to the right of 0. Above √x likewise.
-  for (const text of ['y < ln x', 'y > √x']) assert.ok(regionOf(text).inside.flat().every(({ x }) => x >= -1e-6), text);
+  // Below ln x, only to the right of 0. Above \u221ax likewise.
+  for (const text of ['y < ln x', 'y > \u221ax']) assert.ok(regionOf(text).inside.flat().every(({ x }) => x >= -1e-6), text);
 });
 
 test('regions: nothing true, and everything true', () => {
@@ -274,7 +274,7 @@ test('regions: across an asymptote the fill is on the true side', () => {
 });
 
 test('a loop with negative r is marked even where r touches 0 halfway round', () => {
-  for (const text of ['r = -(1 + cos θ)', 'r = -(sin θ)^2']) {
+  for (const text of ['r = -(1 + cos \u03b8)', 'r = -(sin \u03b8)^2']) {
     const pieces = samplePolar(bodyOf(text), {}, FULL_TURN, VIEW);
     assert.ok(pieces.length > 0 && pieces.every((piece) => piece.part === 'negative-r'), text);
   }
