@@ -27,8 +27,7 @@ export interface End {
 export interface Stretch {
   readonly from: number;
   readonly to: number;
-  /** 'point' is a value the curve has at one place only, at a jump. */
-  readonly direction: 'rising' | 'falling' | 'level' | 'point';
+  readonly direction: 'rising' | 'falling' | 'level';
   readonly low: End;
   readonly high: End;
 }
@@ -73,12 +72,19 @@ function ownEnd(curve: CurveLevel, x: number): End | null {
   return Number.isNaN(value) ? null : { value, error: curve.read(x, 0).error, attainedAt: x };
 }
 
+/** A curve that has stopped moving before its end, as tanh has by 100, is only getting close to the value there. */
+function withoutSettled(end: End, curve: CurveLevel, x: number, inward: number): End {
+  return end.attainedAt !== null && curve.valueAt(x + inward) === end.value ? { ...end, attainedAt: null } : end;
+}
+
 /** What the curve comes to at x from one side. null when that cannot be told. */
-function endAt(curve: CurveLevel, spot: Spot | undefined, x: number, side: 1 | -1, width: number): End | null {
+function endAt(curve: CurveLevel, spot: Spot | undefined, x: number, side: 1 | -1, width: number, direction: Stretch['direction']): End | null {
+  // Too large for a computer number, so it went on rising or falling out of sight.
+  if (curve.read(x, 0).gap === 'overflow') return { value: (direction === 'falling' ? side : -side) * Infinity, error: 0, attainedAt: null };
   // Unbroken here, so the value is the curve's own.
   if (spot === undefined || spot.kind === 'corner' || spot.kind === 'smooth' || spot.kind === 'edge') {
     const own = ownEnd(curve, x);
-    if (own !== null) return own;
+    if (own !== null) return withoutSettled(own, curve, x, (side * width) / 10);
   }
   const closest = x === 0 ? LOOK_CLOSEST_AT_ZERO : LOOK_CLOSEST * Math.abs(x);
   const approach = approachOf((distance) => curve.read(x + side * distance, 0), Math.min(0.1, width / 4), closest);
@@ -102,20 +108,11 @@ function stretchBetween(survey: Survey, curve: CurveLevel, from: number, to: num
   const direction = directionOf(curve, from, to);
   if (direction === null) return null;
   const spotAt = (x: number): Spot | undefined => survey.spots.find((spot) => isSamePlace(x, spot.x));
-  const first = endAt(curve, spotAt(from), from, 1, to - from);
-  const last = endAt(curve, spotAt(to), to, -1, to - from);
+  const first = endAt(curve, spotAt(from), from, 1, to - from, direction);
+  const last = endAt(curve, spotAt(to), to, -1, to - from, direction);
   if (first === null || last === null) return null;
   const isFalling = first.value > last.value;
   return { from, to, direction, low: isFalling ? last : first, high: isFalling ? first : last };
-}
-
-/** A value the curve has at a jump or hole itself, which neither side may reach. */
-function pointsAtBreaks(survey: Survey, curve: CurveLevel, from: number, to: number): readonly Stretch[] {
-  return survey.spots.flatMap((spot): readonly Stretch[] => {
-    if ((spot.kind !== 'jump' && spot.kind !== 'hole') || spot.x < from || spot.x > to) return [];
-    const end = ownEnd(curve, spot.x);
-    return end === null ? [] : [{ from: spot.x, to: spot.x, direction: 'point', low: end, high: end }];
-  });
 }
 
 export function analyseStretches(expr: Expr, parameters: ParameterValues, range: Interval): Analysis | null {
@@ -140,6 +137,5 @@ export function analyseStretches(expr: Expr, parameters: ParameterValues, range:
     if (stretch === null) return null;
     if (stretch.direction !== 'level' || end - start > NARROWEST_FLAT) stretches.push(stretch);
   }
-  const all = [...stretches, ...pointsAtBreaks(survey, curve, from, to)].sort((first, second) => first.from - second.from || first.to - second.to);
-  return { stretches: all, curve };
+  return { stretches, curve };
 }

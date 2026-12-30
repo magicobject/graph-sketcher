@@ -48,16 +48,15 @@ export function oneToOnePieces(expr: Expr, parameters: ParameterValues, range: I
     else groups.push((group = [stretch]));
   }
   const hasValueAt = (x: number): boolean => !Number.isNaN(analysis.curve.valueAt(x));
-  return groups.flatMap((members) => {
+  return groups.map((members) => {
     const from = members[0]?.from ?? NaN;
     const to = members.at(-1)?.to ?? NaN;
-    if (!(from < to)) return [];
-    return [{
+    return {
       from,
       to,
       includesFrom: hasValueAt(from) && (from > range.from || range.includesFrom),
       includesTo: hasValueAt(to) && (to < range.to || range.includesTo),
-    }];
+    };
   });
 }
 
@@ -85,7 +84,8 @@ function undoesOn(analysis: Analysis, f: RealFunction, inverse: RealFunction, { 
   for (const x of samplesBetween(from, to, CHECKS_ON_STRETCH)) {
     const { value: y, error, gap } = analysis.curve.read(x, 0);
     if (gap !== null) continue;
-    const size = Math.max(1, Math.abs(x));
+    // What a difference in x is measured against: on a tiny stretch, the stretch itself.
+    const size = Math.max(Math.abs(x), Math.min(1, to - from));
     const step = Math.min(1e-4 * size, (to - from) / 10);
     const roundingOfY = Math.max(error, 4 * Number.EPSILON * Math.abs(y));
     // Where the curve is level to within rounding, y says nothing about x.
@@ -103,13 +103,13 @@ function undoesOn(analysis: Analysis, f: RealFunction, inverse: RealFunction, { 
 
 /**
  * The inverse on one stretch as a formula in x, or null when this app cannot find one.
- * Takes the expression before normaliseAngles, so that a machine in degrees says "sin", not "multiply by π/180".
+ * Takes the expression before normaliseAngles, so that a machine in degrees says "sin", not "multiply by \u03c0/180".
  */
 export function findInverseFormula(asTyped: Expr, unit: AngleUnit, parameters: ParameterValues, stretch: Interval): InverseFormula | null {
   const curve = normaliseAngles(asTyped, unit);
   const analysis = analyseStretches(curve, parameters, stretch);
   if (analysis === null) return null;
-  const parts = analysis.stretches.filter((part) => part.direction !== 'point');
+  const parts = analysis.stretches;
   if (parts.length === 0 || parts.some((part) => part.direction === 'level')) return null;
   const f = compile(curve, 'x', parameters);
   let tried = 0;

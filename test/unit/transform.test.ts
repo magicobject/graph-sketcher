@@ -36,7 +36,7 @@ const STEPS: readonly TransformStep[] = [
 ];
 
 test('every pair of steps gives the equation of the transformed graph, gaps included', () => {
-  for (const text of ['x^2 - 4x + 3', '1/(x - 1)', '√x', '(x^2 - 1)/(x - 1)', 'sin x']) {
+  for (const text of ['x^2 - 4x + 3', '1/(x - 1)', '\u221ax', '(x^2 - 1)/(x - 1)', 'sin x']) {
     for (const first of STEPS) {
       for (const second of STEPS) {
         const actual = compile(applySteps(bodyOf(text), [first, second]), 'x', {});
@@ -58,7 +58,7 @@ test('a domain moves with its curve', () => {
 
 test('exact numbers stay exact, and others stay as they are', () => {
   const written = (steps: readonly TransformStep[]): string => toPlainText(applySteps(bodyOf('x'), steps));
-  assert.equal(written([{ kind: 'translate', right: 0, up: Math.sqrt(2) }]), 'x + √2');
+  assert.equal(written([{ kind: 'translate', right: 0, up: Math.sqrt(2) }]), 'x + \u221a2');
   assert.equal(written([{ kind: 'translate', right: 0, up: -1.2345 }]), 'x - 1.2345');
   assert.equal(written([{ kind: 'translate', right: 0, up: 1e-13 }]), 'x + 0.0000000000001');
 });
@@ -67,11 +67,11 @@ const x = (factor: number): TransformStep => ({ kind: 'stretch-x', factor });
 const y = (factor: number): TransformStep => ({ kind: 'stretch-y', factor });
 
 const NOTATION: readonly (readonly [TransformStep, string])[] = [
-  [x(1), 'y = f(x)'], [x(-1), 'y = f(-x)'], [x(-2), 'y = f(-x/2)'], [x(-0.5), 'y = f(-2x)'], [x(-2 / 3), 'y = f(-3x/2)'], [x(Math.PI), 'y = f(x/π)'],
-  [x(Math.PI / 2), 'y = f(2x/π)'], [x(1 / 500), 'y = f(500x)'], [x(1.2345), 'y = f(0.81x)'], [x(-1.2345), 'y = f(-0.81x)'],
-  [y(1), 'y = f(x)'], [y(-1), 'y = -f(x)'], [y(-2), 'y = -2f(x)'], [y(-0.5), 'y = -(1/2)f(x)'], [y(Math.PI), 'y = πf(x)'],
-  [y(2 * Math.sqrt(3)), 'y = (2√3)f(x)'], [y(1.2345), 'y = 1.23f(x)'],
-  [{ kind: 'translate', right: Math.PI / 6, up: 0 }, 'y = f(x - π/6)'], [{ kind: 'translate', right: -1.2345, up: 0 }, 'y = f(x + 1.23)'],
+  [x(1), 'y = f(x)'], [x(-1), 'y = f(-x)'], [x(-2), 'y = f(-x/2)'], [x(-0.5), 'y = f(-2x)'], [x(-2 / 3), 'y = f(-3x/2)'], [x(Math.PI), 'y = f(x/\u03c0)'],
+  [x(Math.PI / 2), 'y = f(2x/\u03c0)'], [x(1 / 500), 'y = f(500x)'], [x(1.2345), 'y = f(0.81x)'], [x(-1.2345), 'y = f(-0.81x)'],
+  [y(1), 'y = f(x)'], [y(-1), 'y = -f(x)'], [y(-2), 'y = -2f(x)'], [y(-0.5), 'y = -(1/2)f(x)'], [y(Math.PI), 'y = \u03c0f(x)'],
+  [y(2 * Math.sqrt(3)), 'y = (2\u221a3)f(x)'], [y(1.2345), 'y = 1.23f(x)'],
+  [{ kind: 'translate', right: Math.PI / 6, up: 0 }, 'y = f(x - \u03c0/6)'], [{ kind: 'translate', right: -1.2345, up: 0 }, 'y = f(x + 1.23)'],
 ];
 
 test('notation for whole, fractional, negative and inexact factors', () => {
