@@ -175,6 +175,14 @@ test('values are split by a jump and by a missing point, open on both sides', ()
   assert.deepEqual(values('1/x + x', -10, 10), ['(-Infinity, -2]', '[2, Infinity)']);
 });
 
+test('joined values keep the furthest end, and take it if either part does', () => {
+  // A hole at one end of one part, where the other part takes the same height.
+  assert.deepEqual(values('x^2 (x + 2)/(x + 2)', -2, 2), ['[0, 4]']);
+  assert.deepEqual(values('-|x| (x + 2)/(x + 2)', -2, 2), ['[-2, 0]']);
+  // The second part goes on to infinity where the first stops.
+  assert.deepEqual(values('1/(4 - x^2)', -1, 2), ['[0.25, Infinity)']);
+});
+
 test('the values taken on a stretch, with ends that are only approached', () => {
   assert.deepEqual(values('ln x', 0, 1), ['(-Infinity, 0]']);
   assert.deepEqual(values('x^2', 0, 3), ['[0, 9]']);

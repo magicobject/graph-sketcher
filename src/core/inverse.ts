@@ -94,8 +94,8 @@ function valuesOf({ low, high }: Stretch, within: Interval): Values {
   return { lowest: { ...low, isIncluded: isIncluded(low) }, highest: { ...high, isIncluded: isIncluded(high) } };
 }
 
-/** The same end, taken if either of two at one height is. */
-const either = (end: ValueEnd, other: ValueEnd): ValueEnd => ({ ...end, isIncluded: end.isIncluded || other.isIncluded });
+/** Of two ends at one height, the one that is taken: it is also the one worked out exactly. */
+const either = (end: ValueEnd, other: ValueEnd): ValueEnd => (!end.isIncluded && other.isIncluded ? other : end);
 
 /** Puts together intervals that overlap, or that meet at a value one of them takes. Lowest first. */
 function joined(parts: readonly Values[]): readonly Values[] {
@@ -130,7 +130,8 @@ function joined(parts: readonly Values[]): readonly Values[] {
 export function valuesOnStretch(expr: Expr, parameters: ParameterValues, stretch: Interval): readonly Interval[] {
   const stretches = analyseStretches(expr, parameters, stretch)?.stretches ?? [];
   return joined(stretches.map((part) => valuesOf(part, stretch))).map(({ lowest, highest }) =>
-    ({ from: lowest.value, to: highest.value, includesFrom: lowest.isIncluded, includesTo: highest.isIncluded }));
+    // Adding 0 turns -0 into 0.
+    ({ from: lowest.value + 0, to: highest.value + 0, includesFrom: lowest.isIncluded, includesTo: highest.isIncluded }));
 }
 
 /** Whether inverse takes each y of the stretch back to its x. */
