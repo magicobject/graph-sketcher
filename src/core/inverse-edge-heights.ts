@@ -22,22 +22,10 @@ const DOMAIN_ENDS: Readonly<Partial<Record<FunctionName, readonly DomainEnd[]>>>
 const exactly = (end: DomainEnd): Expr =>
   (end === -1 ? { kind: 'negate', operand: { kind: 'number', value: 1 } } : { kind: 'number', value: end });
 
-/** How far to each side of a place to look for the usual size of the heights there, for the size of x. */
-const A_LITTLE_WAY = 1e-6;
-/** The most that rounding may leave unknown, as a share of that size. */
-const MOST_ERROR_SHARE = 0.1;
-
-/**
- * The height at a place, or null if there is none or rounding hides it. A hair from the asymptote of 1/(x^2 - 5) the error is far
- * larger than the heights nearby, so the reading says nothing. In 10^20 (x^2 - 5) it is large too, but nothing beside them.
- */
+/** The height at a place, or null if there is none or rounding hides whether there is. */
 function heightIn(read: Reader, place: Place): Height | null {
   const { value, error, gap } = read(place.x, place.xError);
-  if (gap !== null) return null;
-  const step = A_LITTLE_WAY * Math.max(1, Math.abs(place.x));
-  const nearby = [read(place.x - step, 0), read(place.x + step, 0)].filter((reading) => reading.gap === null);
-  const usualSize = Math.max(1, Math.abs(value), ...nearby.map((reading) => Math.abs(reading.value)));
-  return error <= MOST_ERROR_SHARE * usualSize ? { value, error } : null;
+  return gap === null ? { value, error } : null;
 }
 
 /** The expression with the input of every root, power and inverse function that is at the end of its domain put exactly there. */

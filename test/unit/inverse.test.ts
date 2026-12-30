@@ -424,17 +424,14 @@ test('a function that grows without limit at 0 has no value there, however the 0
   }
 });
 
-test('a hair from an asymptote, rounding is not taken for a height', () => {
-  // The next few numbers after the square root of 5, where x^2 - 5 is little more than rounding.
-  for (const steps of [6, 7, 8]) {
-    const from = Math.sqrt(5) + steps * 2 ** -51;
-    assert.deepEqual(values('1/(x^2 - 5)', from, 2.3), ['[3.44827586, Infinity)'], `${steps} steps`);
-    assert.deepEqual(values('\u221a(1/(x^2 - 5))', from, 2.3), ['[1.85695338, Infinity)'], `root, ${steps} steps`);
-  }
-  // A little further off, the height is known: 1 over the square root of 2 x 5e-13 x \u221a5, to the digits x itself has.
+test('a height close to an asymptote, or on a large scale, is still a height', () => {
+  // Close to an asymptote, the height is 1 over the square root of 2 x 5e-13 x \u221a5, to the digits x itself has.
   const [tall] = valuesOnStretch(typed('1/\u221a(5 - x^2)'), {}, between(0, Math.sqrt(5) - 5e-13));
-  assertClose((tall?.to ?? NaN) / 668740, 1, 1e-3, 'a little further off');
+  assertClose((tall?.to ?? NaN) / 668740, 1, 1e-3, 'close to an asymptote');
   // A large scale is not an asymptote: these curves have a height at their edge.
   assert.deepEqual(piecesOf('10^20 (x^2 - 5) + \u221a(x^2 - 5)', 0, 3).map(([piece]) => piece), ['[2.23607, 3]']);
   assert.deepEqual(values('\u221a(10^20 (x^2 - 5))', 0, 3), ['[0, 20000000000]']);
+  // So do multiplied-out ones with close roots far from 0, though each of their terms is rounded.
+  assert.deepEqual(values('\u221a(x^2 - 200000x + 9999999997)', 100000, 100010), ['[0, 9.8488578]']);
+  assert.deepEqual(values('|x^2 - 200000x + 9999999997|', 100000, 100010), ['[0, 97]']);
 });

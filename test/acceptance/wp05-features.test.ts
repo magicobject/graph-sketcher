@@ -183,3 +183,12 @@ packageTest('WP5', 'trouble spots have no limit on their number', () => {
   assert.equal(spots.filter((spot) => spot.kind === 'asymptote').length, 64);
   assert.deepEqual(stretchesWithValues(bodyOf('ln x'), {}, between(-10, 10)).map(({ from, to }) => [from, to]), [[0, 10]]);
 });
+
+packageTest('WP5', 'coth and cosech of a growth curve keep their end asymptotes', () => {
+  // e^x is too small to hold far to the left, which is not the same as being 0.
+  for (const [text, height] of [['coth(e^x)', 1], ['cosech(e^x)', 0], ['coth(2^x)', 1], ['coth(e^(-x))', 1], ['cosech(e^(-x))', 0], ['1/tanh(e^x)', 1]] as const) {
+    const report = findFeatures(bodyOf(text), {}, between(-10, 10));
+    const ends = report.features.filter((feature) => feature.kind === 'end-asymptote');
+    assert.deepEqual(ends.map(({ gradient, intercept }) => [gradient, intercept]), [[0, height]], text);
+  }
+});
