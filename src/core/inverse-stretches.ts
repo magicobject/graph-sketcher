@@ -101,7 +101,10 @@ function withoutSettled(end: End, curve: CurveLevel, x: number, inward: number):
 function vouchedHeight(height: number, heightError: number): Height | null {
   const size = Math.max(1, Math.abs(height));
   if (heightError > MOST_ERROR_TO_SNAP * size) return null;
-  const snapped = tidied({ value: height, error: heightError });
+  const tidy = tidied({ value: height, error: heightError });
+  // 1e-13 is close to 0 and is not 0, unless the error reaches that far.
+  const isLost = tidy.value === 0 && Math.abs(height) > 4 * heightError;
+  const snapped = isLost ? { value: height, error: heightError } : tidy;
   return snapped.error <= MOST_ERROR_IN_HEIGHT * size ? snapped : null;
 }
 

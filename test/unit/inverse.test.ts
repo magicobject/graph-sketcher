@@ -304,3 +304,26 @@ test('a lowest value of minus 0 is written as 0', () => {
   const [interval] = valuesOnStretch(typed('-x'), {}, between(-1, 0));
   assert.ok(interval && Object.is(interval.from, 0));
 });
+
+test('a tiny height is not called 0, so two sides that overlap by a hair are seen to', () => {
+  const text = '10^-13 x - 10^-13 |x|/x';
+  assert.equal(oneToOnePieces(typed(text), {}, between(-10, 10)).isOneToOne, false);
+  assert.equal(valuesOnStretch(typed(text), {}, between(-10, 10)).length, 1);
+});
+
+test('a height a curve crosses, or one it only passes through, is one it takes', () => {
+  // It comes down through 0 to just below it, where its asymptote is.
+  const [crossing] = valuesOnStretch(typed('(20 - x) e^(-x)'), {}, between(0, 21));
+  assert.ok(crossing && crossing.from < 0 && crossing.includesFrom);
+  // At a zero of an oscillation the curve is at its asymptote, and will leave it again.
+  const [swinging] = valuesOnStretch(typed('(sin x)/x'), {}, between(30, 10 * Math.PI));
+  assert.ok(swinging?.includesTo);
+});
+
+test('a formula is tidy, and sec is no machine', () => {
+  assert.equal(formulaOn('-x + 3', 0, 1), '3 - x');
+  assert.equal(formulaOn('-\u221ax', 1, 4), 'x^2');
+  assert.equal(formulaOn('-\u221bx', 1, 8), '(-x)^3');
+  assert.equal(formulaOn('-x^2 + 2x', 1, 3), '1 + \u221a(1 - x)');
+  assert.deepEqual(findInverseFormula(typed('sec x'), 'radians', {}, between(0, Math.PI))?.machine, []);
+});
