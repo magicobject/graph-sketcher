@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { restrictTo } from '../../src/core/references.ts';
+import { findCrossings } from '../../src/core/sample-crossings.ts';
 import { screenOf, traceStretches, type Stretch } from '../../src/core/sample-trace.ts';
 import { defaultRange, sampleCartesian, sampleImplicit, sampleParametric, samplePolar, sampleRegion, sampleSideways } from '../../src/core/sample.ts';
 import type { CurvePiece, Interval, Point, Viewport } from '../../src/core/types.ts';
@@ -311,4 +312,92 @@ test('implicit: past the point limit the whole window is still drawn, only less 
 test('points are not spent on detail finer than the screen', () => {
   const count = points(draw('sin(1/x)')).length;
   assert.ok(count < 3_000, `${count} points`);
+});
+
+/** Windows that put a crossing at 0 on a corner of the grid, then at different places inside a cell. */
+const MOVED_VIEWS = [[0, 0], [0.13, 0.07], [0.05, -0.11], [-0.083, 0.021], [0.1, 0.1]].map(([across = 0, up = 0]): Viewport =>
+  ({ ...VIEW, left: VIEW.left + across, right: VIEW.right + across, bottom: VIEW.bottom + up, top: VIEW.top + up }));
+
+test('implicit: lines that cross on and off the grid lines all run through the crossing', () => {
+  for (const view of MOVED_VIEWS) {
+    const corner = implicitOf('(x - 1)(y + 2) = 0', view);
+    const star = implicitOf('x y (x - y) = 0', view);
+    for (let t = -3; t <= 3; t += 0.01) {
+      for (const [x, y] of [[1, -2 + t], [1 + t, -2]] as const) assert.ok(distanceFromDrawing(corner, x, y) <= 1, `(x - 1)(y + 2) = 0 at (${x}, ${y})`);
+      for (const [x, y] of [[t, 0], [0, t], [t, t]] as const) assert.ok(distanceFromDrawing(star, x, y) <= 1, `x y (x - y) = 0 at (${x}, ${y}), window from ${view.left}`);
+    }
+  }
+});
+
+test('implicit: a crossing away from the origin, between curved branches', () => {
+  // A folium moved off the grid: its crossing is at (0.3137, -1.2071).
+  const pieces = implicitOf('(x - 0.3137)^3 + (y + 1.2071)^3 = 6(x - 0.3137)(y + 1.2071)');
+  for (let t = -0.3; t <= 0.3; t += 0.001) {
+    const [near, far] = [(6 * t) / (1 + t ** 3), (6 * t * t) / (1 + t ** 3)];
+    for (const [x, y] of [[near, far], [far, near]] as const) assert.ok(distanceFromDrawing(pieces, x + 0.3137, y - 1.2071) <= 1, `t = ${t}`);
+  }
+});
+
+/** How many ends of pieces are inside the window and on no other piece: places where a line stops short. */
+function looseEnds(pieces: readonly CurvePiece[], view: Viewport): number {
+  const named = pieces.flatMap((piece) => piece.points.map(({ x, y }) => `${x},${y}`));
+  const ends = pieces.flatMap((piece) => [piece.points[0], piece.points.at(-1)]);
+  return ends.filter((end) => end !== undefined && end.x > view.left + 0.1 && end.x < view.right - 0.1 && end.y > view.bottom + 0.1 && end.y < view.top - 0.1 &&
+    named.filter((name) => name === `${end.x},${end.y}`).length === 1).length;
+}
+
+test('implicit: cells of different sizes join up', () => {
+  for (const view of MOVED_VIEWS) {
+    for (const text of ['x^3 + y^3 = 6x y', 'x^2 = y^2', 'sin x = cos y']) assert.equal(looseEnds(implicitOf(text, view), view), 0, `${text}, window from ${view.left}`);
+  }
+});
+
+test('implicit: a curve that does not cross itself gains no points', () => {
+  for (const [text, most] of [['x^2 + y^2 = 25', 200], ['x^2 - y^2 = 4', 380], ['x y = 3', 200], ['x^2 + y^2 = 0.04', 40]] as const) {
+    const count = points(implicitOf(text)).length;
+    assert.ok(count <= most, `${text}: ${count} points`);
+  }
+});
+
+test('implicit: saddles beyond the most crossings looked into still join the right corners', () => {
+  // Over a thousand places where the branches nearly meet, far more than are cut into smaller cells.
+  const drawn = segments(implicitOf('sin(6x) sin(6y) = 0.08'));
+  const offCurve = drawn.filter(({ start, end }) => {
+    const [x, y] = [(start.x + end.x) / 2, (start.y + end.y) / 2];
+    const value = Math.sin(6 * x) * Math.sin(6 * y) - 0.08;
+    const gradient = 6 * Math.hypot(Math.cos(6 * x) * Math.sin(6 * y), Math.sin(6 * x) * Math.cos(6 * y));
+    return Math.abs(value) / (gradient + 1e-9) > 2 * PIXEL;
+  });
+  // A few long chords far from the middle are a little out. Joined the wrong way round, one in ten is.
+  assert.ok(offCurve.length < drawn.length / 100, `${offCurve.length} of ${drawn.length} segments are not on the curve`);
+});
+
+/** The crossings found on a 20 by 20 grid over -10 to 10, in window units. */
+function crossingsOf(g: (x: number, y: number) => number): readonly (readonly [number, number])[] {
+  const values = Array.from({ length: 21 }, (_, row) => Array.from({ length: 21 }, (_, column) => g(column - 10, row - 10)));
+  return findCrossings((column, row) => g(column - 10, row - 10), values).map(({ column, row }) => [column - 10, row - 10]);
+}
+
+test('a crossing is where the surface is flat and the curve is there, not every flat place', () => {
+  for (const [x, y] of [[0, 0], [0.3, -2.7]] as const) {
+    const [found, ...others] = crossingsOf((across, up) => (across - x) * (up - y));
+    assert.ok(found !== undefined && others.length === 0 && Math.hypot(found[0] - x, found[1] - y) < 0.05);
+  }
+  // A circle small enough to be beside its own flat middle, and waves flat at every top with the curve close by.
+  assert.deepEqual(crossingsOf((x, y) => (x - 0.3) ** 2 + (y - 0.2) ** 2 - 1.2), []);
+  assert.deepEqual(crossingsOf((x, y) => Math.sin(x / 2) + Math.cos(y / 2) - 0.6), []);
+  assert.deepEqual(crossingsOf((x, y) => (x - y) ** 2), []);
+});
+
+test('implicit: lines crossing at a narrow angle are unbroken through the crossing', () => {
+  // About 8 degrees apart. In the last window no grid corner near the crossing is between the two lines.
+  for (const view of [...MOVED_VIEWS, { ...VIEW, left: -9.9932, right: 10.0068, bottom: -10.006, top: 9.994 }]) {
+    const pieces = implicitOf('(y - 3x)(y - 2x) = 0', view);
+    for (let x = -0.3; x <= 0.3; x += 0.002) {
+      for (const slope of [2, 3]) {
+        const gap = distanceFromDrawing(pieces, x, slope * x);
+        assert.ok(gap <= 1.5, `y = ${slope}x at x = ${x}: ${gap} px, window from ${view.left}`);
+      }
+    }
+  }
 });

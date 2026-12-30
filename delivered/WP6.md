@@ -1,6 +1,6 @@
 # WP6 Drawing curves: delivered
 
-**Built:** every `sample...` function and `defaultRange`. `sample.ts` sets up each kind of curve, `sample-trace.ts` follows curves given by a parameter (y against x, x against y, polar, parametric) and `sample-grid.ts` does implicit curves and regions. `closeInOnZero` in `find-zeros-scan.ts` is now exported and reused. Extra tests are in `test/unit/sample.test.ts`.
+**Built:** every `sample...` function and `defaultRange`. `sample.ts` sets up each kind of curve, `sample-trace.ts` follows curves given by a parameter (y against x, x against y, polar, parametric) and `sample-grid.ts` does implicit curves and regions, with `sample-crossings.ts` finding where an implicit curve crosses itself and cutting the cells there. `closeInOnZero` in `find-zeros-scan.ts` is now exported and reused. Extra tests are in `test/unit/sample.test.ts`.
 
 **What was hard**
 
@@ -16,14 +16,16 @@
 
 **Differences from spec 2.6**
 
-- For y against x (and x against y), a segment narrower than 0.05 px is not split again, so `sin(1/x)` costs 2 ms and not 40.
 - When splitting runs out, the screen-height rule also applies across.
 - With very many breaks, a stretch starts with fewer than 128 points (never fewer than 8).
 
 **Known limits**
 
 - A curve with more breaks than can be followed (`tan 300x`, `tan x` from -5000 to 5000) is drawn in parts, with gaps. It never joins across a break it was told may be there.
-- Implicit: where a curve crosses itself the drawing can cut the corner by a few pixels (3.4 px for `x^3 + y^3 = 3xy` at 0). A curve that only touches zero, such as `(x - y)^2 = 0`, and loops smaller than an 8 px cell are not found. Past 20,000 points the remaining cells are drawn without refinement.
+- Implicit: a curve that only touches zero, such as `(x - y)^2 = 0`, and loops smaller than an 8 px cell are not found. Past 20,000 points the remaining cells are drawn without refinement.
+- Where two parts of an implicit curve touch without crossing (two circles side by side, a parabola against a circle) they run closer than half a pixel for a way, and a gap of up to 7 px can be left there.
+- Lines crossing at about 8 degrees can be 1.1 px out beside the crossing. Only the first 200 crossings are cut into smaller cells.
+- A curve with very many crossings is slower: `sin 3x = cos 3y` takes about 0.4 s against 0.06 s before its crossings were cut up.
 - Regions: a part thinner than a cell that misses every corner is not filled.
 - Waves shorter than about 2 px can be a pixel or two out at their tops.
 - Ordinary curves take about 1 ms. `tan 100x` takes about 100 ms and `1/sin(e^x)` about 160 ms, about two thirds of it in `findTroubleSpots`. That is over the 16 ms of spec 4 for hostile lines only.

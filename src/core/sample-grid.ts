@@ -1,6 +1,7 @@
 // Curves and regions given by x and y together, found on a grid of small cells: marching squares (spec 2.6).
 import { compileInXAndY } from './evaluate.ts';
 import { closeInOnZero } from './find-zeros-scan.ts';
+import { CELL_CORNERS, findCrossings, PARTS_PER_CELL, splitCells, type Square } from './sample-crossings.ts';
 import { POINT_LIMIT, screenOf, TOLERANCE_PX, type Screen } from './sample-trace.ts';
 import type { CurvePiece, Expr, ParameterValues, Point, Relation, Viewport } from './types.ts';
 
@@ -14,6 +15,8 @@ const OFFSETS_PX = [0.5, 1, 2, 4, 8];
 const BISECTIONS_TO_AN_EDGE = 30;
 /** At a real zero the value is at most this share of the values either side. At a jump across zero it is not. */
 const LARGEST_SHARE_AT_A_ZERO = 1e-3;
+/** A cell of this many parts (a pixel) or fewer is too small for its segments to need refining. */
+const LARGEST_UNREFINED_PARTS = 2;
 
 type TwoVariables = (x: number, y: number) => number;
 
@@ -41,9 +44,6 @@ function valuesAtCorners<Value>(grid: Grid, valueAt: (point: Point) => Value): r
   return Array.from({ length: grid.rows + 1 }, (_, row) => Array.from({ length: grid.columns + 1 }, (_, column) => valueAt(grid.corner(column, row))));
 }
 
-/** The corners of a cell, anticlockwise from the bottom left. Side n runs from corner n to the next. */
-const CELL_CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]] as const;
-
 interface CellCorner<Value> { readonly point: Point; readonly value: Value; readonly column: number; readonly row: number }
 
 function cornersOfCell<Value>(grid: Grid, values: readonly (readonly Value[])[], column: number, row: number, missing: Value): readonly CellCorner<Value>[] {
@@ -53,13 +53,6 @@ function cornersOfCell<Value>(grid: Grid, values: readonly (readonly Value[])[],
     point: grid.corner(column + across, row + up),
     value: values[row + up]?.[column + across] ?? missing,
   }));
-}
-
-/** The same name for a side shared by two cells, and its two ends in the same order from both. */
-function sideBetween<Value>(first: CellCorner<Value>, second: CellCorner<Value>): { readonly name: string; readonly start: CellCorner<Value>; readonly end: CellCorner<Value> } {
-  const isInOrder = first.row < second.row || (first.row === second.row && first.column < second.column);
-  const [start, end] = isInOrder ? [first, second] : [second, first];
-  return { name: `${start.column},${start.row},${end.column},${end.row}`, start, end };
 }
 
 /** The point a share of the way from one point to another. */
@@ -78,31 +71,60 @@ function zeroOnLine(g: TwoVariables, from: Point, to: Point): Point | null {
 
 const isPositive = (value: number): boolean => value >= 0;
 
-/** The segments of the curve in one cell, or none if any side shows that the sign changes by a jump. */
-function segmentsInCell(g: TwoVariables, corners: readonly CellCorner<number>[], cache: Map<string, Point | null>): readonly (readonly [Point, Point])[] {
-  const crossings: { readonly side: number; readonly point: Point }[] = [];
-  for (const [side, first] of corners.entries()) {
-    const second = corners[(side + 1) % corners.length] ?? first;
+/** A place on the outline of a square. name is its own, shared by every square that touches it. */
+interface OutlinePlace { readonly name: number; readonly point: Point; readonly value: number }
+
+/** Everything needed to march: the values, the sides already crossed, and the corners of the small squares. */
+interface March {
+  readonly g: TwoVariables;
+  readonly placeAt: (across: number, up: number) => OutlinePlace;
+  readonly nameOf: (across: number, up: number) => number;
+  /** Corners of the split cells, which larger squares beside them must use too, so that the curve joins up. */
+  readonly corners: ReadonlySet<number>;
+  readonly crossedSides: Map<string, Point | null>;
+}
+
+/** The places round a square, anticlockwise from the bottom left. isBesideSplit: look for smaller neighbours' corners. */
+function outlineOf({ across, up, size }: Square, march: March, isBesideSplit: boolean): readonly OutlinePlace[] {
+  const sides = [[across, up, 1, 0], [across + size, up, 0, 1], [across + size, up + size, -1, 0], [across, up + size, 0, -1]] as const;
+  const outline: OutlinePlace[] = [];
+  for (const [fromAcross, fromUp, stepAcross, stepUp] of sides) {
+    outline.push(march.placeAt(fromAcross, fromUp));
+    for (let step = 1; isBesideSplit && step < size; step += 1) {
+      const [atAcross, atUp] = [fromAcross + step * stepAcross, fromUp + step * stepUp];
+      if (march.corners.has(march.nameOf(atAcross, atUp))) outline.push(march.placeAt(atAcross, atUp));
+    }
+  }
+  return outline;
+}
+
+/** The segments of the curve in one square, or none if any side shows that the sign changes by a jump. */
+function segmentsInSquare(march: March, outline: readonly OutlinePlace[], centre: () => Point): readonly (readonly [Point, Point])[] {
+  const crossings: { readonly isPositiveAfter: boolean; readonly point: Point }[] = [];
+  for (const [side, first] of outline.entries()) {
+    const second = outline[(side + 1) % outline.length] ?? first;
     if (Number.isNaN(first.value) || Number.isNaN(second.value) || isPositive(first.value) === isPositive(second.value)) continue;
-    const { name, start, end } = sideBetween(first, second);
-    let point = cache.get(name);
+    const [start, end] = first.name < second.name ? [first, second] : [second, first];
+    const name = `${start.name},${end.name}`;
+    let point = march.crossedSides.get(name);
     if (point === undefined) {
-      point = zeroOnLine(g, start.point, end.point);
-      cache.set(name, point);
+      point = zeroOnLine(march.g, start.point, end.point);
+      march.crossedSides.set(name, point);
     }
     if (point === null) return [];
-    crossings.push({ side, point });
+    crossings.push({ isPositiveAfter: isPositive(second.value), point });
   }
-  const [first, second, third, fourth] = crossings.map(({ point }) => point);
+  const [first, second] = crossings;
   if (first === undefined || second === undefined) return [];
-  if (third === undefined || fourth === undefined) return [[first, second]];
-  // A saddle: all four sides are crossed. The value in the middle says which corners are joined.
-  const [bottomLeft, , topRight] = corners;
-  if (bottomLeft === undefined || topRight === undefined) return [];
-  const centre = along(bottomLeft.point, topRight.point, 0.5);
-  const centreValue = g(centre.x, centre.y);
-  if (Number.isNaN(centreValue)) return [];
-  return isPositive(centreValue) === isPositive(bottomLeft.value) ? [[first, second], [third, fourth]] : [[fourth, first], [second, third]];
+  if (crossings.length < 4 || crossings.length % 2 === 1) return [[first.point, second.point]];
+  // A saddle: the value in the middle says which corners are joined. Each stretch of outline unlike it is cut off.
+  const middle = centre();
+  const middleValue = march.g(middle.x, middle.y);
+  if (Number.isNaN(middleValue)) return [];
+  return crossings.flatMap((crossing, index): (readonly [Point, Point])[] => {
+    const next = crossings[(index + 1) % crossings.length] ?? crossing;
+    return crossing.isPositiveAfter === isPositive(middleValue) ? [] : [[crossing.point, next.point]];
+  });
 }
 
 /** The point of the curve beside the middle of a segment, looking at right angles to it. */
@@ -180,25 +202,69 @@ function difference(left: Expr, right: Expr, parameters: ParameterValues): TwoVa
   return compileInXAndY({ kind: 'binary', operator: 'subtract', left, right }, parameters);
 }
 
-/** The curve left = right, by marching squares. */
+/** The values on the grid, and what is needed to march over its cells and their parts. */
+function marchOver(g: TwoVariables, grid: Grid, values: readonly (readonly number[])[], split: ReadonlyMap<number, readonly Square[]>): March {
+  const partsAcross = grid.columns * PARTS_PER_CELL + 1;
+  const smallValues = new Map<number, number>();
+  const nameOf = (across: number, up: number): number => up * partsAcross + across;
+  const placeAt = (across: number, up: number): OutlinePlace => {
+    const name = nameOf(across, up);
+    const point = grid.corner(across / PARTS_PER_CELL, up / PARTS_PER_CELL);
+    let value = values[up / PARTS_PER_CELL]?.[across / PARTS_PER_CELL] ?? smallValues.get(name);
+    if (value === undefined) {
+      value = g(point.x, point.y);
+      smallValues.set(name, value);
+    }
+    return { name, point, value };
+  };
+  const corners = new Set<number>();
+  for (const { across, up, size } of [...split.values()].flat()) {
+    for (const [right, above] of CELL_CORNERS) corners.add(nameOf(across + right * size, up + above * size));
+  }
+  return { g, placeAt, nameOf, corners, crossedSides: new Map() };
+}
+
+/** False if all four corners of a cell are on the same side of the curve, or have no value. */
+function hasChangeOfSign(values: readonly (readonly number[])[], column: number, row: number): boolean {
+  const [below, above] = [values[row], values[row + 1]];
+  if (below === undefined || above === undefined) return false;
+  const corners = [below[column] ?? NaN, below[column + 1] ?? NaN, above[column] ?? NaN, above[column + 1] ?? NaN];
+  return corners.some((value) => value >= 0) && corners.some((value) => value < 0);
+}
+
+/** The curve left = right, by marching squares, with the cells cut smaller where the curve crosses itself. */
 export function sampleImplicit(left: Expr, right: Expr, parameters: ParameterValues, view: Viewport): readonly CurvePiece[] {
   const screen = screenOf(view);
   if (screen === null) return [];
   const g = difference(left, right, parameters);
   const grid = gridOver(screen);
   const values = valuesAtCorners(grid, ({ x, y }) => g(x, y));
-  const cache = new Map<string, Point | null>();
+  const valueOnGrid = (column: number, row: number): number => {
+    const { x, y } = grid.corner(column, row);
+    return g(x, y);
+  };
+  const split = splitCells(valueOnGrid, grid.columns, grid.rows, findCrossings(valueOnGrid, values));
+  const march = marchOver(g, grid, values, split);
+  const isSplit = (column: number, row: number): boolean => column >= 0 && column < grid.columns && split.has(row * grid.columns + column);
   const segments: (readonly [Point, Point])[] = [];
   let pointCount = 0;
   for (let row = 0; row < grid.rows; row += 1) {
     for (let column = 0; column < grid.columns; column += 1) {
-      for (const [start, end] of segmentsInCell(g, cornersOfCell(grid, values, column, row, NaN), cache)) {
-        let previous = start;
-        // Past the limit every cell still has its segment: the curve is drawn less finely, not cut off.
-        for (const point of pointCount < POINT_LIMIT ? refined(g, start, end, screen, 0) : [end]) {
-          segments.push([previous, point]);
-          previous = point;
-          pointCount += 1;
+      const isBesideSplit = split.size > 0 && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([across = 0, up = 0]) => isSplit(column + across, row + up));
+      // Most cells have the curve nowhere in them, and no smaller neighbours to bring it in.
+      if (!isBesideSplit && !hasChangeOfSign(values, column, row)) continue;
+      const whole = { across: column * PARTS_PER_CELL, up: row * PARTS_PER_CELL, size: PARTS_PER_CELL };
+      for (const square of split.get(row * grid.columns + column) ?? [whole]) {
+        const centre = (): Point => grid.corner((square.across + square.size / 2) / PARTS_PER_CELL, (square.up + square.size / 2) / PARTS_PER_CELL);
+        for (const [start, end] of segmentsInSquare(march, outlineOf(square, march, isBesideSplit), centre)) {
+          // Past the limit every cell still has its segment: the curve is drawn less finely, not cut off.
+          const isRefined = pointCount < POINT_LIMIT && square.size > LARGEST_UNREFINED_PARTS;
+          let previous = start;
+          for (const point of isRefined ? refined(g, start, end, screen, 0) : [end]) {
+            segments.push([previous, point]);
+            previous = point;
+            pointCount += 1;
+          }
         }
       }
     }
