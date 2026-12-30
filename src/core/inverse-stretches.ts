@@ -84,7 +84,8 @@ function endAt(curve: CurveLevel, spot: Spot | undefined, x: number, side: 1 | -
   // Unbroken here, so the value is the curve's own.
   if (spot === undefined || spot.kind === 'corner' || spot.kind === 'smooth' || spot.kind === 'edge') {
     const own = ownEnd(curve, x);
-    if (own !== null) return withoutSettled(own, curve, x, (side * width) / 10);
+    // On a flat part the value is taken all along, not merely approached.
+    if (own !== null) return direction === 'level' ? own : withoutSettled(own, curve, x, (side * width) / 10);
   }
   const closest = x === 0 ? LOOK_CLOSEST_AT_ZERO : LOOK_CLOSEST * Math.abs(x);
   const approach = approachOf((distance) => curve.read(x + side * distance, 0), Math.min(0.1, width / 4), closest);

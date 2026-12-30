@@ -14,13 +14,28 @@ const TOLERANCE = 1e-9;
 /** A place where rounding in y alone moves x by more than this share proves nothing either way. */
 const MOST_BLUR = 1e-5;
 
+export interface OneToOnePieces {
+  /** The widest stretches on which the function is one-to-one, left to right. */
+  readonly pieces: readonly Interval[];
+  /** True only when the whole curve on the range is one-to-one, where it has values. A flat part makes it false. */
+  readonly isOneToOne: boolean;
+  /** False when the curve could not be searched in full. That says nothing about whether it has an inverse. */
+  readonly isComplete: boolean;
+}
+
+/** How far apart two heights may be and still be one height. An infinity is only itself. */
+function slackBetween(first: End, second: End): number {
+  const size = Number.isFinite(second.value) ? Math.abs(second.value) : 0;
+  return 4 * (first.error + second.error) + 1e-12 * Math.max(1, size);
+}
+
 /** Whether two ends, one the bottom of some values and one the top of others, leave a y-value in common. */
 function isShared(bottom: End, top: End): boolean {
   // Nothing but an infinity, which is never a value.
   if (bottom.value === Infinity || top.value === -Infinity) return false;
   const overlap = top.value - bottom.value;
   if (overlap === Infinity) return true;
-  const slack = 4 * (bottom.error + top.error) + 1e-12 * Math.max(1, Math.abs(bottom.value));
+  const slack = slackBetween(top, bottom);
   if (overlap > slack) return true;
   if (overlap < -slack) return false;
   // Touching. The point where two stretches meet is taken once, not twice.
@@ -33,14 +48,16 @@ const sharesValue = (first: Stretch, second: Stretch): boolean => {
   return isShared(bottom, top);
 };
 
-/** The widest stretches of the range on which the function is one-to-one, left to right. None for a flat line. */
-export function oneToOnePieces(expr: Expr, parameters: ParameterValues, range: Interval): readonly Interval[] {
+/** The stretches of the range on which the function is one-to-one, and whether the whole of it is. */
+export function oneToOnePieces(expr: Expr, parameters: ParameterValues, range: Interval): OneToOnePieces {
   const analysis = analyseStretches(expr, parameters, range);
-  if (analysis === null) return [];
+  if (analysis === null) return { pieces: [], isOneToOne: false, isComplete: false };
   const groups: Stretch[][] = [];
   let group: Stretch[] | null = null;
+  let hasFlatPart = false;
   for (const stretch of analysis.stretches) {
     if (stretch.direction === 'level') {
+      hasFlatPart = true;
       group = null;
       continue;
     }
@@ -48,7 +65,7 @@ export function oneToOnePieces(expr: Expr, parameters: ParameterValues, range: I
     else groups.push((group = [stretch]));
   }
   const hasValueAt = (x: number): boolean => !Number.isNaN(analysis.curve.valueAt(x));
-  return groups.map((members) => {
+  const pieces = groups.map((members) => {
     const from = members[0]?.from ?? NaN;
     const to = members.at(-1)?.to ?? NaN;
     return {
@@ -58,24 +75,62 @@ export function oneToOnePieces(expr: Expr, parameters: ParameterValues, range: I
       includesTo: hasValueAt(to) && (to < range.to || range.includesTo),
     };
   });
+  return { pieces, isOneToOne: pieces.length === 1 && !hasFlatPart, isComplete: true };
 }
 
-const UNKNOWN_VALUES: Interval = { from: NaN, to: NaN, includesFrom: false, includesTo: false };
+/** One end of an interval of y-values. */
+interface ValueEnd extends End {
+  readonly isIncluded: boolean;
+}
+
+interface Values {
+  readonly lowest: ValueEnd;
+  readonly highest: ValueEnd;
+}
+
+function valuesOf({ low, high }: Stretch, within: Interval): Values {
+  const isIncluded = ({ attainedAt }: End): boolean =>
+    attainedAt !== null && (within.includesFrom || attainedAt !== within.from) && (within.includesTo || attainedAt !== within.to);
+  return { lowest: { ...low, isIncluded: isIncluded(low) }, highest: { ...high, isIncluded: isIncluded(high) } };
+}
+
+/** The same end, taken if either of two at one height is. */
+const either = (end: ValueEnd, other: ValueEnd): ValueEnd => ({ ...end, isIncluded: end.isIncluded || other.isIncluded });
+
+/** Puts together intervals that overlap, or that meet at a value one of them takes. Lowest first. */
+function joined(parts: readonly Values[]): readonly Values[] {
+  const result: Values[] = [];
+  for (const next of [...parts].sort((first, second) => first.lowest.value - second.lowest.value)) {
+    const last = result.at(-1);
+    if (last === undefined) {
+      result.push(next);
+      continue;
+    }
+    const gap = next.lowest.value - last.highest.value;
+    const slack = slackBetween(last.highest, next.lowest);
+    const isMissingBetween = gap >= -slack && !last.highest.isIncluded && !next.lowest.isIncluded;
+    if (gap > slack || isMissingBetween) {
+      result.push(next);
+      continue;
+    }
+    const isSameBottom = next.lowest.value - last.lowest.value <= slackBetween(last.lowest, next.lowest);
+    const lowest = isSameBottom ? either(last.lowest, next.lowest) : last.lowest;
+    const rise = next.highest.value - last.highest.value;
+    const isSameTop = next.highest.value === last.highest.value || Math.abs(rise) <= slackBetween(last.highest, next.highest);
+    const higher = rise > 0 ? next.highest : last.highest;
+    result[result.length - 1] = { lowest, highest: isSameTop ? either(last.highest, next.highest) : higher };
+  }
+  return result;
+}
 
 /**
- * The y-values the function takes on a one-to-one stretch: the domain of the inverse. Where the values have a gap, as
- * for 1/x across 0, this is from the lowest to the highest. Both ends are NaN when they cannot be told.
+ * The y-values the function takes on a one-to-one stretch: the domain of the inverse. Lowest first, with more than one
+ * interval where there is a gap, as for 1/x across 0. None when the values cannot be told.
  */
-export function valuesOnStretch(expr: Expr, parameters: ParameterValues, stretch: Interval): Interval {
+export function valuesOnStretch(expr: Expr, parameters: ParameterValues, stretch: Interval): readonly Interval[] {
   const stretches = analyseStretches(expr, parameters, stretch)?.stretches ?? [];
-  if (stretches.length === 0) return UNKNOWN_VALUES;
-  const lowest = Math.min(...stretches.map((part) => part.low.value));
-  const highest = Math.max(...stretches.map((part) => part.high.value));
-  const isTaken = (value: number): boolean => stretches.some((part) => [part.low, part.high].some(({ value: endValue, attainedAt }) => {
-    if (endValue !== value || attainedAt === null) return false;
-    return (stretch.includesFrom || attainedAt !== stretch.from) && (stretch.includesTo || attainedAt !== stretch.to);
-  }));
-  return { from: lowest, to: highest, includesFrom: isTaken(lowest), includesTo: isTaken(highest) };
+  return joined(stretches.map((part) => valuesOf(part, stretch))).map(({ lowest, highest }) =>
+    ({ from: lowest.value, to: highest.value, includesFrom: lowest.isIncluded, includesTo: highest.isIncluded }));
 }
 
 /** Whether inverse takes each y of the stretch back to its x. */

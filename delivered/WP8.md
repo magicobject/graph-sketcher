@@ -6,8 +6,8 @@
 
 **What the next builder should know**
 
-- `oneToOnePieces` gives `[]` for a flat line and also when the curve could not be searched fully (`sin(1000x)`). Do not tell a student it is flat or has no inverse on the strength of `[]`; say the app cannot work it out.
-- `valuesOnStretch` gives one interval. Where the values have a gap (1/x across 0, `tan^-1(1/x)`), it runs from the lowest to the highest, so ask the curve before writing a domain of the inverse for a joined stretch. Both ends are `NaN` when the values cannot be told.
+- `oneToOnePieces` gives `{ pieces, isOneToOne, isComplete }`. When `isComplete` is false (`sin(1000x)`) nothing is known: do not tell a student it is flat or has no inverse. `isOneToOne` is false for a flat part, even with one piece, and for a curve with no values on the range.
+- `valuesOnStretch` gives a list of intervals, lowest first, with more than one where the values have a gap (`1/x` across 0). The list is empty when the values cannot be told.
 - A value the curve is only getting close to (tanh at 100) is never marked as included.
 - `applySteps` and `findInverseFormula` return the tree as typed: put it through `normaliseAngles` before calculating, and pass slider values to `compile`.
 - A formula keeps slider letters when x is written once. The (ax + b)/(cx + d) and quadratic forms are written with the sliders' values.
@@ -17,4 +17,4 @@
 
 - Turns are tried from -2 to 2 (spec 2.9), so `tan x` or `sin x` further out than that has no formula.
 - `x + 0^(x^2)` has one odd value at 0 that nothing looks for (WP5 finds no trouble spot there), so it is wrongly called one-to-one.
-- A flat stretch that is only flat to rounding, such as `2 + e^-x` far to the right, is left out as if it were flat.
+- A flat stretch that is only flat to rounding, such as `2 + e^-x` far to the right, is left out as if it were flat, and can make `isOneToOne` false.

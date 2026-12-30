@@ -38,7 +38,7 @@ const EVERY_PIECE = [
 test('every formula given undoes the function right across its stretch', () => {
   let formulas = 0;
   for (const text of EVERY_PIECE) {
-    for (const piece of oneToOnePieces(typed(text), {}, between(-6, 6))) {
+    for (const piece of oneToOnePieces(typed(text), {}, between(-6, 6)).pieces) {
       const found = findInverseFormula(typed(text), 'radians', {}, piece);
       if (found === null) continue;
       formulas += 1;
@@ -49,7 +49,7 @@ test('every formula given undoes the function right across its stretch', () => {
 });
 
 test('pieces are never joined when they share a y-value', () => {
-  const count = (text: string): number => oneToOnePieces(typed(text), {}, between(-10, 10)).length;
+  const count = (text: string): number => oneToOnePieces(typed(text), {}, between(-10, 10)).pieces.length;
   // Each branch of cosec goes to the same infinity as the next.
   assert.equal(count('cosec x'), 7);
   assert.equal(count('1/x^2'), 2);
@@ -62,7 +62,7 @@ test('pieces are never joined when they share a y-value', () => {
 });
 
 test('a flat stretch is left out, and no piece runs across it', () => {
-  const ends = (text: string): number[][] => oneToOnePieces(typed(text), {}, between(-10, 10)).map(({ from, to }) => [from, to]);
+  const ends = (text: string): number[][] => oneToOnePieces(typed(text), {}, between(-10, 10)).pieces.map(({ from, to }) => [from, to]);
   assert.deepEqual(ends('x + |x|'), [[0, 10]]);
   assert.deepEqual(ends('|x - 1| - |x + 1|'), [[-1, 1]]);
   assert.deepEqual(ends('|x - 1| + |x + 1|'), [[-10, -1], [1, 10]]);
@@ -72,10 +72,11 @@ test('a flat stretch is left out, and no piece runs across it', () => {
 });
 
 test('a curve that cannot be followed has no pieces and no formula', () => {
-  for (const text of ['sin(1000x)', 'tan(1/x)', 'x sin(1/x)']) assert.deepEqual(oneToOnePieces(typed(text), {}, between(-10, 10)), [], text);
+  const nothingKnown = { pieces: [], isOneToOne: false, isComplete: false };
+  for (const text of ['sin(1000x)', 'tan(1/x)', 'x sin(1/x)']) assert.deepEqual(oneToOnePieces(typed(text), {}, between(-10, 10)), nothingKnown, text);
   assert.equal(findInverseFormula(typed('sin(1000x)'), 'radians', {}, between(-10, 10)), null);
   // Wiggles too small for a few samples to see: only the search knows that it could not follow them.
-  assert.deepEqual(oneToOnePieces(typed('x + sin(100000x)/50000'), {}, between(-10, 10)), []);
+  assert.deepEqual(oneToOnePieces(typed('x + sin(100000x)/50000'), {}, between(-10, 10)), nothingKnown);
 });
 
 test('no formula for a stretch that is not one-to-one, or that is flat', () => {
@@ -142,18 +143,48 @@ test('sliders stay as letters where x is written once', () => {
   assertUndoes('a x^2 + b', found, stretch, 'radians', parameters);
 });
 
+test('the whole curve is one-to-one only with one piece and no flat part', () => {
+  const look = (text: string) => {
+    const { pieces, isOneToOne, isComplete } = oneToOnePieces(typed(text), {}, between(-10, 10));
+    return [pieces.length, isOneToOne, isComplete];
+  };
+  assert.deepEqual(look('1/x'), [1, true, true]);
+  assert.deepEqual(look('x^2'), [2, false, true]);
+  assert.deepEqual(look('x + |x|'), [1, false, true]);
+  assert.deepEqual(look('4'), [0, false, true]);
+});
+
+/** Each interval as written in maths: [ and ] where the end is taken. */
+const values = (text: string, from: number, to: number): string[] => valuesOnStretch(typed(text), {}, between(from, to)).map((part) =>
+  `${part.includesFrom ? '[' : '('}${Number(part.from.toPrecision(9))}, ${Number(part.to.toPrecision(9))}${part.includesTo ? ']' : ')'}`);
+
+test('values are joined where two parts meet at a value that is taken', () => {
+  // A corner, and a turning point.
+  assert.deepEqual(values('2x + |x|', -10, 10), ['[-10, 30]']);
+  assert.deepEqual(values('x^2', -2, 3), ['[0, 9]']);
+  // Two sides of a jump whose values overlap.
+  assert.deepEqual(values('x - |x|/x', -10, 10), ['[-9, 9]']);
+  assert.deepEqual(values('1/x^2', -10, 10), ['[0.01, Infinity)']);
+  assert.deepEqual(values('cosec x', 0.1, 3), [`[1, ${Number((1 / Math.sin(0.1)).toPrecision(9))}]`]);
+});
+
+test('values are split by a jump and by a missing point, open on both sides', () => {
+  assert.deepEqual(values('x + |x|/x', -10, 10), ['[-11, -1)', '(1, 11]']);
+  assert.deepEqual(values('(x^2 - 1)/(x - 1)', 0, 5), ['[1, 2)', '(2, 6]']);
+  assert.deepEqual(values('1/x', -10, 10), ['(-Infinity, -0.1]', '[0.1, Infinity)']);
+  assert.deepEqual(values('1/x + x', -10, 10), ['(-Infinity, -2]', '[2, Infinity)']);
+});
+
 test('the values taken on a stretch, with ends that are only approached', () => {
-  const values = (text: string, from: number, to: number): Interval => valuesOnStretch(typed(text), {}, between(from, to));
-  assert.deepEqual(values('ln x', 0, 1), { from: -Infinity, to: 0, includesFrom: false, includesTo: true });
-  assert.deepEqual(values('x^2', 0, 3), { from: 0, to: 9, includesFrom: true, includesTo: true });
+  assert.deepEqual(values('ln x', 0, 1), ['(-Infinity, 0]']);
+  assert.deepEqual(values('x^2', 0, 3), ['[0, 9]']);
   // tanh 100 is 1 to a computer, and e^-1000 is 0, but neither curve ever gets there.
-  assert.deepEqual(values('tanh x', -100, 100), { from: -1, to: 1, includesFrom: false, includesTo: false });
-  assert.deepEqual(values('e^x', -1000, 1000), { from: 0, to: Infinity, includesFrom: false, includesTo: false });
-  const falling = values('-e^x', -5, 800);
-  assert.deepEqual([falling.from, falling.includesFrom, falling.includesTo], [-Infinity, false, true]);
-  assertClose(falling.to, -Math.exp(-5), 1e-12, 'the top');
-  assert.deepEqual(values('(x - 1)^6 + 1', 1, 2), { from: 1, to: 2, includesFrom: true, includesTo: true });
-  const hole = values('(x^2 - 1)/(x - 1)', 1, 3);
-  assertClose(hole.from, 2, 1e-9, 'the hole');
-  assert.equal(hole.includesFrom, false);
+  assert.deepEqual(values('tanh x', -100, 100), ['(-1, 1)']);
+  assert.deepEqual(values('e^x', -1000, 1000), ['(0, Infinity)']);
+  assert.deepEqual(values('-e^x', -5, 800), [`(-Infinity, ${Number((-Math.exp(-5)).toPrecision(9))}]`]);
+  assert.deepEqual(values('(x - 1)^6 + 1', 1, 2), ['[1, 2]']);
+  assert.deepEqual(values('4', -1, 1), ['[4, 4]']);
+  // Nothing is said about a curve that cannot be followed, or that has no values.
+  assert.deepEqual(values('sin(1000x)', -10, 10), []);
+  assert.deepEqual(values('ln x', -10, -5), []);
 });
