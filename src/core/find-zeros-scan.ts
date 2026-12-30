@@ -1,7 +1,6 @@
 // The search for zeros of a function and its derivatives together (spec 2.5). The zeros of each derivative are looked at
 // as places where the function before it may touch or just miss the axis, so that close pairs of zeros are not overlooked.
 import { recogniseExact } from './format.ts';
-import type { Zero } from './find-zeros.ts';
 import type { Interval, RealFunction } from './types.ts';
 
 export type Sign = 1 | -1;
@@ -16,6 +15,8 @@ export interface Level {
   /** Zeros known from the way the expression is written. */
   readonly knownZeros: readonly number[];
 }
+
+export interface Zero { readonly x: number; readonly changesSign: boolean }
 
 export interface FoundZero extends Zero {
   /** How far out x may be. */
@@ -247,8 +248,11 @@ function follow(levels: readonly Level[], starting: readonly Look[], from: numbe
 
 // ---------- Closing in ----------
 
-/** Brent's method: the zero between two points where f has opposite signs. null if f has a gap or a pole there instead. */
-function closeInOnZero(f: RealFunction, from: number, to: number): number | null {
+/**
+ * Brent's method: the zero between two points where f has opposite signs, to the last digit or as closely as asked.
+ * null if f has a gap or a pole there instead.
+ */
+export function closeInOnZero(f: RealFunction, from: number, to: number, largestError = 0): number | null {
   let [before, best] = [from, to];
   let [beforeValue, bestValue] = [f(from), f(to)];
   if (beforeValue === 0) return from;
@@ -268,7 +272,7 @@ function closeInOnZero(f: RealFunction, from: number, to: number): number | null
       [before, best, opposite] = [best, opposite, best];
       [beforeValue, bestValue, oppositeValue] = [bestValue, oppositeValue, bestValue];
     }
-    const closeEnough = Number.EPSILON * Math.abs(best);
+    const closeEnough = largestError + Number.EPSILON * Math.abs(best);
     const half = (opposite - best) / 2;
     if (Math.abs(half) <= closeEnough || bestValue === 0) return Math.abs(bestValue) <= largest ? best : null;
     if (Math.abs(lastStep) >= closeEnough && Math.abs(beforeValue) > Math.abs(bestValue)) {
