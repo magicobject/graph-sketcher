@@ -1,6 +1,6 @@
 # WP5 Key features: delivered
 
-**Built:** `findFeatures` and `findIntersections` (`src/core/analyse.ts`), `findTroubleSpots` and `stretchesWithValues` (`trouble-spots.ts`) and `findZeros` (`find-zeros.ts`). Helpers: `trouble-spots-suspects.ts` lists what could cause a gap, `-reading.ts` works out a value with its rounding error, `-limit.ts` says what the curve does as it comes up to a point, and `-survey.ts` puts these together. `find-zeros-scan.ts` is the search, `find-zeros-levels.ts` gives it the curve and its derivatives, and `analyse-ends.ts` finds end asymptotes. Extra tests are in `test/unit/features.test.ts`.
+**Built:** `findFeatures`, `findIntersections` and `findZeros` (`src/core/analyse.ts`), and `findTroubleSpots` and `stretchesWithValues` (`trouble-spots.ts`). Helpers: `trouble-spots-suspects.ts` lists what could cause a gap, `-reading.ts` works out a value with its rounding error, `-limit.ts` says what the curve does as it comes up to a point, and `-survey.ts` puts these together. `find-zeros-scan.ts` is the search, `find-zeros-levels.ts` gives it the curve and its derivatives, and `analyse-ends.ts` finds end asymptotes. Extra tests are in `test/unit/features.test.ts`.
 
 **What was hard:** telling rounding from the truth. Every value used in a decision carries its own error, and a feature the error could have made is left out. Far out, powers of 10 all fall at the same point of a wave in degrees, so distances must not go up in tens.
 
