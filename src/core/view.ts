@@ -9,6 +9,11 @@ const MAXIMUM_WIDTH_UNITS = 1e7;
 /** The visible width is never less than this share of the furthest edge from 0 (spec 2.10). */
 const MINIMUM_WIDTH_SHARE_OF_EDGE = 1e-9;
 
+/** Whether a visible width can be shown, given the furthest edge from 0 on its axis: the same limits the zoom keeps to (spec 2.10). */
+export function isWidthWithinZoomLimits(widthUnits: number, furthestEdgeFromZeroUnits: number): boolean {
+  return widthUnits >= MINIMUM_WIDTH_UNITS && widthUnits <= MAXIMUM_WIDTH_UNITS && widthUnits >= MINIMUM_WIDTH_SHARE_OF_EDGE * furthestEdgeFromZeroUnits;
+}
+
 /** Each try moves the narrowest width by a tiny share of the edge, so a few tries settle it. */
 const NARROWEST_WIDTH_ATTEMPTS = 8;
 

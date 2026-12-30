@@ -11,13 +11,13 @@
   "fixtures/polar-areas.json": "2585880ab71b08c24018feb5f90c17b330e855e100f4dcfa3f3903e7a079a42b",
   "test/acceptance/wp01-parse.test.ts": "135f1ca9e36c0fdf85a0827eb63dbe0648ed12da83e44ce7d2e50efa0533d881",
   "test/acceptance/wp02-evaluate.test.ts": "300c7409564b94fc5a1361822004a279558c8f2e79e5f2aea53da4d00bc804bd",
-  "test/acceptance/wp03-differentiate.test.ts": "6a6b4af927f02321400c1681e6278626c5bbb07896bd3860ddfdedff65afea0e",
+  "test/acceptance/wp03-differentiate.test.ts": "2467b32cde6d06692a36617742b3f00e439f187ed0ab266b2c0108d1c8ba55e1",
   "test/acceptance/wp04-format.test.ts": "ea85e317064a120ba5a4aec8991af45ea5a637ed763be18c7c59dc0306a9f06b",
   "test/acceptance/wp05-features.test.ts": "d4c567b9c4fd8190383c07d774fff0ce3399f7e0401616b98a9484590749738e",
   "test/acceptance/wp06-sample.test.ts": "2ac83787db84bd2a322e36ad57f0021ac566353a8ed6755c2e00e50934e66d90",
   "test/acceptance/wp07-integrate.test.ts": "4a3422c3cf8acac5576424b8dd22be37cc001567d563570c85315516451e500c",
   "test/acceptance/wp08-transform-inverse.test.ts": "eb95c9d31deceeaad01d66fbbb14b2a2c9751d1774275c5fa7fa3465a8c3e389",
   "test/acceptance/wp09-view.test.ts": "9fc9aa1a7f629dc9668f53f363a5a372e3fa4814082072fc29a734473a6005eb",
-  "test/acceptance/wp10-link-command.test.ts": "4539f4eaed176347671874c4e8be220d04d8caf5590595c6c4d7d40c2d7ecc45",
-  "test/acceptance/wp11-cli.test.ts": "446691fd43b5608f924acec23664d9016d05dc925b5e5e752237e72aa5ddcc31"
+  "test/acceptance/wp10-link-command.test.ts": "b84b268a38eb67fb7b26ab89fd04525b40e139dfcc4902ade2d2cec31408cd6e",
+  "test/acceptance/wp11-cli.test.ts": "3a9717356cf76c374ea730bd07c00ccbc9952d02db89196ba588964cdde109c2"
 }

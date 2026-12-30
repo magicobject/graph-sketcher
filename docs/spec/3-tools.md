@@ -105,7 +105,18 @@ The entry box understands these words. Anything else is a curve.
 
 - **C1** `/` puts the cursor in the box from anywhere. `?` lists the commands and keys. Single-key shortcuts can be turned off in that list.
 - **C2** Undo and redo cover every change, 100 deep. Ctrl+Z and Ctrl+Y, and buttons.
-- Numbers in commands go through `constantValue` (spec 1.1) and have no spaces inside: `2pi`, `-1.5`, `3/2`. A command with a word missing is treated as a curve, not an error, so `area` alone goes to the parser.
+- Numbers in commands go through `constantValue` (spec 1.1), so `2pi`, `-1.5`, `3/2`, `ln 3` and `2 pi` all work. A `to`, `with` or comma separates them. `translate` takes two numbers with a space between (each without spaces inside), or with a comma. For all four commands that take numbers, one pair of brackets round everything after the word is ignored, and the word may run straight into it: `translate (3, -2)`, `translate(3, -2)`, `area(0 to 3)`. It is such a pair only when the first bracket opens at the start and its partner is the last character; any other bracket belongs to a number, so `translate (1+2)/3, 1` moves 1 right and 1 up. The comma that separates the two numbers is one outside every bracket. `x =` may come straight before a number in `area` and `gradient`: `gradient at x = 2`, `gradient at (x = 2)`. Anywhere else it makes the number unusable, so `gradient at sin x = 1` gets the command's own message. So does a digit, then `e`, then a digit or a sign and a digit, such as `1e3`, in all four commands: to a computer it means 1000, and in maths it means 1 × e × 3.
+- When the first word is `area`, `gradient`, `translate` or `window` and the rest cannot be used, the answer is `not-understood` with one of these messages. Anything else that is not a command is a line to draw.
+
+| Mistake | Message |
+|---|---|
+| `area`, `area 0 - 3` | Type an area like this: area 0 to 3, or area 0 to 3 with 6 strips. |
+| `area 0 to 3 with 200 strips` | Use from 1 to 100 strips. |
+| `gradient 2` | Type a gradient like this: gradient at 2. |
+| `translate 3` | Type a translation like this: translate 3 -2. |
+| `window 5 to -5` | Type a window like this: window -5 to 5. |
+| A number outside the limits in spec 5.2. (One too big for a computer to hold, such as `10^400`, gets the command's own message above.) | That number is too big for me. Use numbers from -1000000 to 1000000. |
+| A window outside the zoom limits in spec 2.10 | That window is too wide or too narrow for me. |
 
 ## 9. From a terminal (L)
 
@@ -118,6 +129,11 @@ sketch "y = x^2 - 4" "y = x" "area 0 to 3" --level a-level
 - **L2** `--degrees`, `--radians`, `--level gcse|a-level|further`, `--sketch`, `--print` (prints the address, opens nothing), `--local` (uses `dist/index.html` on this computer, as a `file:` address; says to run `npm run build` if it is not there), `--help`.
 - **L3** Mistakes are explained in the terminal and nothing opens. Each curve is checked with the same parser as the app.
 - **L4** Starts the browser without a shell, so nothing typed can run as a command: `rundll32 url.dll,FileProtocolHandler` on Windows, `open` on a Mac, `xdg-open` on Linux.
+- **L4a** On Windows a `file:` address loses everything after its `#` when it is opened that way (tried on 29 Dec 2026), so the curves would vanish. For a `file:` address with a `#`, on every system, the command writes a small page, `dist/open.html`, which goes straight to the full address with `location.replace`, and opens that page instead. The address goes into the page as a JSON string with `<` written as `\u003c`. A live address needs no such page. Whatever is opened is first written in plain ASCII (`new URL(address).href`), because `rundll32` damages letters such as `π` and `θ`. `--print` shows them as typed.
+- **L6** Each word (or quoted phrase) goes through `parseCommand` (section 8). What it draws becomes a line, in order. A tool applies to the first line, and the last tool given wins. `window -5 to 5` sets that x range, with the y range just as wide and centred on 0. `fit` leaves the window for the app to choose. `clear` is a mistake: there is nothing to clear.
+- **L7** Only a word that starts with `--` is an option, so `-x^2` is a curve. Options may come anywhere. A repeated option uses the last one. These are mistakes: an unknown option, `--level` with nothing after it or an unknown level, a line the parser refuses (with the parser's own message), more than 6 lines, a line over 200 characters. Only the first mistake is explained.
+- **L8** `--level` alone uses that level's usual angle unit (spec 5.2); `--degrees` or `--radians` always wins, wherever it comes.
+- **L9** Addresses, help and `--print` go to standard output with exit code 0. Mistakes go to standard error with exit code 1. If the browser cannot be started, the command says so, prints the address and exits with 1.
 - **L5** Installed with `npm link` in this folder. It is not published to npm.
 
 ## 10. Links (S)

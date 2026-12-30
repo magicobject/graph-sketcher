@@ -13,3 +13,4 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **`1/ln|x|`** has a hole at 0 that is not shown. The curve gets there too slowly to be sure of it.
 - **An end asymptote of a very long expression**, with about eight added terms that each break somewhere, can be lost or false. For `|sin x|/x + 1/(x - 1) + ... + 1/(x - 7)` y = 0 is shown on the left only. The search for breaks is cut short when there are more than 8 things to search. Treating an end as "cannot tell" when that search was incomplete and found nothing for one of them should cure it.
 - **`x + sin x/x`** is not given the asymptote y = x.
+- **Windows and a project folder with unusual letters:** if the project's own folder path has letters outside the computer's code page (such as Łódź), `rundll32` opens nothing, and `sketch` cannot tell, so it reports no error. Use `--print` and open the address by hand until this is fixed.
