@@ -120,6 +120,88 @@ for (const [text, branches] of CROSSING) {
   });
 }
 
+/** Equations a whole cell cannot follow somewhere, with all their branches in the window. Distances are in pixels. */
+const spread = (from: number, to: number, count = 1500): readonly number[] => Array.from({ length: count }, (_, index) => from + ((to - from) * index) / (count - 1));
+const square = (size: number, widthPx: number, heightPx = widthPx): Viewport => ({ left: -size, right: size, bottom: -size, top: size, widthPx, heightPx });
+/** A window as tall as a phone's. */
+const PHONE: Viewport = { left: -5, right: 5, bottom: -8.67, top: 8.67, widthPx: 390, heightPx: 676 };
+const HARD: readonly { readonly text: string; readonly view: Viewport; readonly branches: readonly (readonly Point[])[]; readonly withinPx?: number }[] = [
+  { text: 'y + 1/x = 0', view: VIEW, branches: [1, -1].map((side) => spread(Math.log(0.101), Math.log(9.9)).map((power) => ({ x: side * Math.exp(power), y: -side * Math.exp(-power) }))) },
+  { text: 'y - ln x = 0', view: VIEW, branches: [spread(-9.9, 2.29).map((y) => ({ x: Math.exp(y), y }))] },
+  { text: 'tan x = y^2', view: VIEW, branches: [-3, -2, -1, 0, 1, 2, 3].map((turn) => spread(-9.9, 9.9).map((y) => ({ x: Math.atan(y * y) + turn * Math.PI, y }))) },
+  { text: '√x + √y = 2', view: PHONE, branches: [spread(0, 2).map((root) => ({ x: root ** 2, y: (2 - root) ** 2 }))] },
+  { text: 'y/x = 2', view: VIEW, branches: [spread(-4.9, 4.9).map((x) => ({ x, y: 2 * x }))] },
+  { text: 'x^2 y = 1', view: square(20, 390), branches: [1, -1].map((side) => spread(19.5 ** -0.5, 19.5).map((x) => ({ x: side * x, y: x ** -2 }))) },
+  { text: 'x y^2 = 1', view: square(20, 390), branches: [1, -1].map((side) => spread(19.5 ** -0.5, 19.5).map((y) => ({ x: y ** -2, y: side * y }))) },
+  // The two sides are less than half a pixel apart near the point.
+  { text: 'y^2 = x^3', view: { left: -9.7, right: 10.3, bottom: -10.1, top: 9.9, widthPx: 800, heightPx: 800 }, branches: [spread(-2.14, 2.14).map((t) => ({ x: t ** 2, y: t ** 3 }))], withinPx: 2 },
+  { text: 'x^2 - y^2 = 1', view: { left: -3, right: 9, bottom: -40, top: 55, widthPx: 900, heightPx: 500 }, branches: [spread(-1.7, 2.88).map((t) => ({ x: Math.cosh(t), y: Math.sinh(t) })), spread(-1.7, 1.7).map((t) => ({ x: -Math.cosh(t), y: Math.sinh(t) }))] },
+];
+for (const { text, view, branches, withinPx = 1 } of HARD) {
+  packageTest('WP6', `all of ${text} is drawn, and nothing else`, () => {
+    const equation = statementOf(text);
+    assert.ok(equation.kind === 'implicit');
+    const inPixels = ({ x, y }: Point): Point => ({
+      x: ((x - view.left) / (view.right - view.left)) * view.widthPx, y: ((y - view.bottom) / (view.top - view.bottom)) * view.heightPx,
+    });
+    const lines = segments(sampleImplicit(equation.left, equation.right, {}, view)).map(({ start, end }) => ({ start: inPixels(start), end: inPixels(end) }));
+    const truth = branches.map((points) => points.map(inPixels));
+    for (const [branch, points] of truth.entries()) {
+      for (const [index, point] of points.entries()) {
+        if (point.x < 0 || point.y < 0 || point.x > view.widthPx || point.y > view.heightPx) continue;
+        const missedBy = distanceToNearest(point, lines);
+        assert.ok(missedBy <= withinPx, `${text}: nothing drawn at ${JSON.stringify(branches[branch]?.[index])}, ${missedBy} px away`);
+      }
+    }
+    const trueLines = truth.flatMap((points) => points.slice(1).map((end, index) => ({ start: points[index] ?? end, end })));
+    for (const { start, end } of lines) {
+      const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+      // The true branches above stop just short of the edge of the window.
+      if (middle.x < 12 || middle.y < 12 || middle.x > view.widthPx - 12 || middle.y > view.heightPx - 12) continue;
+      assert.ok(distanceToNearest(middle, trueLines) <= withinPx, `${text}: a line where there is no curve, at pixel (${middle.x}, ${middle.y})`);
+    }
+  });
+}
+
+packageTest('WP6', 'a region is filled right up to an asymptote', () => {
+  const insideOf = (text: string, view: Viewport): readonly (readonly Point[])[] => {
+    const region = statementOf(text);
+    assert.ok(region.kind === 'region');
+    return sampleRegion(region.left, region.relation, region.right, {}, view).inside;
+  };
+  const areaOf = (polygon: readonly Point[]): number => Math.abs(polygon.reduce((twice, point, index) => {
+    const next = polygon[(index + 1) % polygon.length] ?? point;
+    return twice + point.x * next.y - next.x * point.y;
+  }, 0)) / 2;
+  const contains = (polygon: readonly Point[], { x, y }: Point): boolean => polygon.filter((point, index) => {
+    const next = polygon[(index + 1) % polygon.length] ?? point;
+    return point.y > y !== next.y > y && x < point.x + ((y - point.y) / (next.y - point.y)) * (next.x - point.x);
+  }).length % 2 === 1;
+  // 800 below the axis, and twice the integral from 0 to 20 of the smaller of 20 and 1/x^2.
+  const area = insideOf('y <= 1/x^2', square(20, 800)).reduce((sum, polygon) => sum + areaOf(polygon), 0);
+  assert.ok(Math.abs(area - (800 + 4 * Math.sqrt(20) - 0.1)) < 0.3, `y <= 1/x^2 has area ${area}`);
+  const belowReciprocal = insideOf('y < 1/x', VIEW);
+  for (const [x, y, isInside] of [[0.063, 5.94, true], [0.09, 9.5, true], [0.12, 9.5, false], [-0.063, -9.5, false], [-0.12, -9.5, true]] as const) {
+    assert.equal(belowReciprocal.some((polygon) => contains(polygon, { x, y })), isInside, `(${x}, ${y})`);
+  }
+});
+
+packageTest('WP6', 'no equation can freeze the page', () => {
+  const cases: readonly (readonly [string, Viewport])[] = [
+    ['sin(3x) = cos(3y)', VIEW], ['sin x = sin y', { ...PHONE, left: -100, right: 100, bottom: -173, top: 173 }], ['sin(3x) = cos(3y)', square(5000, 1400, 900)],
+    ['sin(x y) = 0.5', { ...PHONE, left: -1000, right: 1000, bottom: -1733, top: 1733 }], ['sin(x^2 + y^2) = cos(x y)', square(1e7, 3800, 2100)],
+  ];
+  for (const [text, view] of cases) {
+    const equation = statementOf(text);
+    assert.ok(equation.kind === 'implicit');
+    const started = performance.now();
+    const pieces = sampleImplicit(equation.left, equation.right, {}, view);
+    const taken = performance.now() - started;
+    assert.ok(allPoints(pieces).length <= 20_000, `${text}: ${allPoints(pieces).length} points`);
+    assert.ok(taken < 400, `${text} took ${taken} ms (the aim is 50, the limit allows for a busy CI machine)`);
+  }
+});
+
 packageTest('WP6', 'nothing non-finite is ever returned, and drawing is fast enough to drag', () => {
   const timings: number[] = [];
   for (const text of ['tan x', 'x^x', '1/x', 'ln x', 'sin(1/x)', 'e^(e^x)']) {
