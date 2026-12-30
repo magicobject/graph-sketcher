@@ -369,6 +369,11 @@ test('at an edge that is a number no computer can hold, the height is exact and 
   assert.deepEqual(piecesOf('sec^-1(x^2 - 1)', 0, 2), [['[1.41421, 2]', '[0, 1.23095942]']]);
   assert.deepEqual(piecesOf('cosec^-1(x^2 - 1)', 1.2, 2), [['[1.41421, 2]', '[0.339836909, 1.57079633]']]);
   assert.deepEqual(piecesOf('cos^-1(x^2 - 4)', 0, 3), [['[1.73205, 2.23607]', '[0, 3.14159265]']]);
+  assert.deepEqual(piecesOf('sech^-1(x^2 - 2) + \u03c0', 1.6, 2), [['[1.6, 1.73205]', '[3.14159265, 4.32490306]']]);
+  assert.deepEqual(piecesOf('cosec^-1(1 - x^2)', 1.2, 2), [['[1.41421, 2]', '[-1.57079633, -0.339836909]']]);
+  assert.deepEqual(piecesOf('sin^-1(6 - x^2)', 2, 2.5), [['[2.23607, 2.5]', '[-0.252680255, 1.57079633]']]);
+  assert.deepEqual(piecesOf('cos^-1(6 - x^2) + \u03c0', 2, 2.5), [['[2.23607, 2.5]', '[3.14159265, 4.96506924]']]);
+  assert.deepEqual(piecesOf('sec^-1(x^2 - 4) + \u03c0', 2, 3), [['[2.23607, 3]', '[3.14159265, 4.51103106]']]);
   // So is the height at a corner or a repeated root.
   assert.deepEqual(piecesOf('\u221a|x^2 - 5|', 0, 3), [['[0, 2.23607]', '[0, 2.23606798]'], ['[2.23607, 3]', '[0, 2]']]);
   assert.deepEqual(piecesOf('\u221a(x^4 - 10x^2 + 25)', 0, 2.5), [['[0, 2.23607]', '[0, 5]'], ['[2.23607, 2.5]', '[0, 1.25]']]);
@@ -393,9 +398,11 @@ test('an end of the range beside an edge is the edge only if it is within roundi
   };
   const edge = Math.sqrt(5);
   for (const to of [edge - 4e-16, edge, edge + 4e-16, edge + 5e-13]) assert.deepEqual(lowest(to), [0, true], `${to}`);
-  const [justInside, isTaken] = lowest(edge - 5e-13);
-  assertClose((justInside ?? NaN) / Math.sqrt(5e-13 * 2 * edge), 1, 1e-2, 'just inside');
-  assert.equal(isTaken, true);
+  for (const distance of [5e-13, 1e-13]) {
+    const [justInside, isTaken] = lowest(edge - distance);
+    assertClose((justInside ?? NaN) / Math.sqrt(distance * 2 * edge), 1, 1e-2, `${distance} inside`);
+    assert.equal(isTaken, true);
+  }
 });
 
 test('a small height at an edge is not called 0', () => {
@@ -406,4 +413,28 @@ test('a flat part takes its value, even beside a hole or with its ends left out'
   assert.deepEqual(values('(x^2 - 2)/(x^2 - 2)', 0, 3), ['[1, 1]']);
   const open: Interval = { from: 0, to: 2, includesFrom: false, includesTo: false };
   assert.deepEqual(valuesOnStretch(typed('4'), {}, open), [{ from: 4, to: 4, includesFrom: true, includesTo: true }]);
+});
+
+test('a function that grows without limit at 0 has no value there, however the 0 is worked out', () => {
+  for (const name of ['coth', 'cosech', 'cosech^-1', 'sech^-1']) {
+    const pieces = piecesOf(`${name}(x^2 - 2)`, 1.2, 1.7).map(([piece]) => piece);
+    assert.deepEqual(pieces, name === 'sech^-1' ? ['(1.41421, 1.7]'] : ['[1.2, 1.7]'], name);
+    const heights = valuesOnStretch(typed(`${name}(x^2 - 2)`), {}, between(1.2, 1.7));
+    assert.deepEqual([heights.at(-1)?.to, heights.at(-1)?.includesTo], [Infinity, false], name);
+  }
+});
+
+test('a hair from an asymptote, rounding is not taken for a height', () => {
+  // The next few numbers after the square root of 5, where x^2 - 5 is little more than rounding.
+  for (const steps of [6, 7, 8]) {
+    const from = Math.sqrt(5) + steps * 2 ** -51;
+    assert.deepEqual(values('1/(x^2 - 5)', from, 2.3), ['[3.44827586, Infinity)'], `${steps} steps`);
+    assert.deepEqual(values('\u221a(1/(x^2 - 5))', from, 2.3), ['[1.85695338, Infinity)'], `root, ${steps} steps`);
+  }
+  // A little further off, the height is known: 1 over the square root of 2 x 5e-13 x \u221a5, to the digits x itself has.
+  const [tall] = valuesOnStretch(typed('1/\u221a(5 - x^2)'), {}, between(0, Math.sqrt(5) - 5e-13));
+  assertClose((tall?.to ?? NaN) / 668740, 1, 1e-3);
+  // A large scale is not an asymptote: these curves have a height at their edge.
+  assert.deepEqual(piecesOf('10^20 (x^2 - 5) + \u221a(x^2 - 5)', 0, 3).map(([piece]) => piece), ['[2.23607, 3]']);
+  assert.deepEqual(values('\u221a(10^20 (x^2 - 5))', 0, 3), ['[0, 20000000000]']);
 });

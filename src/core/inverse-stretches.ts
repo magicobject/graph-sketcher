@@ -96,7 +96,7 @@ function directionOf(curve: CurveLevel, from: number, to: number): 'rising' | 'f
 /** The exact value a height is, if there is one no further from it than its error allows. */
 function exactIfWithinError(height: Height): Height {
   const exact = tidied(height);
-  return Math.abs(exact.value - height.value) <= 4 * height.error ? exact : height;
+  return Math.abs(exact.value - height.value) <= height.error ? exact : height;
 }
 
 /** The curve's own height at x, or null if it has none. Where it may break, that is its height at the true place. */

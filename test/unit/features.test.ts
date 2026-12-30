@@ -434,3 +434,17 @@ test('a kind of break that could not be looked for is reported as too many', () 
   assertFound(['vertical-asymptote'], [['1/sin(e^x)', ['? vertical-asymptote']]], { range: between(-3, 10) });
   assertFound(['vertical-asymptote'], [['1/sin(500x)', ['? vertical-asymptote']]]);
 });
+
+test('sech^-1 has an asymptote where its inside is 0, wherever that falls, and no root there', () => {
+  const asymptotes = findFeatures(curveOf('sech^-1(x^2 - 2)'), {}, between(0, 4)).features.filter(({ kind }) => kind === 'vertical-asymptote');
+  assert.deepEqual(asymptotes.map(inShort), ['asymptote x = 1.41421']);
+  const { zeros } = findZeros(curveOf('(x^2 - 2)sech^-1(x^2 - 2)'), {}, between(0, 4));
+  assert.deepEqual(zeros.map(({ x }) => rounded(x)), ['1.73205']);
+});
+
+test('a function that grows without limit at 0 has no value where its inside is 0, wherever that falls', () => {
+  for (const name of ['coth', 'cosech', 'cosech^-1', 'sech^-1']) {
+    const lastStretch = stretchesWithValues(curveOf(`${name}(\u221a(5 - x^2))`), {}, between(0, 4)).at(-1);
+    assert.deepEqual([rounded(lastStretch?.to ?? NaN), lastStretch?.includesTo], ['2.23607', false], name);
+  }
+});
