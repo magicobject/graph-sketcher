@@ -1,10 +1,9 @@
 // Key features beyond the acceptance tests: every expected answer here is known from the way the curve was built.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findFeatures, findIntersections } from '../../src/core/analyse.ts';
+import { findFeatures, findIntersections, findZeros } from '../../src/core/analyse.ts';
 import { tidied } from '../../src/core/analyse-ends.ts';
 import { normaliseAngles } from '../../src/core/evaluate.ts';
-import { findZeros } from '../../src/core/find-zeros.ts';
 import { scanForZeros } from '../../src/core/find-zeros-scan.ts';
 import { restrictTo } from '../../src/core/references.ts';
 import { readerOf } from '../../src/core/trouble-spots-reading.ts';
@@ -170,21 +169,36 @@ test('where two curves meet', () => {
   assert.deepEqual(meet('x^2 for x > 0', 'x'), ['1 1'], 'the domain leaves out 0');
 });
 
-test('findZeros: a cut can be a zero, but a pole is not one', () => {
-  const zeros = (f: (x: number) => number, derivative: (x: number) => number, cuts: readonly number[]): readonly { x: number; changesSign: boolean }[] =>
-    findZeros(f, derivative, between(-5, 5), cuts).zeros;
-  assert.deepEqual(zeros(Math.abs, Math.sign, [0]), [{ x: 0, changesSign: false }]);
-  assert.deepEqual(zeros((x) => 1 / x, (x) => -1 / x ** 2, [0]), []);
-  const poles = [-1.5, -0.5, 0.5, 1.5].map((turns) => turns * Math.PI);
-  const zerosOfTan = zeros(Math.tan, (x) => 1 / Math.cos(x) ** 2, poles);
-  assert.equal(zerosOfTan.length, 3);
-  zerosOfTan.forEach(({ x }, index) => assertClose(x, (index - 1) * Math.PI, 1e-12, 'tan'));
-  assert.deepEqual(zeros(() => 0, () => 0, []), []);
-  assert.deepEqual(zeros((x) => x * x - 4, (x) => 2 * x, [3, 0, 0, NaN, Infinity]), [{ x: -2, changesSign: true }, { x: 2, changesSign: true }]);
+const zerosOf = (text: string, range: Interval = between(-5, 5)) => findZeros(curveOf(text), {}, range);
+/** "0 crosses", "2 touches". */
+const zerosInShort = (text: string, range?: Interval): readonly string[] =>
+  zerosOf(text, range).zeros.map(({ x, changesSign }) => `${rounded(x)} ${changesSign ? 'crosses' : 'touches'}`);
+
+test('findZeros: a flat crossing is found, and a touching zero does not cross', () => {
+  assert.deepEqual(zerosInShort('x^3', between(-1, 2)), ['0 crosses']);
+  assert.deepEqual(zerosInShort('x^5', between(-1, 2)), ['0 crosses']);
+  assert.deepEqual(zerosInShort('(x - 2)^2'), ['2 touches']);
 });
 
-test('findZeros has no limit on how many', () => {
-  assert.equal(findZeros(Math.sin, Math.cos, between(0, 3000), []).zeros.length, 955);
+test('findZeros: a pole is not a zero, and a corner or the start of a curve can be one', () => {
+  assert.deepEqual(zerosInShort('1/x'), []);
+  assert.deepEqual(zerosInShort('tan x', between(-4, 4)), ['-3.14159 crosses', '0 crosses', '3.14159 crosses']);
+  assert.deepEqual(zerosInShort('|x - 1|'), ['1 touches']);
+  assert.deepEqual(zerosInShort('\u221A(x - 1)'), ['1 crosses'], 'the curve has one side only there');
+});
+
+test('findZeros has no limit on how many, and uses the sliders', () => {
+  const { zeros, isComplete } = zerosOf('sin x', between(0, 300));
+  assert.equal(zeros.length, 96, 'from 0 to 95 pi');
+  assert.equal(isComplete, true);
+  assert.deepEqual(findZeros(curveOf('x^2 - a'), { a: 4 }, between(-5, 5)).zeros.map(({ x }) => x), [-2, 2]);
+});
+
+test('findZeros says when some may be missing, and an empty range has none', () => {
+  assert.equal(zerosOf('sin(100000x)', between(-10, 10)).isComplete, false);
+  assert.equal(zerosOf('x - 1', between(-1e300, 1e300)).isComplete, false);
+  assert.equal(zerosOf('f(x)').isComplete, false);
+  assert.deepEqual(zerosOf('x', between(5, -5)), { zeros: [], isComplete: true });
 });
 
 test('stretches with values stop where the curve does, even if it starts again beyond the range', () => {
@@ -398,11 +412,6 @@ test('a search says when it may have missed something', () => {
   assert.equal(spots('1/(x - 1)', between(5, -5)), true, 'nothing in an empty range');
   assert.equal(spots('1/sin(1000000000000000x)', between(-10, 10)), false);
   assert.equal(spots('f(x)', between(-10, 10)), false, 'another curve that is not known here');
-
-  const zeros = (f: (x: number) => number, derivative: (x: number) => number, range: Interval): boolean => findZeros(f, derivative, range, []).isComplete;
-  assert.equal(zeros(Math.sin, Math.cos, between(-10, 10)), true);
-  assert.equal(zeros((x) => x - 1, () => 1, between(-1e300, 1e300)), false);
-  assert.equal(zeros((x) => Math.sin(1000 * x), (x) => 1000 * Math.cos(1000 * x), between(-10, 10)), false);
 
   const levels = [{ valueAt: Math.sin, errorAt: () => 1e-16, cost: 1, knownZeros: [] }];
   assert.equal(scanForZeros(levels, -10, 10, [], 1e6).isComplete, false, 'no derivative to show that the points follow the curve');

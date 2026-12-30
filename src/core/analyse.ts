@@ -1,10 +1,9 @@
 import { findEndAsymptotes, tidied } from './analyse-ends.ts';
 import { levelsOf, type CurveLevel } from './find-zeros-levels.ts';
-import { canSearchAllOf, isEmptyRange, isInRange, X_ROUNDING, scanForZeros, zeroAtCut, type FoundZero, type LevelOnStretch, type Scan } from './find-zeros-scan.ts';
-import type { Zero } from './find-zeros.ts';
+import { canSearchAllOf, isEmptyRange, isInRange, X_ROUNDING, scanForZeros, zeroAtCut, type FoundZero, type LevelOnStretch, type Scan, type Zero } from './find-zeros-scan.ts';
 import { substituteParameters } from './references.ts';
 import { breaksAlong, surveyOf, type Spot, type Survey } from './trouble-spots-survey.ts';
-import type { Expr, Feature, FeatureReport, Interval, ParameterValues, Point } from './types.ts';
+import type { Expr, Feature, FeatureReport, Interval, ParameterValues, Point, VariableName } from './types.ts';
 
 const MOST_OF_A_KIND = 40;
 /** Far more work than finding 40 features of each kind takes, in additions: about a tenth of a second. */
@@ -191,16 +190,37 @@ export function findFeatures(expr: Expr, parameters: ParameterValues, range: Int
   return { features, tooMany };
 }
 
+/** The roots of a curve, the letter it is drawn against, and whether they are all of them. */
+interface Roots { readonly zeros: readonly Zero[]; readonly isComplete: boolean; readonly variable: VariableName }
+
+/** null when there is nothing to search: an empty range, or a curve that still names another. */
+function searchRoots(expr: Expr, parameters: ParameterValues, range: Interval): Roots | null {
+  const searched = searchCurve(expr, parameters, range, 2);
+  if (searched === null) return null;
+  const { survey, scan } = searched;
+  return { zeros: rootsOf(searched, range), isComplete: survey.isComplete && scan.isComplete && canSearchAllOf(range), variable: survey.variable };
+}
+
+/** isComplete is false when some may be missing, because the curve wiggles too fast to follow. */
+export interface Zeros { readonly zeros: readonly Zero[]; readonly isComplete: boolean }
+
+/** Every zero of the expression in the range, left to right, with no limit on how many. */
+export function findZeros(expr: Expr, parameters: ParameterValues, range: Interval): Zeros {
+  const roots = searchRoots(expr, parameters, range);
+  if (roots === null) return { zeros: [], isComplete: isEmptyRange(range) };
+  return { zeros: roots.zeros.map(({ x, changesSign }) => ({ x, changesSign })), isComplete: roots.isComplete };
+}
+
 /** isComplete is false when some may be missing, because the curves wiggle too fast to follow. */
 export interface Intersections { readonly points: readonly Point[]; readonly isComplete: boolean }
 
 /** Where two curves meet, left to right. None if they are the same curve. */
 export function findIntersections(first: Expr, second: Expr, parameters: ParameterValues, range: Interval): Intersections {
   const difference: Expr = { kind: 'binary', operator: 'subtract', left: first, right: second };
-  const searched = searchCurve(difference, parameters, range, 2);
-  if (searched === null) return { points: [], isComplete: isEmptyRange(range) };
-  const [curve] = levelsOf(substituteParameters(first, parameters), searched.survey.variable, 0).levels;
+  const roots = searchRoots(difference, parameters, range);
+  if (roots === null) return { points: [], isComplete: isEmptyRange(range) };
+  const [curve] = levelsOf(substituteParameters(first, parameters), roots.variable, 0).levels;
   if (curve === undefined) return { points: [], isComplete: false };
-  const points = rootsOf(searched, range).map(({ x }) => ({ x, y: heightAt(curve, x, X_ROUNDING * Math.abs(x)) }));
-  return { points, isComplete: searched.survey.isComplete && searched.scan.isComplete && canSearchAllOf(range) };
+  const points = roots.zeros.map(({ x }) => ({ x, y: heightAt(curve, x, X_ROUNDING * Math.abs(x)) }));
+  return { points, isComplete: roots.isComplete };
 }

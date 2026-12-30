@@ -21,7 +21,7 @@ Paths are inside `src/` unless they start with a folder that is not.
 | **Wave 4** | | | | | |
 | WP4 Writing maths | `core/format.ts`, and `simplify` in `core/differentiate.ts` if a derivative is not written as the tests ask | 2.7, 1 | 3 | Sonnet | Opus |
 | **Wave 5** | | | | | |
-| WP5 Features | `core/analyse.ts`, `core/trouble-spots.ts`, `core/find-zeros.ts` | 2.5 | 3, 4 | **Opus** | Opus, separate |
+| WP5 Features | `core/analyse.ts`, `core/trouble-spots.ts` | 2.5 | 3, 4 | **Opus** | Opus, separate |
 | **Wave 6** | | | | | |
 | WP6 Drawing curves | `core/sample.ts` | 2.6 | 5 | Sonnet | Opus |
 | WP7 Areas | `core/integrate.ts` | 2.8 | 5 | Sonnet | Opus |

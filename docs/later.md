@@ -18,5 +18,16 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **An area over a range narrower than about 1e-12** is given as 0.
 - **Very narrow peaks**, about 1/10,000 of the range wide, are sometimes left out of an area (8 of 276 tried, at most 0.03% of the total).
 - **Areas of very long expressions** can take over a second (twenty moduli added together), too slow for a drag.
+- **Implicit curves that only touch zero**, such as `(x - y)^2 = 0`, are not drawn. Marching squares sees only a change of sign.
+- **A corner very close to an asymptote** can be cut off: `|x - 0.05|/x` stops 2 pixels short of its corner.
+- **A very narrow spike added to another curve**, such as `e^(-(x - 1)^2/0.00001) + 1/x`, loses some of its top.
+- **`y = √(sin x)` seen from far out** (past ±400 on a phone) is left blank at the sides, because its breaks are too many to follow. The interface should say so.
+- **Two lines that cross at about 3 degrees**, written as one equation such as `(y - x)(y - 1.1x) = 0`, have gaps under a pixel and a tiny spur beside the crossing.
+- **To do before Release 1: loops missing from fine waves.** Where an implicit curve or region repeats every 15 pixels or less, whole loops can be left out, and the gaps look real. `y^2 = sin(10x)` on a phone (390 by 676, x from -10 to 10) shows 26 loops, not 32. They fall between the corners of the first 8 pixel grid. Starting with 4 pixel cells finds them, but doubles the time for a circle and joins the branches of `x y = 0.001` across x = 0. Using the finer grid only when little of the allowance has been used may be better. Test: count the loops.
+- **Implicit curves too fine for the allowance of work**, such as `sin(8x) = cos(8y)` at 800 pixels, can be up to 6 pixels out, and further out still can show rings where there are crossing lines.
+- **Drawing tests to add:** faults that these would catch pass today. A saddle joined the wrong way (`sin(x^2 + y^2) = 0`), work given to the first cells instead of evenly, and pieces dropped before points are thinned.
+- **Implicit curves in very stretched windows:** `x/y + y/x = 3` has a gap at the origin, and `(x^2 + y^2)^3 = 4x^2 y^2` can be up to 6 pixels out.
+- **`cutIntoCells`** in `src/core/sample-cells.ts` is about 85 lines and should be split.
+- **`tan x = y^2`** takes about 50 ms to draw, too slow for a smooth drag on a phone.
 - **`x + sin x/x`** is not given the asymptote y = x.
 - **Windows and a project folder with unusual letters:** if the project's own folder path has letters outside the computer's code page (such as Łódź), `rundll32` opens nothing, and `sketch` cannot tell, so it reports no error. Use `--print` and open the address by hand until this is fixed.
