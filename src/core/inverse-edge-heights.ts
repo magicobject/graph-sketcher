@@ -1,0 +1,44 @@
+// The height of a curve at a place where it may break, such as \u221a5 for \u221a(5 - x^2) (spec 2.9). A computer cannot hold \u221a5, and
+// at the nearest number it can hold the curve has no value, or one far too high. So the curve is read as at the true place.
+import { withParts } from './references.ts';
+import { readerOf } from './trouble-spots-reading.ts';
+import type { Height } from './trouble-spots-survey.ts';
+import type { Expr, FunctionName, VariableName } from './types.ts';
+
+/** A place on the x-axis, and how far out it may be. */
+interface Place { readonly x: number; readonly xError: number }
+
+/** An input at which a function's domain ends. */
+type DomainEnd = -1 | 0 | 1;
+
+/**
+ * The functions whose value at the end of their domain rounding can hide. The rest, such as ln, have none there, and a
+ * reading of them says so by itself. That is not so of sech^-1 at 0, where it has no value, so its 0 is here too.
+ */
+const DOMAIN_ENDS: Readonly<Partial<Record<FunctionName, readonly DomainEnd[]>>> = {
+  asin: [-1, 1], acos: [-1, 1], asec: [-1, 1], acosec: [-1, 1], acosh: [1], asech: [0, 1],
+};
+
+const exactly = (end: DomainEnd): Expr =>
+  (end === -1 ? { kind: 'negate', operand: { kind: 'number', value: 1 } } : { kind: 'number', value: end });
+
+/** The expression with the input of every root, power and inverse function that is at the end of its domain put exactly there. */
+function withExactDomainEnds(expr: Expr, variable: VariableName, place: Place): Expr {
+  const exactInput = (input: Expr, ends: readonly DomainEnd[]): Expr => {
+    const { value, error, gap } = readerOf(input, variable, false)(place.x, place.xError);
+    const end = ends.find((candidate) => gap === null && Math.abs(value - candidate) <= error);
+    return end === undefined ? input : exactly(end);
+  };
+  // From the inside out: in \u221a(1 - \u221a(5 - x^2)) the inner root must be exactly 0 first.
+  const part = withParts(expr, (inner) => withExactDomainEnds(inner, variable, place));
+  if (part.kind === 'root') return { ...part, argument: exactInput(part.argument, [0]) };
+  if (part.kind === 'binary' && part.operator === 'power') return { ...part, left: exactInput(part.left, [0]) };
+  const ends = part.kind === 'call' ? DOMAIN_ENDS[part.name] : undefined;
+  return part.kind === 'call' && ends !== undefined ? { ...part, argument: exactInput(part.argument, ends) } : part;
+}
+
+/** The height at the true place that x stands for, or null if the curve has no value there, as for ln 0 and 1/0. */
+export function heightAtTruePlace(curve: Expr, variable: VariableName, place: Place): Height | null {
+  const { value, error, gap } = readerOf(withExactDomainEnds(curve, variable, place), variable, false)(place.x, place.xError);
+  return gap === null ? { value, error } : null;
+}

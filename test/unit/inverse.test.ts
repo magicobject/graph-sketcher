@@ -153,9 +153,10 @@ test('the whole curve is one-to-one only with one piece and no flat part', () =>
   assert.deepEqual(look('4'), [0, false, true]);
 });
 
-/** Each interval as written in maths: [ and ] where the end is taken. */
-const values = (text: string, from: number, to: number): string[] => valuesOnStretch(typed(text), {}, between(from, to)).map((part) =>
-  `${part.includesFrom ? '[' : '('}${Number(part.from.toPrecision(9))}, ${Number(part.to.toPrecision(9))}${part.includesTo ? ']' : ')'}`);
+/** An interval as written in maths: [ and ] where the end is taken. */
+const written = ({ from, to, includesFrom, includesTo }: Interval, figures = 9): string =>
+  `${includesFrom ? '[' : '('}${Number(from.toPrecision(figures))}, ${Number(to.toPrecision(figures))}${includesTo ? ']' : ')'}`;
+const values = (text: string, from: number, to: number): string[] => valuesOnStretch(typed(text), {}, between(from, to)).map((part) => written(part));
 
 test('values are joined where two parts meet at a value that is taken', () => {
   // A corner, and a turning point.
@@ -348,4 +349,61 @@ test('a height crept towards is given rightly or not at all', () => {
 test('an end inside the range is its own height, not that of an asymptote further out', () => {
   // Falling all the way, with a corner at 25 where it is within 1e-9 of 0.
   assert.equal(oneToOnePieces(typed('e^(-x) (1 + |x - 25|/1000)'), {}, between(0, 40)).isOneToOne, true);
+});
+
+/** Each piece, then the values it takes. */
+const piecesOf = (text: string, from: number, to: number): string[][] => oneToOnePieces(typed(text), {}, between(from, to)).pieces.map((piece) =>
+  [written(piece, 6), ...valuesOnStretch(typed(text), {}, piece).map((part) => written(part))]);
+
+test('at an edge that is a number no computer can hold, the height is exact and is taken', () => {
+  // One root inside another, a height that needs the inner one to be exactly 0, and approaches too slow to follow.
+  assert.deepEqual(piecesOf('\u221a(1 - \u221a(5 - x^2))', 0, 3), [['[2, 2.23607]', '[0, 1]']]);
+  assert.deepEqual(piecesOf('5 - x^2 + \u221a(5 - x^2)', 0, 3), [['[0, 2.23607]', '[0, 7.23606798]']]);
+  for (const power of ['(1/20)', '0.01']) {
+    assert.deepEqual(valuesOnStretch(typed(`(5 - x^2)^${power}`), {}, between(0, 3)).map(({ from, includesFrom }) => [from, includesFrom]), [[0, true]], power);
+  }
+  assert.deepEqual(piecesOf('(5 - x^2)^x', 1.5, 3), [['[1.5, 2.23607]', '[0, 4.56035909]']]);
+  assert.deepEqual(piecesOf('cosh^-1(x^2 - 1) + \u03c0', 0, 2), [['[1.41421, 2]', '[3.14159265, 4.90433983]']]);
+  assert.deepEqual(piecesOf('sin^-1(x^2 - 6)', 0, 2.5), [['[2.23607, 2.5]', '[-1.57079633, 0.252680255]']]);
+  assert.deepEqual(piecesOf('sec^-1(1 - x^2)', 0, 2), [['[1.41421, 2]', '[1.91063324, 3.14159265]']]);
+  assert.deepEqual(piecesOf('sec^-1(x^2 - 1)', 0, 2), [['[1.41421, 2]', '[0, 1.23095942]']]);
+  assert.deepEqual(piecesOf('cosec^-1(x^2 - 1)', 1.2, 2), [['[1.41421, 2]', '[0.339836909, 1.57079633]']]);
+  assert.deepEqual(piecesOf('cos^-1(x^2 - 4)', 0, 3), [['[1.73205, 2.23607]', '[0, 3.14159265]']]);
+  // So is the height at a corner or a repeated root.
+  assert.deepEqual(piecesOf('\u221a|x^2 - 5|', 0, 3), [['[0, 2.23607]', '[0, 2.23606798]'], ['[2.23607, 3]', '[0, 2]']]);
+  assert.deepEqual(piecesOf('\u221a(x^4 - 10x^2 + 25)', 0, 2.5), [['[0, 2.23607]', '[0, 5]'], ['[2.23607, 2.5]', '[0, 1.25]']]);
+});
+
+test('no height is taken where the function stops for want of a value', () => {
+  assert.deepEqual(piecesOf('1/\u221a(3 - x^2)', 0, 3), [['[0, 1.73205)', '[0.577350269, Infinity)']]);
+  assert.deepEqual(piecesOf('sech^-1(x^2 - 2)', 0, 2), [['(1.41421, 1.73205]', '[0, Infinity)']]);
+  assert.deepEqual(piecesOf('sin x ln(sin x)', 3, 4), [['[3, 3.14159)', '[-0.276333386, 0)']]);
+  assert.deepEqual(values('e^(1/tan x)', 3, 3.2), ['(0, 0.000898078972]', '[26739712.5, Infinity)']);
+});
+
+test('neither side of a jump takes the height at a place where there is none', () => {
+  assert.deepEqual(piecesOf('x + |x^2 - 2|/(x^2 - 2)', 0, 3), [['[0, 3]', '[-1, 0.414213562)', '(2.41421356, 4]']]);
+  assert.deepEqual(piecesOf('tan^-1(1/(x^2 - 2))', 0, 3), [['[0, 3]', '(-1.57079633, -0.463647609]', '[0.141897055, 1.57079633)']]);
+});
+
+test('an end of the range beside an edge is the edge only if it is within rounding of it, or just past it', () => {
+  const lowest = (to: number): readonly [number | undefined, boolean | undefined] => {
+    const [part] = valuesOnStretch(typed('\u221a(5 - x^2)'), {}, between(0, to));
+    return [part?.from, part?.includesFrom];
+  };
+  const edge = Math.sqrt(5);
+  for (const to of [edge - 4e-16, edge, edge + 4e-16, edge + 5e-13]) assert.deepEqual(lowest(to), [0, true], `${to}`);
+  const [justInside, isTaken] = lowest(edge - 5e-13);
+  assertClose((justInside ?? NaN) / Math.sqrt(5e-13 * 2 * edge), 1, 1e-2, 'just inside');
+  assert.equal(isTaken, true);
+});
+
+test('a small height at an edge is not called 0', () => {
+  assert.deepEqual(values('\u221a(5 - x^2) + 10^-13', 0, 3), ['[1e-13, 2.23606798]']);
+});
+
+test('a flat part takes its value, even beside a hole or with its ends left out', () => {
+  assert.deepEqual(values('(x^2 - 2)/(x^2 - 2)', 0, 3), ['[1, 1]']);
+  const open: Interval = { from: 0, to: 2, includesFrom: false, includesTo: false };
+  assert.deepEqual(valuesOnStretch(typed('4'), {}, open), [{ from: 4, to: 4, includesFrom: true, includesTo: true }]);
 });

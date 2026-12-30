@@ -5,6 +5,7 @@ import { approachOf } from './trouble-spots-limit.ts';
 import { breaksAlong, surveyOf, type Height, type Spot, type Survey } from './trouble-spots-survey.ts';
 import { findEndAsymptotes, tidied } from './analyse-ends.ts';
 import type { CurveLevel } from './find-zeros-levels.ts';
+import { heightAtTruePlace } from './inverse-edge-heights.ts';
 import type { Expr, Feature, Interval, ParameterValues } from './types.ts';
 
 type EndAsymptote = Extract<Feature, { kind: 'end-asymptote' }>;
@@ -51,9 +52,12 @@ export interface Analysis {
   /** Left to right. Parts of the range with no value are left out. */
   readonly stretches: readonly Stretch[];
   readonly curve: CurveLevel;
+  /** Whether the curve has a value at x or, where it may break, at the true place that x stands for. */
+  readonly hasValueAt: (x: number) => boolean;
 }
 
 const isSamePlace = (first: number, second: number): boolean => Math.abs(first - second) <= SAME_PLACE * Math.max(1, Math.abs(first));
+const spotAt = (survey: Survey, x: number): Spot | undefined => survey.spots.find((spot) => isSamePlace(x, spot.x));
 
 /** Places spread unevenly across a gap, and some crowding towards each end, where a curve does most. */
 export function samplesBetween(from: number, to: number, count: number): readonly number[] {
@@ -89,9 +93,21 @@ function directionOf(curve: CurveLevel, from: number, to: number): 'rising' | 'f
   return rises ? 'rising' : falls ? 'falling' : 'level';
 }
 
-function ownEnd(curve: CurveLevel, x: number): End | null {
+/** The exact value a height is, if there is one no further from it than its error allows. */
+function exactIfWithinError(height: Height): Height {
+  const exact = tidied(height);
+  return Math.abs(exact.value - height.value) <= 4 * height.error ? exact : height;
+}
+
+/** The curve's own height at x, or null if it has none. Where it may break, that is its height at the true place. */
+function ownEnd(survey: Survey, curve: CurveLevel, x: number): End | null {
+  const spot = spotAt(survey, x);
   const value = curve.valueAt(x);
-  return Number.isNaN(value) ? null : { value, error: curve.read(x, 0).error, attainedAt: x };
+  if (spot === undefined) return Number.isNaN(value) ? null : { value, error: curve.read(x, 0).error, attainedAt: x };
+  // An end of the range can be a hair outside the edge.
+  const place = Number.isNaN(value) ? spot.x : x;
+  const height = heightAtTruePlace(curve.expr, survey.variable, { x: place, xError: spot.xError });
+  return height && { ...exactIfWithinError(height), attainedAt: x };
 }
 
 /** A curve that has stopped moving before its end, as tanh has by 100, is only getting close to the value there. */
@@ -145,22 +161,17 @@ function withRoundingOfX(end: End, curve: CurveLevel, x: number, side: 1 | -1, w
 }
 
 /** What the curve comes to at x from one side. null when that cannot be told. */
-function endAt(curve: CurveLevel, spot: Spot | undefined, x: number, side: 1 | -1, width: number, direction: Stretch['direction']): End | null {
+function endAt(survey: Survey, curve: CurveLevel, x: number, side: 1 | -1, width: number, direction: Stretch['direction']): End | null {
   // Too large for a computer number, so it went on rising or falling out of sight.
   if (curve.read(x, 0).gap === 'overflow') return { value: (direction === 'falling' ? side : -side) * Infinity, error: 0, attainedAt: null };
-  // Unbroken here, so the value is the curve's own.
-  if (spot === undefined || spot.kind === 'corner' || spot.kind === 'smooth' || spot.kind === 'edge') {
-    const own = ownEnd(curve, x);
-    // On a flat part the value is taken all along, not merely approached.
-    if (own !== null) return direction === 'level' ? own : withoutSettled(own, curve, x, (side * width) / 10);
-  }
+  const own = ownEnd(survey, curve, x);
+  // No function here has a value in the middle of a jump, so a curve with a value here comes to it.
+  if (own !== null) return withoutSettled(own, curve, x, (side * width) / 10);
   const closest = x === 0 ? LOOK_CLOSEST_AT_ZERO : LOOK_CLOSEST * Math.abs(x);
   const approach = approachOf((distance) => curve.read(x + side * distance, 0), Math.min(0.1, width / 4), closest);
   switch (approach.kind) {
     case 'grows': return { value: approach.direction * Infinity, error: 0, attainedAt: null };
     case 'settles': {
-      const own = ownEnd(curve, x);
-      if (own !== null && Math.abs(own.value - approach.height) <= 4 * (own.error + approach.heightError)) return own;
       const height = vouchedHeight(approach.height, approach.heightError);
       return height && { ...height, attainedAt: null };
     }
@@ -176,23 +187,24 @@ function endAt(curve: CurveLevel, spot: Spot | undefined, x: number, side: 1 | -
 function stretchBetween(survey: Survey, curve: CurveLevel, asymptotes: () => readonly EndAsymptote[], from: number, to: number): Stretch | null {
   const direction = directionOf(curve, from, to);
   if (direction === null) return null;
-  const spotAt = (x: number): Spot | undefined => survey.spots.find((spot) => isSamePlace(x, spot.x));
   /** way: the way out of the stretch at this end. Only an end of the whole range can be on the way out to an asymptote. */
   const settledAt = (x: number, way: 1 | -1): End | null => {
     const [rangeEnd, otherEnd] = way === 1 ? [survey.to, from] : [survey.from, to];
-    if (direction === 'level' || x !== rangeEnd || spotAt(x)?.kind === 'asymptote') return null;
+    if (direction === 'level' || x !== rangeEnd || spotAt(survey, x)?.kind === 'asymptote') return null;
     const height = settledHeight(curve, asymptotes(), x, way, otherEnd + way * (to - from) * NEAR_OTHER_END);
     return height === null ? null : { value: height, error: 0, attainedAt: null };
   };
   const reachedAt = (x: number, side: 1 | -1): End | null => {
-    const end = endAt(curve, spotAt(x), x, side, to - from, direction);
+    const end = endAt(survey, curve, x, side, to - from, direction);
     return end && withRoundingOfX(end, curve, x, side, to - from);
   };
   const first = settledAt(from, -1) ?? reachedAt(from, 1);
   const last = settledAt(to, 1) ?? reachedAt(to, -1);
   if (first === null || last === null) return null;
+  // On a flat part the value is taken all along, not merely approached.
+  const taken = (end: End): End => (direction === 'level' ? { ...end, attainedAt: (from + to) / 2 } : end);
   const isFalling = first.value > last.value;
-  return { from, to, direction, low: isFalling ? last : first, high: isFalling ? first : last };
+  return { from, to, direction, low: taken(isFalling ? last : first), high: taken(isFalling ? first : last) };
 }
 
 export function analyseStretches(expr: Expr, parameters: ParameterValues, range: Interval): Analysis | null {
@@ -221,5 +233,5 @@ export function analyseStretches(expr: Expr, parameters: ParameterValues, range:
     if (stretch === null) return null;
     if (stretch.direction !== 'level' || end - start > NARROWEST_FLAT) stretches.push(stretch);
   }
-  return { stretches, curve };
+  return { stretches, curve, hasValueAt: (x) => ownEnd(survey, curve, x) !== null };
 }

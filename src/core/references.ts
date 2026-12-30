@@ -22,7 +22,7 @@ class ExpansionFailure extends Error {
 }
 
 /** The same expression with each inner expression replaced. Returns the original when nothing inside changed. */
-function withParts(expr: Expr, replace: (part: Expr) => Expr): Expr {
+export function withParts(expr: Expr, replace: (part: Expr) => Expr): Expr {
   switch (expr.kind) {
     case 'number':
     case 'constant':

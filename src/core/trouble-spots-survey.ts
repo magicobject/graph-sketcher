@@ -14,6 +14,8 @@ export interface Height { readonly value: number; readonly error: number }
 
 export interface Spot {
   readonly x: number;
+  /** How far out x may be. */
+  readonly xError: number;
   readonly kind: TroubleKind;
   /** The curve's own value there, or null if it has none. */
   readonly ownHeight: Height | null;
@@ -207,7 +209,7 @@ function inspect(levels: readonly CurveLevel[], place: Place, roomBefore: number
   const ownHeight = isValued(own) ? { value: curve.valueAt(x), error: own.error } : null;
   // At an edge such as the end of a domain, rounding in x can leave the reading a value and the curve none.
   const height = ownHeight === null || !Number.isNaN(ownHeight.value) ? ownHeight : { value: own.value, error: own.error };
-  const spot = (kind: TroubleKind, found: Partial<Spot> = {}): Spot => ({ x, kind, ownHeight: height, holeHeight: null, slope: null, ...found });
+  const spot = (kind: TroubleKind, found: Partial<Spot> = {}): Spot => ({ x, xError, kind, ownHeight: height, holeHeight: null, slope: null, ...found });
 
   // x^0.01 is as steep at 0 as anything that can be typed, but it has a value there, so it goes no further.
   if (height === null && (before.kind === 'grows' || after.kind === 'grows')) return spot('asymptote');
