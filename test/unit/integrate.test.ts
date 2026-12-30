@@ -389,6 +389,40 @@ test('where the curve comes to no one height at an edge, there is no estimate', 
   assert.equal(trapeziumRule(bodyOf('sin(1/x) x/x'), {}, 0, 1, 1), null);
 });
 
+test('a typed constant has a height at an end that its domain leaves out', () => {
+  // It reads with no error at all, and a slip in the last digit of the estimate of its limit must not rule that out.
+  for (const strips of [1, 3, 7, 13]) {
+    const found = trapeziumRule(curveWithDomain('-20 for 0 <= x < 2'), {}, 0, 2, strips);
+    assertClose(found?.estimate ?? NaN, -40, 1e-9, `${strips} strips`);
+    assert.equal(found?.verdict, 'equal');
+  }
+});
+
+test('a curve that is on the axis has an estimate of exactly 0', () => {
+  assert.deepEqual(trapeziumRule(bodyOf('sin^2 x + cos^2 x - 1'), {}, 0, 5, 4), { estimate: 0, verdict: 'equal' });
+  assert.deepEqual(trapeziumRule(bodyOf('x^2 - x^2'), {}, 10000, 0, 4), { estimate: 0, verdict: 'equal' });
+});
+
+test('a height at an edge is not given when it cannot be had closely enough', () => {
+  // At the end, then at a middle edge where only one side creeps towards its value.
+  assert.equal(trapeziumRule(bodyOf('\u221ax ln x'), {}, 0, 1, 4), null);
+  assert.equal(trapeziumRule(bodyOf('(x + |x|)^0.5 ln|x|'), {}, -1, 1, 2), null);
+  assert.equal(trapeziumRule(bodyOf('(|x| - x)^0.5 ln|x|'), {}, -1, 1, 2), null);
+  // Over a wide range the height must be closer, as its error is multiplied by the width.
+  assert.equal(trapeziumRule(bodyOf('x^0.4 ln x'), {}, 0, 100, 4), null);
+});
+
+test('an end is approached from inside the range when the limits run backwards', () => {
+  const reciprocals = trapeziumRule(curveWithDomain('1/x for 0 < x < 5'), {}, 5, 1, 4);
+  assertClose(reciprocals?.estimate ?? NaN, -(0.6 + 1 / 2 + 1 / 3 + 1 / 4), 1e-9, '1/x');
+  const squares = trapeziumRule(curveWithDomain('x^2 for 0 < x < 2'), {}, 2, 0, 4);
+  assertClose(squares?.estimate ?? NaN, -2.75, 1e-9, 'x^2');
+});
+
+test('the trapezium rule uses the values of the sliders', () => {
+  assertClose(trapeziumRule(bodyOf('a x^2'), { a: 3 }, 0, 2, 4)?.estimate ?? NaN, 8.25, 1e-12, 'a x^2');
+});
+
 // ---------- Faults that a review put in and no test noticed ----------
 
 test('regions far apart are not joined', () => {

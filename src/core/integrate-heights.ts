@@ -1,11 +1,13 @@
 // The height of a curve at the edge of a strip of the trapezium rule (spec 2.8).
 import { approachOf } from './trouble-spots-limit.ts';
-import type { Reader } from './trouble-spots-reading.ts';
+import type { Reader, Reading } from './trouble-spots-reading.ts';
 
 /** How close to an edge the curve is looked at, as in the survey of trouble spots: a share of x, and much closer at 0. */
 const CLOSEST_LOOK = 1e-12;
 const CLOSEST_LOOK_AT_ZERO = 1e-100;
 const WIDEST_LOOK = 0.1;
+/** No computer number is closer than this share of its size, even where the reading says it is exact. */
+const LEAST_ERROR_SHARE = 4 * Number.EPSILON;
 
 export interface Edge {
   readonly x: number;
@@ -18,7 +20,12 @@ interface Height { readonly value: number; readonly error: number }
 /** What the curve comes to from one side, or null if the numbers do not say. */
 function heightFrom(read: Reader, x: number, side: 1 | -1, widest: number): Height | null {
   const closest = x === 0 ? CLOSEST_LOOK_AT_ZERO : CLOSEST_LOOK * Math.abs(x);
-  const approach = approachOf((distance) => read(x + side * distance, 0), widest, closest);
+  // A typed constant reads with no error at all, and then one slip in the last digit of an estimate would rule it out.
+  const readBeside = (distance: number): Reading => {
+    const reading = read(x + side * distance, 0);
+    return reading.gap === null && reading.error === 0 ? { ...reading, error: LEAST_ERROR_SHARE * Math.abs(reading.value) } : reading;
+  };
+  const approach = approachOf(readBeside, widest, closest);
   return approach.kind === 'settles' ? { value: approach.height, error: approach.heightError } : null;
 }
 

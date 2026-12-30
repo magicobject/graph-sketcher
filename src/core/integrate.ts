@@ -192,7 +192,8 @@ export function trapeziumRule(expr: Expr, parameters: ParameterValues, from: num
   if (!Number.isInteger(strips) || strips < 1 || strips > MOST_STRIPS) return null;
   const area = areaUnderCurve(expr, parameters, from, to);
   if (!area.ok) return null;
-  if (from === to) return { estimate: 0, verdict: 'equal' };
+  // No area at all: the curve is on the axis, and whatever its heights read is rounding. Equal limits come here too.
+  if (area.totalArea === 0) return { estimate: 0, verdict: 'equal' };
   const read = readerOf(substituteParameters(expr, parameters), 'x', false);
   const stripWidth = (to - from) / strips;
   const mostError = Math.max(LEAST_HEIGHT_ERROR, (HEIGHT_SHARE * area.totalArea) / Math.abs(to - from));
