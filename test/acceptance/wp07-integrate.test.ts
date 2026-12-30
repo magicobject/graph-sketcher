@@ -54,6 +54,25 @@ packageTest('WP7', 'between two curves, and between two that cross', () => {
   assertClose(crossing.totalArea, 0.5, 1e-9, 'does not cancel');
 });
 
+packageTest('WP7', 'no area is claimed between two curves where either of them breaks', () => {
+  const cases: readonly (readonly [string, string, number, number, AreaRefusal, number])[] = [
+    // The difference is smooth, but neither curve is there to be shaded up to.
+    ['1/x + 1', '1/x', -1, 1, 'asymptote-in-range', 0], ['x + tan x', 'tan x', 0, 3, 'asymptote-in-range', Math.PI / 2], ['√x + x', '√x', -2, 4, 'undefined-in-range', -2],
+    ['x^2', '1/(x - 1)', 0, 3, 'asymptote-in-range', 1], ['ln(x - 1) + 1/(x + 1)', '1/(x + 1)', -3, 4, 'undefined-in-range', -3],
+  ];
+  for (const [first, second, from, to, reason, at] of cases) {
+    for (const [one, other] of [[first, second], [second, first]] as const) {
+      const result = areaBetweenCurves(bodyOf(one), bodyOf(other), {}, from, to);
+      assert.ok(!result.ok, `${one} and ${other}`);
+      assert.equal(result.reason, reason);
+      assertClose(result.at ?? NaN, at, 1e-6, 'where');
+    }
+  }
+  const acrossHole = areaBetweenCurves(bodyOf('(x^2 - 1)/(x - 1)'), bodyOf('0x'), {}, 0, 2);
+  assert.ok(acrossHole.ok);
+  assertClose(acrossHole.integral, 4, 1e-9, 'a hole is ignored');
+});
+
 for (const { text, from, to, area } of polarAreas) {
   packageTest('WP7', `polar area of ${text}`, () => assertClose(polarArea(bodyOf(text), {}, from, to) ?? NaN, area, 1e-9, text));
 }
