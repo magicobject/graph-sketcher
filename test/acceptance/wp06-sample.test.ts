@@ -186,6 +186,15 @@ packageTest('WP6', 'a region is filled right up to an asymptote', () => {
   }
 });
 
+/** The time for a fixed piece of arithmetic, about 20 ms on a quiet laptop. A busy computer slows this and a drawing alike. */
+function yardstickMs(): number {
+  const started = performance.now();
+  let total = 0;
+  for (let step = 0; step < 2_000_000; step += 1) total += Math.sin(step / 1000);
+  assert.ok(Number.isFinite(total));
+  return performance.now() - started;
+}
+
 packageTest('WP6', 'no equation can freeze the page', () => {
   const cases: readonly (readonly [string, Viewport])[] = [
     ['sin(3x) = cos(3y)', VIEW], ['sin x = sin y', { ...PHONE, left: -100, right: 100, bottom: -173, top: 173 }], ['sin(3x) = cos(3y)', square(5000, 1400, 900)],
@@ -194,11 +203,16 @@ packageTest('WP6', 'no equation can freeze the page', () => {
   for (const [text, view] of cases) {
     const equation = statementOf(text);
     assert.ok(equation.kind === 'implicit');
-    const started = performance.now();
-    const pieces = sampleImplicit(equation.left, equation.right, {}, view);
-    const taken = performance.now() - started;
-    assert.ok(allPoints(pieces).length <= 20_000, `${text}: ${allPoints(pieces).length} points`);
-    assert.ok(taken < 400, `${text} took ${taken} ms (the aim is 50, the limit allows for a busy CI machine)`);
+    const yardsticks = [1, 2, 3].map(() => {
+      const before = yardstickMs();
+      const started = performance.now();
+      const pieces = sampleImplicit(equation.left, equation.right, {}, view);
+      const taken = performance.now() - started;
+      assert.ok(allPoints(pieces).length <= 20_000, `${text}: ${allPoints(pieces).length} points`);
+      return (2 * taken) / (before + yardstickMs());
+    });
+    const best = Math.min(...yardsticks);
+    assert.ok(best < 15, `${text} took ${best} times as long as the yardstick (4 to 9 is usual)`);
   }
 });
 
