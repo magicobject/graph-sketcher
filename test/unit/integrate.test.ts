@@ -312,3 +312,45 @@ test('a value seen once and then lost as the pieces are halved is refused, not c
   const f = (x: number): number => (x === (onlyValueAt ??= x) ? 1 : 0);
   assert.equal(integrate({ f, errorAt: () => 0, edges: [0, 1], turningPoints: [] }), null);
 });
+
+function assertRefusedBetween(first: string, second: string, from: number, to: number, reason: AreaRefusal, at: number): void {
+  for (const [one, other] of [[first, second], [second, first]] as const) {
+    const result = areaBetweenCurves(bodyOf(one), bodyOf(other), {}, from, to);
+    const message = `${one} and ${other} from ${from} to ${to}`;
+    assert.ok(!result.ok, message);
+    assert.equal(result.reason, reason, message);
+    assertClose(result.at ?? NaN, at, 1e-9, message);
+  }
+}
+
+test('of the breaks in two curves, the one further left is reported', () => {
+  assertRefusedBetween('1/(x - 2)', '1/(x + 1)', -3, 3, 'asymptote-in-range', -1);
+  assertRefusedBetween('1/(x - 2)', '\u221ax', -3, 3, 'undefined-in-range', -3);
+  assertRefusedBetween('1/(x + 2)', '\u221ax', -3, 3, 'undefined-in-range', -3);
+  assertRefusedBetween('1/(x + 2)', '\u221a(1 - x)', -3, 3, 'asymptote-in-range', -2);
+});
+
+test('an asymptote of one curve comes before a gap of the other at the same place', () => {
+  assertRefusedBetween('1/x', '\u221a(-x)', -1, 1, 'asymptote-in-range', 0);
+});
+
+test('a break that the difference of two curves hides is still found', () => {
+  assertRefusedBetween('ln x', 'ln x + x', 0, 1, 'asymptote-in-range', 0);
+  assertRefusedBetween('\u221a(x^2 - 1)', '\u221a(x^2 - 1) + 1', -2, 2, 'undefined-in-range', -1);
+});
+
+test('a narrow peak on a background that bends more than it does is not left out', () => {
+  // Such a sum has no turning point or inflection at the peak, so nothing about its shape says where to look.
+  const peak = (height: number, width: number): number => height * width * Math.sqrt(Math.PI);
+  assertClose(areasOf('5e^(-225(x - 14.8)^2) + x^4 + 1', 0, 20).totalArea, 640020 + peak(5, 1 / 15), 1e-9, 'on x^4');
+  assertClose(areasOf('e^(-0.09(x - 517.3)^2) + 0.1x^2 + 1', 0, 1000).totalArea, 100000000 / 3 + 1000 + peak(1, 10 / 3), 1e-9, 'on x^2');
+});
+
+test('the asymptote wins a tie even when the difference of the curves has only the gap', () => {
+  assertRefusedBetween('1/x + \u221a(-x)', '1/x', -1, 1, 'asymptote-in-range', 0);
+});
+
+test('when the breaks of one curve cannot all be found, no place is claimed', () => {
+  const result = areaBetweenCurves(bodyOf('x + 0|sin(100000x)|'), bodyOf('1/x'), {}, -1, 1);
+  assert.deepEqual(result, { ok: false, reason: 'not-accurate-enough', at: null });
+});

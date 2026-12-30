@@ -7,21 +7,21 @@
 **How it differs from the spec**
 
 - The trouble spots and roots come from `surveyOf` and `scanForZeros`, as the labelled features do, not from the public `findZeros`. That one finds no root of `x^3` from -1 to 2, and calls `(x^2 - 1)/(x - 1)` incomplete.
-- "At most 2,000 parts" is read as 2,000 halvings for the whole range, on top of the pieces it starts with.
-- "1e-7 of the answer" is judged against the integral of the size of the curve, so an integral that cancels to 0 is not refused. Rounding inside the curve counts towards the error.
-- A crossing search that is incomplete, and a gradient too long to work out, are refused as `not-accurate-enough`.
+- A gradient too long to work out is refused as `not-accurate-enough`.
 - `polarArea` is never negative, whichever way the limits run.
-- A verdict is `equal` within 1e-9 of the area, not of 1, so a tiny area is not called exact.
+- Each range is also looked at in 64 equal steps, for peaks that have no turning point or inflection.
 
 **What the next builder should know**
 
 - A region's edges are where the curve crosses or breaks. Where it runs along the axis there is no region, and `regions` is empty for `y = 0` or two identical curves.
 - `runningTotal` gives `pointCount` points from `from` to `to`, and null for fewer than 2.
 - `trapeziumRule` is null if the edge of a strip falls on a hole.
-- A rough guide to speed: 2 to 6 ms for an ordinary curve, 15 ms for `cos(25x)` over 10, about 0.1 s for `|sin x|` over 200.
+- A rough guide to speed: 2 to 5 ms for an ordinary curve, 3 to 10 ms between two, 16 ms for `cos(25x)` over 10, about 0.1 s for `|sin x|` over 200.
 
 **Known limits**
 
-- A peak much narrower than the range, far from 0, can be missed by the search for turning points. Where the rest of the curve reads 0 it is refused. Where it stands on a background it is left out of the total.
+- **A very narrow peak can be left out of the total, with nothing said.** Measured on gaussians and `h/(1 + k(x - c)^2)` of height 1 to 100 on constants, lines, `2 + sin x` and powers of x, over ranges of 10 to 1,000:
+  - widths from 1/10 to 1/5,000 of the range: none missed in 22,000 (18,000 of them to 1/1,000);
+  - width 1/10,000: gaussians only. About 1 in 20 was missed on a bending background such as `x^2`, and 1 in 100 on mixed backgrounds. The whole peak is lost, which was at most 0.4% of the total.
 - Areas that rounding has spoiled are refused, for example `(x + 100000)^2 - 200000x - 10000000000`.
-- An area between two curves looks only at their difference. Two curves with the same asymptote, such as `1/x + 1` and `1/x`, are given an area across it.
+- Two identical curves with very large values, such as `e^x` and `e^x` up to 30, are refused rather than given 0.

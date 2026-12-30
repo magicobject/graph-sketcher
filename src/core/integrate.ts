@@ -36,21 +36,47 @@ function startOfGap(stretches: readonly ValuedStretch[], from: number, to: numbe
 }
 
 /**
- * Checks the range and finds where to cut it. The survey and the search are the ones the labelled features come from
- * (spec 2.5).
+ * Of several reasons to refuse, the one to report: a survey that is not complete first, as anything may be missing from
+ * it, then the one furthest left, with an asymptote before a gap at the same place.
  */
-function planFor(expr: Expr, parameters: ParameterValues, from: number, to: number): Plan | Refusal {
+function furthestLeft(refusals: readonly [Refusal, ...Refusal[]]): Refusal {
+  const unplaced = refusals.find(({ at }) => at === null);
+  if (unplaced !== undefined) return unplaced;
+  const leftmostAt = Math.min(...refusals.map(({ at }) => at ?? Infinity));
+  const there = refusals.filter(({ at }) => at !== null && !isBeyond(at, leftmostAt));
+  return there.find(({ reason }) => reason === 'asymptote-in-range') ?? there[0] ?? refusals[0];
+}
+
+/** Spec 2.8 step 2 for one curve: its survey, and every reason it gives to refuse. */
+function examine(expr: Expr, parameters: ParameterValues, from: number, to: number, derivativesWanted: number) {
   const range = { from, to, includesFrom: true, includesTo: true };
-  const survey = surveyOf(expr, parameters, range, 2);
+  const survey = surveyOf(expr, parameters, range, derivativesWanted);
   const curve = survey?.levels[0];
   // null: a curve that still names another.
-  if (survey === null || curve === undefined || !survey.isComplete || !canSearchAllOf(range)) return refusal('not-accurate-enough');
-
+  if (survey === null || curve === undefined || !survey.isComplete || !canSearchAllOf(range)) {
+    return { isExamined: false, refusals: [refusal('not-accurate-enough')] } as const;
+  }
   const spots = survey.spots.filter(({ x }) => isInRange(x, range));
   const asymptoteAt = spots.find((spot) => spot.kind === 'asymptote')?.x;
   const gapAt = startOfGap(survey.valued, from, to);
-  if (asymptoteAt !== undefined && (gapAt === null || asymptoteAt <= gapAt)) return refusal('asymptote-in-range', asymptoteAt);
-  if (gapAt !== null) return refusal('undefined-in-range', gapAt);
+  const refusals = [
+    ...(asymptoteAt === undefined ? [] : [refusal('asymptote-in-range', asymptoteAt)]),
+    ...(gapAt === null ? [] : [refusal('undefined-in-range', gapAt)]),
+  ];
+  return { isExamined: true, refusals, survey, curve, spots } as const;
+}
+
+/**
+ * Checks the range and finds where to cut the curve. The survey and the search are the ones the labelled features come
+ * from (spec 2.5). alsoChecked are curves that must have an area there too, as the two have that expr is the difference of.
+ */
+function planFor(expr: Expr, parameters: ParameterValues, from: number, to: number, alsoChecked: readonly Expr[] = []): Plan | Refusal {
+  const examined = examine(expr, parameters, from, to, 2);
+  // Only the breaks of the others matter, so one derivative is enough for them.
+  const [first, ...others] = [...examined.refusals, ...alsoChecked.flatMap((other) => examine(other, parameters, from, to, 1).refusals)];
+  if (first !== undefined) return furthestLeft([first, ...others]);
+  if (!examined.isExamined) return refusal('not-accurate-enough');
+  const { survey, curve, spots } = examined;
 
   // Without the gradient the search cannot follow the curve.
   if (survey.levels.length < 2 && survey.isGivenUp) return refusal('not-accurate-enough');
@@ -97,21 +123,25 @@ function areaResult(regions: readonly AreaRegion[], isBackwards: boolean): AreaR
   return { ok: true, regions, above, below, integral: isBackwards ? below - above : above - below, totalArea: above + below };
 }
 
-/** The area between y = expr and the x-axis. from may be greater than to. */
-export function areaUnderCurve(expr: Expr, parameters: ParameterValues, from: number, to: number): AreaResult {
+function areaOf(expr: Expr, parameters: ParameterValues, from: number, to: number, alsoChecked: readonly Expr[]): AreaResult {
   if (!Number.isFinite(from) || !Number.isFinite(to)) return refusedResult(refusal('range-not-finite'));
   if (from === to) return areaResult([], false);
   const [lower, upper] = [Math.min(from, to), Math.max(from, to)];
-  const plan = planFor(expr, parameters, lower, upper);
+  const plan = planFor(expr, parameters, lower, upper, alsoChecked);
   if (isRefusal(plan)) return refusedResult(plan);
   const parts = integrate(plan);
   if (parts === null) return refusedResult(refusal('not-accurate-enough'));
   return areaResult(regionsOf(parts, SEAM_SHARE * (upper - lower)), from > to);
 }
 
+/** The area between y = expr and the x-axis. from may be greater than to. */
+export function areaUnderCurve(expr: Expr, parameters: ParameterValues, from: number, to: number): AreaResult {
+  return areaOf(expr, parameters, from, to, []);
+}
+
 /** The area between two curves. 'above' means the first curve is above the second. */
 export function areaBetweenCurves(first: Expr, second: Expr, parameters: ParameterValues, from: number, to: number): AreaResult {
-  return areaUnderCurve({ kind: 'binary', operator: 'subtract', left: first, right: second }, parameters, from, to);
+  return areaOf({ kind: 'binary', operator: 'subtract', left: first, right: second }, parameters, from, to, [first, second]);
 }
 
 /** The integral from `from` to x, at evenly spaced x up to `to`: worked out in one pass, so it can follow a drag. null when areaUnderCurve would refuse. */

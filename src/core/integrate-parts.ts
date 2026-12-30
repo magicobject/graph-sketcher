@@ -13,6 +13,12 @@ export interface Plan {
   readonly turningPoints: readonly number[];
 }
 
+/**
+ * Every range is also looked at in this many equal steps. A peak on a background that bends more than it does, as on
+ * x^2, has no turning point or inflection to be found by.
+ */
+const EQUAL_STEPS = 64;
+
 /** One stretch between cuts. Its pieces are what the quadrature ended with, or none if there is nothing there. */
 export interface Part {
   readonly from: number;
@@ -72,11 +78,13 @@ const isTooSmallToHold = (pieces: readonly Piece[], errorAt: RealFunction): bool
 /** The parts of the plan, integrated. extraPoints are places a piece must end, such as those of a running total. */
 export function integrate({ f, errorAt, edges, turningPoints }: Plan, extraPoints: readonly number[] = []): readonly Part[] | null {
   let isLost = false;
+  const [lower = 0, upper = 0] = [edges[0], edges.at(-1)];
+  const steps = Array.from({ length: EQUAL_STEPS - 1 }, (_, index) => lower + ((upper - lower) * (index + 1)) / EQUAL_STEPS);
   const starting = edges.slice(1).map((to, index): Part => {
     const from = edges[index] ?? to;
     // Nothing is in a sliver, and there may be no curve there: a limit can be a rounding error past the end of it.
     if (!isBeyond(to, from)) return { from, to, pieces: [] };
-    const points = startingPoints(from, to, turningPoints, extraPoints.filter((x) => x > from && x < to));
+    const points = startingPoints(from, to, turningPoints, [...steps, ...extraPoints].filter((x) => x > from && x < to));
     const pieces = points.slice(1).map((end, order) => measure(f, points[order] ?? end, end));
     const bound = sumOf(pieces, (piece) => roundingBound(piece, errorAt));
     // No bigger than its own rounding: the curve is on the axis here, or two curves are the same.
