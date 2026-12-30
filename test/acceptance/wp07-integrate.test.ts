@@ -86,6 +86,29 @@ packageTest('WP7', 'the trapezium rule', () => {
   for (const strips of [0, 1.5, -2, 101, NaN]) assert.equal(trapeziumRule(bodyOf('x^2'), {}, 0, 2, strips), null);
 });
 
+packageTest('WP7', 'the trapezium rule reaches the ends of a curve, even where they are rounded', () => {
+  for (let square = 2; square < 60; square += 1) {
+    if (Number.isInteger(Math.sqrt(square))) continue;
+    const end = Math.sqrt(square);
+    const found = trapeziumRule(bodyOf(`√(${square} - x^2)`), {}, -end, end, 4);
+    // Heights 0, r√3/2, r, r√3/2, 0 on strips r/2 wide.
+    assertClose(found?.estimate ?? NaN, (square * (1 + Math.sqrt(3))) / 2, 1e-7, `√(${square} - x^2)`);
+    assert.equal(found?.verdict, 'underestimate');
+  }
+  assertClose(trapeziumRule(bodyOf('√(x^2 - 3)'), {}, 3, Math.sqrt(3), 1)?.estimate ?? NaN, (-(3 - Math.sqrt(3)) * Math.sqrt(6)) / 2, 1e-7, 'backwards');
+});
+
+packageTest('WP7', 'the trapezium rule uses the height a curve comes to where it has none of its own', () => {
+  const sine = trapeziumRule(bodyOf('sin x/x'), {}, 0, Math.PI, 2);
+  assertClose(sine?.estimate ?? NaN, (Math.PI / 2) * (1 / 2 + 2 / Math.PI), 1e-9, 'sin x/x');
+  const hole = trapeziumRule(bodyOf('(x^2 - 1)/(x - 1)'), {}, 0, 2, 2);
+  assertClose(hole?.estimate ?? NaN, 4, 1e-9, 'a hole at an inner edge');
+  assert.equal(hole?.verdict, 'equal');
+  assertClose(trapeziumRule(bodyOf('x ln x'), {}, 0, 1, 2)?.estimate ?? NaN, Math.log(0.5) / 4, 1e-9, 'x ln x');
+  // No value at 0, and -1 on one side with 1 on the other: no height to choose.
+  assert.equal(trapeziumRule(bodyOf('|x|/x'), {}, -1, 1, 2), null);
+});
+
 packageTest('WP7', 'the running total follows the integral, down as well as up', () => {
   const total = runningTotal(bodyOf('sin x'), {}, 0, 2 * Math.PI, 101);
   assert.equal(total?.length, 101);
