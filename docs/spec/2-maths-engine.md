@@ -55,7 +55,7 @@ Three files, one package. `trouble-spots.ts` and `find-zeros.ts` have no limit o
 
 Then decide its kind, looking at f at distances h = 1e-3, 1e-5, 1e-7, 1e-9 (times the larger of 1 and |x|) on each side:
 
-1. **asymptote**, if on either side |f| always moves the same way as far in as it can be trusted and, each time the number of zeros in the distance doubles, the growth is at least 0.8 of the one before and the climb is not dying away. Where the curve has a value of its own there is no asymptote: `x^0.01` starts at a root at 0, however steeply. (`1/x` grows faster and faster. `ln x` and `tanh^-1 x` grow by a steady amount. `50000 - |x|` grows by less and less, so it has none.)
+1. **asymptote**, if on either side |f| always moves the same way as far in as it can be trusted and the climb is not dying away. Where the curve has a value of its own there is no asymptote: `x^0.01` starts at a root at 0, however steeply. (`1/x` grows faster and faster. `ln x` and `tanh^-1 x` grow by a steady amount. `50000 - |x|` grows by less and less, so it has none.)
 2. **edge**, if f has values on one side only.
 3. Estimate the height on each side as 2f(h) - f(2h) with h = 1e-3. If the two differ by more than 1e-5 of the larger: **jump**. A break where the two sides cannot be told (`sin(1/x)` at 0) is also a `jump`: it cuts the curve and is never labelled. If they agree and f has no value at the spot: **hole**, at the average of the two. Do not use tiny distances here: `(1 - cos x)/x^2` rounds to 0 at 1e-9, and the right height is 1/2.
 4. **corner**, if f has a value there and the slopes on the two sides, each found the same way, differ by more than 1e-4 of the larger, or both slopes grow without limit (`x^(2/3)`), except where f crosses straight up (`∛x`).
@@ -77,7 +77,7 @@ Then decide its kind, looking at f at distances h = 1e-3, 1e-5, 1e-7, 1e-9 (time
 | corner, hole, vertical-asymptote | the trouble spots of that kind. A corner is not also a turning point. |
 | end-asymptote | see below |
 
-**End asymptotes**, for each side. y = mx + c is one when f(x) - (mx + c) settles on 0 as x goes on without end, judged from many distances. None of them is a round number: at 1e6, 1e8 and 1e10, `sin x` in degrees has the same value all three times, and so does `cos(πx)`.
+**End asymptotes**, for each side. y = mx + c is one when f(x) - (mx + c) settles on 0 as x goes on without end, judged from many distances. None of them is a round number: at 1e6, 1e8 and 1e10, `sin x` in degrees has the same value all three times, and so does `cos(πx)`. A number divided by one too large to hold is 0 only to within the largest error it could have: in `e^x/(20e^x + 1)` the bottom overflows before the top, where the true value is still 0.05.
 
 1. **A number too big to hold is still information.** A finite number divided by one is 0, with a tiny error, and not a gap. Where the curve is one such number over another (`e^(3x)/(1 + e^(3x))`), judge from closer in, before they grow too big. So `1/(1 + e^(-3x))` has y = 0 on the left and y = 1 on the right.
 2. A curve that has already arrived has arrived: if every later value is the line's to within its rounding error, that settles it (`e^(3x - 2) + 2`, `tanh(x - 7)`).

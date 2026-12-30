@@ -96,6 +96,10 @@ const ENDS: readonly (readonly [string, readonly (readonly [number, number, 'lef
   ['20^x + 20', [[0, 20, 'left']]], ['tanh(x - 7)', [[0, -1, 'left'], [0, 1, 'right']]], ['tanh(1.5x + 2)', [[0, -1, 'left'], [0, 1, 'right']]],
   ['1/(x - 1000)', [[0, 0, 'both']]], ['x/(x - 1000)', [[0, 1, 'both']]], ['1/(x + 1000)', [[0, 0, 'both']]], ['x/(x - 7300)', [[0, 1, 'both']]],
   ['x + e^(-(x - 7)^2)', [[1, 0, 'both']]], ['tanh(x - 20)', [[0, -1, 'left'], [0, 1, 'right']]], ['e^(-(x - 200)^2/50)', [[0, 0, 'both']]], ['1/ln x', [[0, 0, 'right']]],
+  // Here the bottom gets too large to hold some way before the top does.
+  ['e^x/(20e^x + 1)', [[0, 0, 'left'], [0, 0.05, 'right']]], ['2^x/(50*2^x + 1)', [[0, 0, 'left'], [0, 0.02, 'right']]],
+  ['e^(-x)/(1 + 40e^(-x))', [[0, 0.025, 'left'], [0, 0, 'right']]], ['(e^x - e^-x)/(20e^x + 20e^-x)', [[0, -0.05, 'left'], [0, 0.05, 'right']]],
+  ['e^(x - 3)/(e^x + 1)', [[0, 0, 'left'], [0, Math.exp(-3), 'right']]], ['sinh(x - 2)/cosh x', [[0, -Math.exp(2), 'left'], [0, Math.exp(-2), 'right']]],
   ...['ln x', 'ln(ln x)', '√x', 'x^1.01', 'x + √x', '5 - x^(1/9)', 'x ln x', 'x/ln x', 'sin x', 'x + sin x', 'x^2', '|x|', '2x + 3', '4'].map((text) => [text, []] as const),
 ];
 for (const [text, ends] of ENDS) {
@@ -110,6 +114,19 @@ packageTest('WP5', 'a slider moved through a growth curve never loses an asympto
     for (let b = -3; b <= 3; b += 1) {
       const features = findFeatures(bodyOf('a/(1 + e^(-kx + b))'), { a: 5, k, b }, between(-10, 10)).features;
       assertFeatures(features.filter((feature) => feature.kind === 'end-asymptote'), [end(0, 0, 'left'), end(0, 5, 'right')], `k = ${k}, b = ${b}`);
+    }
+  }
+});
+
+packageTest('WP5', 'however much larger the bottom of a fraction is, its asymptote is found', () => {
+  for (const a of [1, 3, 7]) {
+    for (const b of [2, 15, 40, 300, 5000]) {
+      for (const [growing, before] of [['e^x', 'left'], ['e^(-2x)', 'right'], ['10^x', 'left'], ['cosh x', null], ['e^(x^2)', null]] as const) {
+        const text = `(a*${growing} + 1)/(b*${growing} + 3)`;
+        const ends = findFeatures(bodyOf(text), { a, b }, between(-10, 10)).features.filter((feature) => feature.kind === 'end-asymptote');
+        const levelled = before === null ? [end(0, a / b, 'both')] : before === 'left' ? [end(0, 1 / 3, 'left'), end(0, a / b, 'right')] : [end(0, a / b, 'left'), end(0, 1 / 3, 'right')];
+        assertFeatures(ends, levelled, `${text} with a = ${a}, b = ${b}`);
+      }
     }
   }
 });

@@ -9,5 +9,7 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **Hearing a negative power:** `e^(-2x)` still says "open bracket" and "close bracket". Shorter wording must first be checked for clashes.
 - **A slider or π underneath:** the gradient of `1/(ax)` is written `-a/(ax)^2`. It is correct, but `-1/(ax^2)` would be nicer, as already done for numbers.
 - **0^0 as a height.** `x^x`, and `a^x` with a = 0, are given the y-intercept 1, because 0^0 counts as 1 (it must for `x^0`). True for neither curve, and rare.
-- **Roots 0.01 or 0.02 apart, each repeated two or three times, in an expanded polynomial.** The curve dips by about 1e-14 between them, which the arithmetic cannot see, so two crossings can be shown as one touch.
+- **Roots 0.05 apart or closer, each repeated two or three times, in an expanded polynomial.** The curve dips by about 1e-14 between them, which the arithmetic cannot see, so a root can be lost, misplaced, or shown as a touch.
+- **`1/ln|x|`** has a hole at 0 that is not shown. The curve gets there too slowly to be sure of it.
+- **An end asymptote of a very long expression**, with about eight added terms that each break somewhere, can be lost or false. For `|sin x|/x + 1/(x - 1) + ... + 1/(x - 7)` y = 0 is shown on the left only. The search for breaks is cut short when there are more than 8 things to search. Treating an end as "cannot tell" when that search was incomplete and found nothing for one of them should cure it.
 - **`x + sin x/x`** is not given the asymptote y = x.
