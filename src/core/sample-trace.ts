@@ -84,12 +84,12 @@ function clipped({ x, y }: Point, screen: Screen): Point {
 const isClipped = ({ x, y }: Point, screen: Screen): boolean =>
   x <= screen.lowestX || x >= screen.highestX || y <= screen.lowestY || y >= screen.highestY;
 
-function distancePx(first: Point, second: Point, screen: Screen): number {
+export function distancePx(first: Point, second: Point, screen: Screen): number {
   return Math.hypot((second.x - first.x) / screen.unitsPerPxAcross, (second.y - first.y) / screen.unitsPerPxUp);
 }
 
 /** How far, in pixels, a point is from the straight line between two others. */
-function distanceFromLinePx(point: Point, start: Point, end: Point, screen: Screen): number {
+export function distanceFromLinePx(point: Point, start: Point, end: Point, screen: Screen): number {
   const alongX = (end.x - start.x) / screen.unitsPerPxAcross;
   const alongY = (end.y - start.y) / screen.unitsPerPxUp;
   const x = (point.x - start.x) / screen.unitsPerPxAcross;
@@ -132,6 +132,14 @@ const nodeAt = (t: number, point: Point): Node => ({ t, point, next: null, isSet
 
 /** How many points may still be added to the drawing. */
 interface Budget { left: number }
+
+/** What it takes to follow one curve, the same for all of its stretches. */
+interface Tracing {
+  readonly position: Position;
+  readonly screen: Screen;
+  readonly budget: Budget;
+  readonly areBreaksAllKnown: boolean;
+}
 
 /** Points closing in on a break from the inside: each half as far from it as the one before, outermost first. */
 function approach(position: Position, screen: Screen, end: number, firstDistance: number, kind: Exclude<BreakKind, null>): readonly Node[] {
@@ -188,8 +196,10 @@ function startingNodes(position: Position, screen: Screen, stretch: Stretch): re
   return all.sort((one, other) => one.t - other.t).filter((node, index, sorted) => node.t !== sorted[index - 1]?.t);
 }
 
+interface Segment { readonly node: Node; readonly end: Node; readonly narrowestStep: number }
+
 /** Looks at the middle and the quarter points of one segment, and adds the middle if the line there is not the curve. */
-function refine(node: Node, end: Node, position: Position, screen: Screen, budget: Budget, canSplit: boolean, areBreaksAllKnown: boolean): void {
+function refine({ position, screen, budget, areBreaksAllKnown }: Tracing, { node, end }: Segment, canSplit: boolean): void {
   const at = (share: number): Point => clipped(position(node.t + share * (end.t - node.t)), screen);
   const t = node.t + 0.5 * (end.t - node.t);
   if (!(t > node.t && t < end.t)) {
@@ -220,8 +230,6 @@ function refine(node: Node, end: Node, position: Position, screen: Screen, budge
 
 interface Traced { readonly head: Node; readonly stretch: Stretch }
 
-interface Segment { readonly node: Node; readonly end: Node; readonly narrowestStep: number }
-
 /** The segments still to be looked at, along the whole curve. */
 function unfinished(traced: readonly Traced[]): readonly Segment[] {
   const segments: Segment[] = [];
@@ -237,18 +245,18 @@ function unfinished(traced: readonly Traced[]): readonly Segment[] {
  * Splits the whole curve a level at a time, so that when the points run out they have been shared along all of it. On
  * a level with more segments than points left, they are taken at even intervals and not from one end.
  */
-function refineAll(traced: readonly Traced[], position: Position, screen: Screen, budget: Budget, areBreaksAllKnown: boolean): void {
+function refineAll(traced: readonly Traced[], tracing: Tracing): void {
   for (let depth = 0; depth <= DEEPEST_SPLIT; depth += 1) {
     const segments = unfinished(traced);
-    const stride = Math.max(1, Math.ceil(segments.length / Math.max(1, budget.left)));
+    const stride = Math.max(1, Math.ceil(segments.length / Math.max(1, tracing.budget.left)));
     for (let offset = 0; offset < stride; offset += 1) {
       for (let index = offset; index < segments.length; index += stride) {
         const segment = segments[index];
         if (segment === undefined) continue;
         const { node, end, narrowestStep } = segment;
         // Where breaks may be missing a line is only drawn once checked, so there the splitting carries on.
-        const canSplit = depth < DEEPEST_SPLIT && (!areBreaksAllKnown || end.t - node.t > narrowestStep);
-        refine(node, end, position, screen, budget, canSplit, areBreaksAllKnown);
+        const canSplit = depth < DEEPEST_SPLIT && (!tracing.areBreaksAllKnown || end.t - node.t > narrowestStep);
+        refine(tracing, segment, canSplit);
       }
     }
   }
@@ -290,9 +298,9 @@ function piecesAlong(head: Node, screen: Screen, stretch: Stretch, areBreaksAllK
   return pieces;
 }
 
-/** The pieces of a curve. No piece runs across the end of a stretch. */
-export function traceStretches(position: Position, screen: Screen, stretches: readonly Stretch[], areBreaksAllKnown: boolean): readonly TracedPiece[] {
-  const budget: Budget = { left: POINT_LIMIT };
+/** The pieces of a curve, from up to so many places on it. No piece runs across the end of a stretch. */
+export function traceStretches(position: Position, screen: Screen, stretches: readonly Stretch[], areBreaksAllKnown: boolean, pointLimit = POINT_LIMIT): readonly TracedPiece[] {
+  const budget: Budget = { left: pointLimit };
   const headOf = new Map<Stretch, Node>();
   // From the middle outwards: a curve with more breaks than there are points for is then left undrawn at the sides.
   const centre = ((stretches[0]?.from ?? 0) + (stretches.at(-1)?.to ?? 0)) / 2;
@@ -309,6 +317,6 @@ export function traceStretches(position: Position, screen: Screen, stretches: re
     const head = headOf.get(stretch);
     return head === undefined ? [] : [{ head, stretch }];
   });
-  refineAll(traced, position, screen, budget, areBreaksAllKnown);
+  refineAll(traced, { position, screen, budget, areBreaksAllKnown });
   return traced.flatMap(({ head, stretch }) => piecesAlong(head, screen, stretch, areBreaksAllKnown));
 }

@@ -248,8 +248,11 @@ function follow(levels: readonly Level[], starting: readonly Look[], from: numbe
 
 // ---------- Closing in ----------
 
-/** Brent's method: the zero between two points where f has opposite signs. null if f has a gap or a pole there instead. */
-export function closeInOnZero(f: RealFunction, from: number, to: number): number | null {
+/**
+ * Brent's method: the zero between two points where f has opposite signs, to the last digit or as closely as asked.
+ * null if f has a gap or a pole there instead.
+ */
+export function closeInOnZero(f: RealFunction, from: number, to: number, largestError = 0): number | null {
   let [before, best] = [from, to];
   let [beforeValue, bestValue] = [f(from), f(to)];
   if (beforeValue === 0) return from;
@@ -269,7 +272,7 @@ export function closeInOnZero(f: RealFunction, from: number, to: number): number
       [before, best, opposite] = [best, opposite, best];
       [beforeValue, bestValue, oppositeValue] = [bestValue, oppositeValue, bestValue];
     }
-    const closeEnough = Number.EPSILON * Math.abs(best);
+    const closeEnough = largestError + Number.EPSILON * Math.abs(best);
     const half = (opposite - best) / 2;
     if (Math.abs(half) <= closeEnough || bestValue === 0) return Math.abs(bestValue) <= largest ? best : null;
     if (Math.abs(lastStep) >= closeEnough && Math.abs(beforeValue) > Math.abs(bestValue)) {

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { findZeros } from '../../src/core/analyse.ts';
 import { restrictTo } from '../../src/core/references.ts';
-import { findCrossings } from '../../src/core/sample-crossings.ts';
+import { cutIntoCells } from '../../src/core/sample-cells.ts';
+import { fieldOver } from '../../src/core/sample-field.ts';
+import { isCrowded } from '../../src/core/sample-sides.ts';
 import { screenOf, traceStretches, type Stretch } from '../../src/core/sample-trace.ts';
 import { defaultRange, sampleCartesian, sampleImplicit, sampleParametric, samplePolar, sampleRegion, sampleSideways } from '../../src/core/sample.ts';
 import type { CurvePiece, Interval, Point, Viewport } from '../../src/core/types.ts';
@@ -239,10 +242,10 @@ const areaOf = (polygons: readonly (readonly Point[])[]) =>
     return twice + point.x * next.y - next.x * point.y;
   }, 0)) / 2, 0);
 
-const regionOf = (text: string) => {
+const regionOf = (text: string, view: Viewport = VIEW) => {
   const statement = statementOf(text);
   assert.ok(statement.kind === 'region', text);
-  return sampleRegion(statement.left, statement.relation, statement.right, {}, VIEW);
+  return sampleRegion(statement.left, statement.relation, statement.right, {}, view);
 };
 
 test('regions: the true part of cut cells', () => {
@@ -359,8 +362,8 @@ test('implicit: a curve that does not cross itself gains no points', () => {
   }
 });
 
-test('implicit: saddles beyond the most crossings looked into still join the right corners', () => {
-  // Over a thousand places where the branches nearly meet, far more than are cut into smaller cells.
+test('implicit: where very many branches nearly meet, they still join the right corners', () => {
+  // Over a thousand such places, more than there is work for in the smallest cells.
   const drawn = segments(implicitOf('sin(6x) sin(6y) = 0.08'));
   const offCurve = drawn.filter(({ start, end }) => {
     const [x, y] = [(start.x + end.x) / 2, (start.y + end.y) / 2];
@@ -370,23 +373,6 @@ test('implicit: saddles beyond the most crossings looked into still join the rig
   });
   // A few long chords far from the middle are a little out. Joined the wrong way round, one in ten is.
   assert.ok(offCurve.length < drawn.length / 100, `${offCurve.length} of ${drawn.length} segments are not on the curve`);
-});
-
-/** The crossings found on a 20 by 20 grid over -10 to 10, in window units. */
-function crossingsOf(g: (x: number, y: number) => number): readonly (readonly [number, number])[] {
-  const values = Array.from({ length: 21 }, (_, row) => Array.from({ length: 21 }, (_, column) => g(column - 10, row - 10)));
-  return findCrossings((column, row) => g(column - 10, row - 10), values).map(({ column, row }) => [column - 10, row - 10]);
-}
-
-test('a crossing is where the surface is flat and the curve is there, not every flat place', () => {
-  for (const [x, y] of [[0, 0], [0.3, -2.7]] as const) {
-    const [found, ...others] = crossingsOf((across, up) => (across - x) * (up - y));
-    assert.ok(found !== undefined && others.length === 0 && Math.hypot(found[0] - x, found[1] - y) < 0.05);
-  }
-  // A circle small enough to be beside its own flat middle, and waves flat at every top with the curve close by.
-  assert.deepEqual(crossingsOf((x, y) => (x - 0.3) ** 2 + (y - 0.2) ** 2 - 1.2), []);
-  assert.deepEqual(crossingsOf((x, y) => Math.sin(x / 2) + Math.cos(y / 2) - 0.6), []);
-  assert.deepEqual(crossingsOf((x, y) => (x - y) ** 2), []);
 });
 
 test('implicit: lines crossing at a narrow angle are unbroken through the crossing', () => {
@@ -413,4 +399,179 @@ test('polar: a curve that starts at the pole, on the edge of where it has values
   const pieces = samplePolar(bodyOf('r = \u221A(\u03b8 - 1)'), {}, between(0, 3), VIEW);
   assert.deepEqual(pieces.map((piece) => piece.part), ['normal']);
   assert.deepEqual(pieces[0]?.points[0], { x: 0, y: 0 });
+});
+
+const parametricOf = (text: string, range: Interval) => {
+  const pair = statementOf(text);
+  assert.ok(pair.kind === 'parametric', text);
+  return sampleParametric(pair.x, pair.y, {}, range, VIEW);
+};
+
+test('parametric: a break of x alone also breaks the curve', () => {
+  for (const [text, range] of [['(1/t, t^2)', between(-5, 5)], ['(tan(3t), t)', between(-9, 9)]] as const) {
+    const pieces = parametricOf(text, range);
+    assertSafe(pieces, VIEW, text);
+    assert.ok(pieces.length > 1, text);
+    const across = segments(pieces).filter(({ start, end }) => Math.abs(end.x - start.x) > 10 && start.x * end.x < 0);
+    assert.deepEqual(across, [], `${text}: a line from one side of the window to the other`);
+  }
+});
+
+test('a jump where the curve still has a value on both sides is a break', () => {
+  const pieces = draw('(sin x)/|sin x|');
+  assert.equal(pieces.length, 8, 'one level piece between each multiple of pi and the next');
+  assert.deepEqual(segments(pieces).filter(({ start, end }) => start.y !== end.y), []);
+});
+
+test('a curve that falls for ever beside an asymptote is followed to the edge of the window', () => {
+  // At the bottom of the window ln x is 0.00005 from its asymptote.
+  assert.ok(Math.min(...points(draw('ln x')).map(({ y }) => y)) <= VIEW.bottom);
+  assert.ok(Math.max(...points(draw('-ln|x - 1/3|')).map(({ y }) => y)) >= VIEW.top);
+});
+
+test('polar: with too many changes of sign to find them all, each part is still marked by its own sign', () => {
+  const pieces = samplePolar(bodyOf('r = 3sin(1/\u03b8)'), {}, between(0, 1), VIEW);
+  for (let angle = 0.05; angle < 1; angle += 0.0037) {
+    const radius = 3 * Math.sin(1 / angle);
+    if (Math.abs(radius) < 0.3) continue;
+    const ofSign = pieces.filter(({ part }) => part === (radius < 0 ? 'negative-r' : 'normal'));
+    const gap = distanceFromDrawing(ofSign, radius * Math.cos(angle), radius * Math.sin(angle));
+    assert.ok(gap < 2, `angle ${angle}, r = ${radius}: ${gap} px from any part with that sign`);
+  }
+});
+
+test('parametric: the furthest points across are reached as well as the highest', () => {
+  const pieces = parametricOf('(3sin(64t), 3cos t)', FULL_TURN);
+  for (let turn = 0; turn < 128; turn += 1) {
+    const t = ((turn + 0.5) * Math.PI) / 64;
+    const gap = distanceFromDrawing(pieces, 3 * Math.sin(64 * t), 3 * Math.cos(t));
+    assert.ok(gap < 0.5, `${gap} px short at t = ${t}`);
+  }
+});
+
+test('polar: very many breaks and changes of sign stay within the point limit', () => {
+  for (const text of ['r = tan \u03b8', 'r = 3sin(50\u03b8)']) {
+    for (const furthest of [1_000, 5_000, 10_000]) assertSafe(samplePolar(bodyOf(text), {}, between(0, furthest), VIEW), VIEW, `${text} up to ${furthest}`);
+  }
+});
+
+test('findZeros says when breaks it does not know of may hide a zero', () => {
+  // The search between the breaks that were found is complete. The breaks are not.
+  assert.equal(findZeros(bodyOf('\u221a(sin(1/x))'), {}, between(0, 1)).isComplete, false);
+  assert.equal(findZeros(bodyOf('\u221a(sin x)'), {}, between(0, 1)).isComplete, true);
+});
+
+test('regions: where both sides are equal belongs to >= and <= only', () => {
+  for (const [text, area] of [
+    ['|x|/x >= 1', 200], ['|x|/x > 1', 0], ['|x|/x <= 1', 400], ['|x|/x < 1', 200], ['|x| <= x', 200], ['|x| < x', 0], ['|x| > x', 200],
+  ] as const) {
+    const { inside } = regionOf(text);
+    assert.ok(Math.abs(areaOf(inside) - area) < 0.5, `${text}: ${areaOf(inside)}, not ${area}`);
+  }
+});
+
+/** The same window a little to one side, so that no corner of a cell is on an axis. */
+const OFF_GRID: Viewport = { left: -10.0371, right: 9.9629, bottom: -9.9517, top: 10.0483, widthPx: 800, heightPx: 800 };
+
+test('regions: edges that are breaks keep their corners, on and off the grid', () => {
+  for (const view of [VIEW, OFF_GRID]) {
+    const { left, right, bottom, top } = view;
+    for (const [text, area] of [
+      ['1/(x y) > 0', right * top + left * bottom],
+      ['1/x > 1/y', right * (top - right / 2 - bottom) + left * bottom - bottom ** 2 / 2],
+      ['\u221ax + \u221ay >= 0', right * top], ['y > x/|x|', right * (top - 1) - left * (top + 1)],
+    ] as const) {
+      const { inside } = regionOf(text, view);
+      // Five square pixels at most. A corner cut off a cell is 32.
+      assert.ok(Math.abs(areaOf(inside) - area) < 5 * PIXEL ** 2, `${text}: ${areaOf(inside)}, not ${area}`);
+    }
+  }
+});
+
+test('regions: the fill stops exactly where its edge is drawn', () => {
+  for (const text of ['x^2 + y^2 < 25', 'y < 1/x', 'y < tan x', 'x y > 1', 'y^2 < x^2(x + 4)', 'x^2 + y^2 < 0.17']) {
+    const { inside, boundary } = regionOf(text);
+    const corners = new Set(inside.flat().map(({ x, y }) => `${x},${y}`));
+    const isInside = ({ x, y }: Point): boolean => Math.abs(x) < 9.9 && Math.abs(y) < 9.9;
+    const missing = points(boundary).filter((point) => isInside(point) && !corners.has(`${point.x},${point.y}`));
+    assert.deepEqual(missing, [], `${text}: points of the edge that are not on the fill`);
+  }
+});
+
+test('implicit: loops much smaller than a cell are found', () => {
+  for (const [across, up] of [[0, 0], [3.013, -2.007], [-7.49, 6.66]] as const) {
+    const radius = 1.5 * PIXEL;
+    const pieces = implicitOf(`(x - ${across})^2 + (y - ${up})^2 = ${radius ** 2}`.replaceAll('- -', '+ '));
+    assert.equal(pieces.length, 1, `a loop at (${across}, ${up})`);
+    for (const { x, y } of points(pieces)) assert.ok(Math.abs(Math.hypot(x - across, y - up) - radius) < 0.5 * PIXEL);
+  }
+});
+
+test('implicit: two lines closer than a pixel are both drawn, and circles that touch have no gap', () => {
+  const steep = implicitOf('(y - x)(y - 1.05x) = 0', OFF_GRID);
+  for (let x = -9; x <= 9; x += 0.013) {
+    for (const slope of [1, 1.05]) if (Math.abs(slope * x) < 9.9) assert.ok(distanceFromDrawing(steep, x, slope * x) <= 1, `y = ${slope}x at ${x}`);
+  }
+  for (const view of [VIEW, OFF_GRID]) {
+    const circles = implicitOf('(x^2 + y^2 - 4)((x - 4)^2 + y^2 - 4) = 0', view);
+    for (let angle = 0; angle < 6.28; angle += 0.003) {
+      const [x, y] = [2 * Math.cos(angle), 2 * Math.sin(angle)];
+      assert.ok(distanceFromDrawing(circles, x, y) <= 1 && distanceFromDrawing(circles, x + 4, y) <= 1, `at angle ${angle}`);
+    }
+  }
+});
+
+test('implicit: curves beside breaks are drawn up to them and not across', () => {
+  // Odd and even poles, the edge of a domain, and roots inside roots.
+  const heightAt: readonly (readonly [string, (x: number) => number])[] = [
+    ['y (x - 2) = 1', (x) => 1 / (x - 2)], ['y - 1/(x - 2)^2 = 0', (x) => 1 / (x - 2) ** 2], ['y - ln x = 0', Math.log],
+    ['y - 1/((x - 1)(x - 1.1)) = 0', (x) => 1 / ((x - 1) * (x - 1.1))], ['y^2 = tan x', (x) => Math.sqrt(Math.tan(x))],
+    ['\u221a(\u221ax - y) = 0.3', (x) => Math.sqrt(x) - 0.09],
+  ];
+  for (const view of [VIEW, OFF_GRID]) {
+    for (const [text, height] of heightAt) {
+      const pieces = implicitOf(text, view);
+      for (let x = -9.9; x < 9.9; x += 0.00171) {
+        const y = height(x);
+        if (Math.abs(y) < 9.9) assert.ok(distanceFromDrawing(pieces, x, y) <= 1, `${text}: nothing drawn at (${x}, ${y})`);
+      }
+    }
+  }
+  const signsOfX = implicitOf('y - 1/x^2 = 0').map((piece) => new Set(piece.points.map(({ x }) => Math.sign(x))).size);
+  assert.deepEqual(signsOfX, [1, 1]);
+});
+
+test('implicit: a curve with sharp points on lines where the equation may break is one unbroken loop', () => {
+  // Beside each axis its value is the same on both sides, and its slope is not.
+  for (const view of [...MOVED_VIEWS, OFF_GRID, { ...VIEW, left: -9.97, right: 10.03, bottom: -9.96, top: 10.04 }]) {
+    const pieces = implicitOf('x^(2/3) + y^(2/3) = 4', view);
+    assert.equal(pieces.length, 1, `window from ${view.left}`);
+    assert.equal(looseEnds(pieces, view), 0);
+  }
+});
+
+test('implicit: however fine the curve, the work and the points are limited', () => {
+  const farOut: Viewport = { left: -1e7, right: 1e7, bottom: -5e6, top: 5e6, widthPx: 3_800, heightPx: 2_100 };
+  for (const text of ['sin(x^2 + y^2) = cos(x y)', 'tan(x^2 + y^2) = tan(x y)', '1/sin x + 1/sin y = 1/sin(x y)']) {
+    const statement = statementOf(text);
+    const screen = screenOf(farOut);
+    assert.ok(statement.kind === 'implicit' && screen !== null);
+    const field = fieldOver(statement.left, statement.right, {}, screen);
+    const allowance = field.work.left;
+    field.difference.valueOf(1, 2);
+    assert.ok(field.work.left < allowance, 'every value is counted');
+    cutIntoCells(field, false);
+    assert.ok(allowance > 0 && field.work.left > -allowance, `${text}: ${allowance - field.work.left} steps where ${allowance} were left`);
+    assertSafe(implicitOf(text, farOut), farOut, text);
+  }
+});
+
+test('whether a side may be crossed more often than its ends show', () => {
+  // The values one side before, at the two ends, and one side after.
+  assert.equal(isCrowded(4, 3, 2, 1), false, 'heading for 0 a good way off');
+  assert.equal(isCrowded(5, 1, 1, 5), true, 'both ends fall steeply towards 0');
+  assert.equal(isCrowded(1, 2, 2, 1), false, 'both ends rise away from 0');
+  assert.equal(isCrowded(-5, -1, -1, -5), true, 'the same below 0');
+  assert.equal(isCrowded(3, 1, -1, -3), false, 'a straight line crosses once');
+  assert.equal(isCrowded(9, 1, -1, -9), true, 'it may have crossed, come back and crossed again');
 });

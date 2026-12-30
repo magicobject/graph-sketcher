@@ -4,7 +4,7 @@ import { containsVariable, differentiate, isGivenUp } from './differentiate.ts';
 import { compile } from './evaluate.ts';
 import { findZeros } from './analyse.ts';
 import { substituteParameters } from './references.ts';
-import { screenOf, traceStretches, type BreakKind, type Position, type Screen, type Stretch, type TracedPiece } from './sample-trace.ts';
+import { POINT_LIMIT, screenOf, traceStretches, type BreakKind, type Position, type Screen, type Stretch, type TracedPiece } from './sample-trace.ts';
 import { findTroubleSpots, type TroubleKind } from './trouble-spots.ts';
 import { innerParts } from './trouble-spots-reading.ts';
 import type { AngleUnit, CurvePiece, Expr, Interval, ParameterValues, Point, RealFunction, VariableName, Viewport } from './types.ts';
@@ -83,8 +83,21 @@ function gradientOf(expr: Expr, variable: VariableName, parameters: ParameterVal
   return isGivenUp(derivative) ? null : compile(derivative, variable, {});
 }
 
+interface StretchPlan {
+  readonly range: Interval;
+  /** In order. */
+  readonly cuts: readonly Cut[];
+  /** Places that must be looked at, such as corners. */
+  readonly seeds: readonly number[];
+  /** The gradients of the coordinates, whose changes of sign are more places to look at. */
+  readonly gradients: readonly (RealFunction | null)[];
+  /** How many points a stretch of this width starts with. */
+  readonly countFor: (width: number) => number;
+  readonly narrowestStep: number;
+}
+
 /** One stretch between each pair of neighbouring cuts, the ends of the range included. */
-function stretchesBetween(range: Interval, cuts: readonly Cut[], countFor: (width: number) => number, gradients: readonly (RealFunction | null)[], extraSeeds: readonly number[], narrowestStep = 0): readonly Stretch[] {
+function stretchesBetween({ range, cuts, seeds: knownSeeds, gradients, countFor, narrowestStep }: StretchPlan): readonly Stretch[] {
   const kindByPlace = new Map(cuts.map(({ t, kind }) => [t, kind]));
   const kindAt = (t: number): BreakKind => kindByPlace.get(t) ?? null;
   const inside = cuts.map(({ t }) => t).filter((t) => t > range.from && t < range.to);
@@ -96,21 +109,34 @@ function stretchesBetween(range: Interval, cuts: readonly Cut[], countFor: (widt
     const placeCount = Math.min(startCount * PEAK_PLACES_PER_POINT, Math.ceil(MOST_PEAK_PLACES / (edges.length - 1)));
     const places = Array.from({ length: placeCount }, (_, step) => from + ((to - from) * (step + 0.5)) / placeCount);
     const peaks = gradients.flatMap((gradient) => (gradient === null ? [] : peaksBetween(gradient, places)));
-    const seeds = [...extraSeeds, ...peaks].filter((t) => t > from && t < to);
+    const seeds = [...knownSeeds, ...peaks].filter((t) => t > from && t < to);
     return { from, to, fromKind: kindAt(from), toKind: kindAt(to), startCount, seeds, narrowestStep, isNegativeR: () => false };
   });
 }
 
-const asPieces = (traced: readonly TracedPiece[]): readonly CurvePiece[] =>
-  traced.map(({ points, isNegativeR }) => ({ points, part: isNegativeR ? 'negative-r' : 'normal' }));
+/** The pieces of a curve, within the point limit. */
+function tracedPieces(position: Position, screen: Screen, stretches: readonly Stretch[], areBreaksAllKnown: boolean): readonly CurvePiece[] {
+  const traceWithin = (pointLimit: number): readonly TracedPiece[] => traceStretches(position, screen, stretches, areBreaksAllKnown, pointLimit);
+  let traced = traceWithin(POINT_LIMIT);
+  // Two pieces that meet both have the point where they do, so half as many places can never be too many points.
+  if (traced.reduce((sum, { points }) => sum + points.length, 0) > POINT_LIMIT) traced = traceWithin(POINT_LIMIT / 2);
+  return traced.map(({ points, isNegativeR }) => ({ points, part: isNegativeR ? 'negative-r' : 'normal' }));
+}
 
 /** The curve second = expr(first) across the window, with first along the screen. */
 function sampleAlong(expr: Expr, variable: VariableName, parameters: ParameterValues, screen: Screen): readonly CurvePiece[] {
   const range: Interval = { from: screen.view.left, to: screen.view.right, includesFrom: true, includesTo: true };
   const { cuts, smooth, isComplete } = spotsIn([expr], parameters, range);
   const f = compile(expr, variable, parameters);
-  const stretches = stretchesBetween(range, cuts, () => STARTING_POINTS, [gradientOf(expr, variable, parameters)], smooth, NARROWEST_SPLIT_PX * screen.unitsPerPxAcross);
-  return asPieces(traceStretches((x) => ({ x, y: f(x) }), screen, stretches, isComplete));
+  const stretches = stretchesBetween({
+    range,
+    cuts,
+    seeds: smooth,
+    gradients: [gradientOf(expr, variable, parameters)],
+    countFor: () => STARTING_POINTS,
+    narrowestStep: NARROWEST_SPLIT_PX * screen.unitsPerPxAcross,
+  });
+  return tracedPieces((x) => ({ x, y: f(x) }), screen, stretches, isComplete);
 }
 
 /** y = expr as unbroken pieces. Never joins across an asymptote or a gap (spec 2.6). */
@@ -179,13 +205,13 @@ export function samplePolar(expr: Expr, parameters: ParameterValues, range: Inte
   if (screen === null || !isDrawableRange(range)) return [];
   const { cuts, smooth, isComplete } = spotsIn([expr], parameters, range);
   const radiusAt = compile(expr, 'theta', parameters);
-  const gradient = gradientOf(expr, 'theta', parameters);
+  const gradients = [gradientOf(expr, 'theta', parameters)];
   const zeros = findZeros(expr, parameters, range);
   // Where r reaches 0 at a break, the break already ends the piece.
   const breaks = new Set(cuts.map(({ t }) => t));
   const signChanges = zeros.zeros.filter(({ x, changesSign }) => changesSign && !breaks.has(x)).map(({ x }) => ({ t: x, kind: 'zero' as const }));
   const allCuts = [...cuts, ...signChanges].sort((first, second) => first.t - second.t);
-  const stretches = stretchesBetween(range, allCuts, angleCount(range), [gradient], smooth).map((stretch) => {
+  const stretches = stretchesBetween({ range, cuts: allCuts, seeds: smooth, gradients, countFor: angleCount(range), narrowestStep: 0 }).map((stretch) => {
     // Between two changes of sign r keeps one sign. It may touch 0, so more than one angle is asked.
     const width = stretch.to - stretch.from;
     const isMostlyNegative = SIGN_PROBE_SHARES.filter((share) => radiusAt(stretch.from + share * width) < 0).length > 1;
@@ -195,7 +221,7 @@ export function samplePolar(expr: Expr, parameters: ParameterValues, range: Inte
     const radius = radiusAt(angle);
     return { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
   };
-  return asPieces(traceStretches(position, screen, stretches, isComplete));
+  return tracedPieces(position, screen, stretches, isComplete);
 }
 
 export function sampleParametric(x: Expr, y: Expr, parameters: ParameterValues, range: Interval, view: Viewport): readonly CurvePiece[] {
@@ -205,7 +231,7 @@ export function sampleParametric(x: Expr, y: Expr, parameters: ParameterValues, 
   const xAt = compile(x, 't', parameters);
   const yAt = compile(y, 't', parameters);
   const gradients = [gradientOf(x, 't', parameters), gradientOf(y, 't', parameters)];
-  const stretches = stretchesBetween(range, cuts, angleCount(range), gradients, smooth);
+  const stretches = stretchesBetween({ range, cuts, seeds: smooth, gradients, countFor: angleCount(range), narrowestStep: 0 });
   const position: Position = (t): Point => ({ x: xAt(t), y: yAt(t) });
-  return asPieces(traceStretches(position, screen, stretches, isComplete));
+  return tracedPieces(position, screen, stretches, isComplete);
 }
