@@ -249,6 +249,8 @@ packageTest('WP8', 'an edge that the curve only comes close to is still left out
   // ln has no value at 0, so neither do these, though the curve comes to a height there.
   for (const [text, from, to] of [['x ln x', 0, 0.3], ['(5 - x^2)ln(5 - x^2)', 2.2, 3], ['√(5 - x^2)ln(5 - x^2)', 2.23, 3]] as const) {
     const ends = piecesAndValues(text, from, to).map(({ values }) => [values.at(-1)?.to, values.at(-1)?.includesTo]);
+    // The last one may say "can't tell": it comes to 0 too slowly.
+    assert.ok(ends.length > 0 || text.startsWith('√'), `${text} has pieces`);
     assert.ok(ends.every(([height, isTaken]) => height !== 0 || isTaken === false), `${text} never takes the value 0`);
   }
   for (const { piece, values } of piecesAndValues('1/√(5 - x^2)', -10, 10)) {
