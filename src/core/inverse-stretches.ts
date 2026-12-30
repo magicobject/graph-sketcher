@@ -2,9 +2,12 @@
 // Where anything could have been missed the answer is null: a stretch is never called one-to-one without being sure.
 import { canSearchAllOf, scanForZeros } from './find-zeros-scan.ts';
 import { approachOf } from './trouble-spots-limit.ts';
-import { surveyOf, type Spot, type Survey } from './trouble-spots-survey.ts';
+import { breaksAlong, surveyOf, type Height, type Spot, type Survey } from './trouble-spots-survey.ts';
+import { findEndAsymptotes, tidied } from './analyse-ends.ts';
 import type { CurveLevel } from './find-zeros-levels.ts';
-import type { Expr, Interval, ParameterValues } from './types.ts';
+import type { Expr, Feature, Interval, ParameterValues } from './types.ts';
+
+type EndAsymptote = Extract<Feature, { kind: 'end-asymptote' }>;
 
 /** The same allowance of work as the search for features. */
 const SEARCH_WORK = 20_000_000;
@@ -15,6 +18,14 @@ const NARROWEST_FLAT = 1e-9;
 const SAMPLES_ACROSS = 24;
 const LOOK_CLOSEST = 1e-12;
 const LOOK_CLOSEST_AT_ZERO = 1e-100;
+/** A height worked out by coming up to it must be known at least this well, for its size, to be given at all. */
+const MOST_ERROR_TO_SNAP = 1e-6;
+const MOST_ERROR_IN_HEIGHT = 1e-9;
+/** A curve has settled on an end asymptote when it is this close to it, here and further out (spec 2.7). */
+const SETTLED = 1e-9;
+const FURTHER_OUT = [0, 1.37, 3.91];
+/** Poles and gaps are looked for this far out before the ends of the curve are judged, as for features. */
+const FURTHEST_BREAK = 1e12;
 
 /** One end of the y-values of a stretch. */
 export interface End {
@@ -49,21 +60,28 @@ export function samplesBetween(from: number, to: number, count: number): readonl
   return [...spread, ...crowded].filter((x) => x > from && x < to).sort((first, second) => first - second);
 }
 
-/** null when the samples both rise and fall, so something between them was missed. */
+/**
+ * null when it cannot be told: the samples both rise and fall, so something between them was missed, or they show
+ * no movement and too few of them have a value to call it level.
+ */
 function directionOf(curve: CurveLevel, from: number, to: number): 'rising' | 'falling' | 'level' | null {
   let highest = { value: -Infinity, error: 0 };
   let lowest = { value: Infinity, error: 0 };
   let rises = false;
   let falls = false;
-  for (const x of samplesBetween(from, to, SAMPLES_ACROSS)) {
+  let valued = 0;
+  const samples = samplesBetween(from, to, SAMPLES_ACROSS);
+  for (const x of samples) {
     const { value, error, gap } = curve.read(x, 0);
     if (gap !== null) continue;
+    valued += 1;
     rises ||= value - lowest.value > 2 * (error + lowest.error);
     falls ||= highest.value - value > 2 * (error + highest.error);
     if (value > highest.value) highest = { value, error };
     if (value < lowest.value) lowest = { value, error };
   }
   if (rises && falls) return null;
+  if (!rises && !falls && valued < samples.length / 2) return null;
   return rises ? 'rising' : falls ? 'falling' : 'level';
 }
 
@@ -75,6 +93,24 @@ function ownEnd(curve: CurveLevel, x: number): End | null {
 /** A curve that has stopped moving before its end, as tanh has by 100, is only getting close to the value there. */
 function withoutSettled(end: End, curve: CurveLevel, x: number, inward: number): End {
   return end.attainedAt !== null && curve.valueAt(x + inward) === end.value ? { ...end, attainedAt: null } : end;
+}
+
+/** The height found by coming up to a point, or null if it is not known well enough, as where a curve only creeps. */
+function vouchedHeight(height: number, heightError: number): Height | null {
+  const size = Math.max(1, Math.abs(height));
+  if (heightError > MOST_ERROR_TO_SNAP * size) return null;
+  const snapped = tidied({ value: height, error: heightError });
+  return snapped.error <= MOST_ERROR_IN_HEIGHT * size ? snapped : null;
+}
+
+/** The height of the end asymptote the curve has settled on by x, going the way given, if it has. */
+function settledHeight(curve: CurveLevel, asymptotes: readonly EndAsymptote[], x: number, way: 1 | -1): number | null {
+  const side = way === 1 ? 'right' : 'left';
+  const level = asymptotes.find((line) => line.gradient === 0 && (line.side === side || line.side === 'both'));
+  if (level === undefined) return null;
+  const isThere = (further: number): boolean =>
+    Math.abs(curve.valueAt(x + way * further) - level.intercept) <= SETTLED * Math.max(1, Math.abs(level.intercept));
+  return FURTHER_OUT.every(isThere) ? level.intercept : null;
 }
 
 /** What the curve comes to at x from one side. null when that cannot be told. */
@@ -93,8 +129,9 @@ function endAt(curve: CurveLevel, spot: Spot | undefined, x: number, side: 1 | -
     case 'grows': return { value: approach.direction * Infinity, error: 0, attainedAt: null };
     case 'settles': {
       const own = ownEnd(curve, x);
-      const isOwn = own !== null && Math.abs(own.value - approach.height) <= 4 * (own.error + approach.heightError);
-      return isOwn ? own : { value: approach.height, error: approach.heightError, attainedAt: null };
+      if (own !== null && Math.abs(own.value - approach.height) <= 4 * (own.error + approach.heightError)) return own;
+      const height = vouchedHeight(approach.height, approach.heightError);
+      return height && { ...height, attainedAt: null };
     }
     case 'no-values':
     case 'unclear': return null;
@@ -105,12 +142,17 @@ function endAt(curve: CurveLevel, spot: Spot | undefined, x: number, side: 1 | -
   }
 }
 
-function stretchBetween(survey: Survey, curve: CurveLevel, from: number, to: number): Stretch | null {
+function stretchBetween(survey: Survey, curve: CurveLevel, asymptotes: () => readonly EndAsymptote[], from: number, to: number): Stretch | null {
   const direction = directionOf(curve, from, to);
   if (direction === null) return null;
   const spotAt = (x: number): Spot | undefined => survey.spots.find((spot) => isSamePlace(x, spot.x));
-  const first = endAt(curve, spotAt(from), from, 1, to - from, direction);
-  const last = endAt(curve, spotAt(to), to, -1, to - from, direction);
+  /** way: the way out of the stretch at this end. */
+  const settledAt = (x: number, way: 1 | -1): End | null => {
+    const height = direction === 'level' || spotAt(x)?.kind === 'asymptote' ? null : settledHeight(curve, asymptotes(), x, way);
+    return height === null ? null : { value: height, error: 0, attainedAt: null };
+  };
+  const first = settledAt(from, -1) ?? endAt(curve, spotAt(from), from, 1, to - from, direction);
+  const last = settledAt(to, 1) ?? endAt(curve, spotAt(to), to, -1, to - from, direction);
   if (first === null || last === null) return null;
   const isFalling = first.value > last.value;
   return { from, to, direction, low: isFalling ? last : first, high: isFalling ? first : last };
@@ -129,12 +171,16 @@ export function analyseStretches(expr: Expr, parameters: ParameterValues, range:
   const inside = [...survey.cuts, ...turns].filter((x) => x > from && x < to && !isSamePlace(x, from) && !isSamePlace(x, to));
   const edges = [from, ...inside.sort((first, second) => first - second), to];
 
+  // Only looked for if an end needs them.
+  let found: readonly EndAsymptote[] | undefined;
+  const asymptotes = (): readonly EndAsymptote[] => (found ??= findEndAsymptotes(curve, breaksAlong(curve.expr, survey.variable, FURTHEST_BREAK)).asymptotes);
+
   const stretches: Stretch[] = [];
   for (const [index, end] of edges.slice(1).entries()) {
     const start = edges[index] ?? end;
     const middle = (start + end) / 2;
     if (isSamePlace(start, end) || !survey.valued.some((valued) => valued.from <= middle && middle <= valued.to)) continue;
-    const stretch = stretchBetween(survey, curve, start, end);
+    const stretch = stretchBetween(survey, curve, asymptotes, start, end);
     if (stretch === null) return null;
     if (stretch.direction !== 'level' || end - start > NARROWEST_FLAT) stretches.push(stretch);
   }

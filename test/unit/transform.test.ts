@@ -68,18 +68,18 @@ const y = (factor: number): TransformStep => ({ kind: 'stretch-y', factor });
 
 const NOTATION: readonly (readonly [TransformStep, string])[] = [
   [x(1), 'y = f(x)'], [x(-1), 'y = f(-x)'], [x(-2), 'y = f(-x/2)'], [x(-0.5), 'y = f(-2x)'], [x(-2 / 3), 'y = f(-3x/2)'], [x(Math.PI), 'y = f(x/\u03c0)'],
-  [x(Math.PI / 2), 'y = f(2x/\u03c0)'], [x(1 / 500), 'y = f(500x)'], [x(1.2345), 'y = f(0.81x)'], [x(-1.2345), 'y = f(-0.81x)'],
+  [x(Math.PI / 2), 'y = f(2x/\u03c0)'], [x(1 / 500), 'y = f(500x)'], [x(1.23456789), 'y = f(0.810x)'], [x(-1.23456789), 'y = f(-0.810x)'], [x(1.2345), 'y = f(x/1.2345)'],
   [y(1), 'y = f(x)'], [y(-1), 'y = -f(x)'], [y(-2), 'y = -2f(x)'], [y(-0.5), 'y = -(1/2)f(x)'], [y(Math.PI), 'y = \u03c0f(x)'],
-  [y(2 * Math.sqrt(3)), 'y = (2\u221a3)f(x)'], [y(1.2345), 'y = 1.23f(x)'],
-  [{ kind: 'translate', right: Math.PI / 6, up: 0 }, 'y = f(x - \u03c0/6)'], [{ kind: 'translate', right: -1.2345, up: 0 }, 'y = f(x + 1.23)'],
+  [y(2 * Math.sqrt(3)), 'y = (2\u221a3)f(x)'], [y(1.23456789), 'y = 1.23f(x)'],
+  [{ kind: 'translate', right: Math.PI / 6, up: 0 }, 'y = f(x - \u03c0/6)'], [{ kind: 'translate', right: -1.23456789, up: 0 }, 'y = f(x + 1.23)'],
 ];
 
 test('notation for whole, fractional, negative and inexact factors', () => {
   for (const [step, notation] of NOTATION) assert.equal(describeStep(step).notation, notation);
 });
 
-test('a distance too small for two decimal places is not called 0', () => {
-  assert.equal(describeStep({ kind: 'translate', right: 0.0012345, up: 0 }).words, 'Translation 0.0012 units right');
+test('a distance that is neither exact nor short has 3 figures, and says it is rounded', () => {
+  assert.equal(describeStep({ kind: 'translate', right: 0.0012345, up: 0 }).words, 'Translation \u2248 0.00123 units right');
 });
 
 test('a point that disappears, including a root that rounding has left just off 0', () => {

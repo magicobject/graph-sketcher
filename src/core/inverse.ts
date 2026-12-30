@@ -25,8 +25,9 @@ export interface OneToOnePieces {
 
 /** How far apart two heights may be and still be one height. An infinity is only itself. */
 function slackBetween(first: End, second: End): number {
+  // No floor: cosech(3x) comes to 1.9e-13 on one side and -1.9e-13 on the other, and those are two heights.
   const size = Number.isFinite(second.value) ? Math.abs(second.value) : 0;
-  return 4 * (first.error + second.error) + 1e-12 * Math.max(1, size);
+  return 4 * (first.error + second.error + Number.EPSILON * size);
 }
 
 /** Whether two ends, one the bottom of some values and one the top of others, leave a y-value in common. */

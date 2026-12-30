@@ -1,6 +1,6 @@
 // Transformations of y = f(x) (spec 2.9). Each step acts on the graph as it is after the steps before it.
 import { simplify } from './differentiate.ts';
-import { exactNumberExpr, exactUnlessLost } from './exact-number.ts';
+import { exactNumberExpr, writtenNumber } from './exact-number.ts';
 import { toPlainText } from './format.ts';
 import { substituteForX } from './references.ts';
 import type { BinaryOperator, Expr, Point, StepDescription, TransformStep } from './types.ts';
@@ -65,22 +65,28 @@ export function movePoint(point: Point, step: TransformStep): Point | null {
   return moved !== null && Number.isFinite(moved.x) && Number.isFinite(moved.y) ? moved : null;
 }
 
-/** A number in words: its exact form, or else 2 decimal places (2 figures if that would show nothing). */
-function numberText(value: number): string {
-  const exact = exactUnlessLost(value);
-  if (exact !== null) return exact.text;
-  const rounded = value.toFixed(2);
-  return Number(rounded) === 0 ? value.toPrecision(2) : rounded;
+/** To 3 significant figures, keeping the noughts that are figures. */
+function threeFigures(value: number): string {
+  const figures = value.toPrecision(3);
+  return figures.includes('e') ? String(Number(figures)) : figures;
+}
+
+/** A number as notation shows it, and as words do: with a sign that says it has been rounded. */
+function numberText(value: number): { readonly inNotation: string; readonly inWords: string } {
+  const written = writtenNumber(value);
+  if (written !== null) return { inNotation: written.text, inWords: written.text };
+  const rounded = threeFigures(value);
+  return { inNotation: rounded, inWords: `\u2248 ${rounded}` };
 }
 
 const unitsOf = (distance: number): string => {
-  const written = numberText(Math.abs(distance));
+  const written = numberText(Math.abs(distance)).inWords;
   return `${written} ${written === '1' ? 'unit' : 'units'}`;
 };
 
 function describeTranslation(right: number, up: number): StepDescription {
-  const inside = right === 0 ? 'x' : `x ${right > 0 ? '-' : '+'} ${numberText(Math.abs(right))}`;
-  const after = up === 0 ? '' : ` ${up > 0 ? '+' : '-'} ${numberText(Math.abs(up))}`;
+  const inside = right === 0 ? 'x' : `x ${right > 0 ? '-' : '+'} ${numberText(Math.abs(right)).inNotation}`;
+  const after = up === 0 ? '' : ` ${up > 0 ? '+' : '-'} ${numberText(Math.abs(up)).inNotation}`;
   const moves = [
     ...(right === 0 ? [] : [`${unitsOf(right)} ${right > 0 ? 'right' : 'left'}`]),
     ...(up === 0 ? [] : [`${unitsOf(up)} ${up > 0 ? 'up' : 'down'}`]),
@@ -88,18 +94,32 @@ function describeTranslation(right: number, up: number): StepDescription {
   return { notation: `y = f(${inside})${after}`, words: `Translation ${moves.length === 0 ? unitsOf(0) : moves.join(' and ')}` };
 }
 
+/** x divided by an exact factor. Dividing by 1/e is written as multiplying by e. */
+function dividedByExact(factor: Expr): Expr {
+  if (factor.kind === 'negate') return negate(dividedByExact(factor.operand));
+  if (factor.kind === 'binary' && factor.operator === 'divide' && factor.right.kind !== 'number') {
+    return binary('divide', binary('multiply', factor.right, X), factor.left);
+  }
+  return binary('divide', X, factor);
+}
+
 /** What goes inside f( ) for a stretch in x: x divided by the factor. */
 function stretchedArgument(factor: number): string {
-  const exact = exactUnlessLost(factor);
-  if (exact !== null) return toPlainText(simplify(binary('divide', X, exact.expr)));
-  const reciprocal = exactUnlessLost(1 / factor);
+  const written = writtenNumber(factor);
+  if (written !== null && !written.isDecimal) return toPlainText(simplify(dividedByExact(written.expr)));
+  const reciprocal = writtenNumber(1 / factor);
+  if (written !== null) {
+    // 0.005 is f(200x), but 0.37 stays underneath.
+    const isWhole = reciprocal !== null && Number.isInteger(Number(reciprocal.text));
+    return toPlainText(simplify(isWhole ? binary('multiply', reciprocal.expr, X) : binary('divide', X, written.expr)));
+  }
   if (reciprocal !== null) return toPlainText(simplify(binary('multiply', reciprocal.expr, X)));
-  return `${numberText(1 / factor)}x`;
+  return `${threeFigures(1 / factor)}x`;
 }
 
 /** What is written in front of f(x) for a stretch in y. Anything but a plain number, \u03c0 or e is bracketed. */
 function coefficientText(factor: number): string {
-  const size = numberText(Math.abs(factor));
+  const size = numberText(Math.abs(factor)).inNotation;
   const sign = factor < 0 ? '-' : '';
   if (size === '1') return sign;
   return /^(\d+(\.\d+)?|\u03c0|e)$/.test(size) ? `${sign}${size}` : `${sign}(${size})`;
@@ -108,8 +128,8 @@ function coefficientText(factor: number): string {
 export function describeStep(step: TransformStep): StepDescription {
   switch (step.kind) {
     case 'translate': return describeTranslation(step.right, step.up);
-    case 'stretch-x': return { notation: `y = f(${stretchedArgument(step.factor)})`, words: `Stretch parallel to the x-axis, scale factor ${numberText(step.factor)}` };
-    case 'stretch-y': return { notation: `y = ${coefficientText(step.factor)}f(x)`, words: `Stretch parallel to the y-axis, scale factor ${numberText(step.factor)}` };
+    case 'stretch-x': return { notation: `y = f(${stretchedArgument(step.factor)})`, words: `Stretch parallel to the x-axis, scale factor ${numberText(step.factor).inWords}` };
+    case 'stretch-y': return { notation: `y = ${coefficientText(step.factor)}f(x)`, words: `Stretch parallel to the y-axis, scale factor ${numberText(step.factor).inWords}` };
     case 'reflect-in-x-axis': return { notation: 'y = -f(x)', words: 'Reflection in the x-axis' };
     case 'reflect-in-y-axis': return { notation: 'y = f(-x)', words: 'Reflection in the y-axis' };
     case 'modulus-of-output': return { notation: 'y = |f(x)|', words: 'The parts below the x-axis are reflected in it' };

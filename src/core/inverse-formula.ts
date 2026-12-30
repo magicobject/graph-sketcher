@@ -1,7 +1,8 @@
 // The ways an inverse might be written (spec 2.9, steps 1 to 3). None is trusted until inverse.ts has checked it.
 import { compile } from './evaluate.ts';
 import { toPlainText } from './format.ts';
-import { exactNumberExpr, exactUnlessLost } from './exact-number.ts';
+import { exactUnlessLost, writtenNumber } from './exact-number.ts';
+import { amountOf, difference, isZero, minus, over, sum, times, valueOf, type Amount } from './inverse-fractions.ts';
 import { writtenFractionOf } from './differentiate.ts';
 import { innerParts } from './trouble-spots-reading.ts';
 import type { AngleUnit, BinaryOperator, Expr, FunctionName, MachineStep, ParameterValues } from './types.ts';
@@ -34,9 +35,13 @@ const subtract = (left: Expr, right: Expr): Expr => binary('subtract', left, rig
 const multiply = (left: Expr, right: Expr): Expr => binary('multiply', left, right);
 const divide = (left: Expr, right: Expr): Expr => binary('divide', left, right);
 const power = (base: Expr, exponent: Expr): Expr => binary('power', base, exponent);
-const negate = (operand: Expr): Expr => ({ kind: 'negate', operand });
+/** -(a - b) is written b - a. */
+const negate = (operand: Expr): Expr =>
+  operand.kind === 'binary' && operand.operator === 'subtract' ? { ...operand, left: operand.right, right: operand.left } : { kind: 'negate', operand };
 const call = (name: FunctionName, argument: Expr): Expr => ({ kind: 'call', name, argument });
 const rootOf = (argument: Expr, degree: number): Expr => ({ kind: 'root', degree, argument });
+/** An even power of -a is that of a. */
+const raised = (base: Expr, exponent: number): Expr => power(base.kind === 'negate' && exponent % 2 === 0 ? base.operand : base, numberExpr(exponent));
 
 const step = (does: string, undoneBy: string): MachineStep => ({ does, undoneBy });
 const oneAnswer = (inside: Expr): readonly Branch[] => [{ inside, isOnlyAnswer: true }];
@@ -69,6 +74,14 @@ function powerName(exponent: number): string {
 
 const logWords = (base: string): MachineStep => step(`log to base ${base}`, `${base} to the power of it`);
 
+/** 1 over the exponent: bottom over top, with no 1 left underneath. top is NaN for an exponent that is no fraction. */
+function undoneExponent(exponent: Expr, value: number, top: number, bottom: number): Expr {
+  if (Number.isNaN(top)) return exactUnlessLost(1 / value)?.expr ?? divide(numberExpr(1), exponent);
+  const size = Math.abs(top);
+  const unsigned = size === 1 ? numberExpr(bottom) : divide(numberExpr(bottom), numberExpr(size));
+  return top < 0 ? { kind: 'negate', operand: unsigned } : unsigned;
+}
+
 /** u to a power that has no x in it. */
 function undoPower(base: Expr, exponent: Expr, parameters: ParameterValues): Undoing {
   const value = compile(exponent, 'x', parameters)(0);
@@ -81,7 +94,7 @@ function undoPower(base: Expr, exponent: Expr, parameters: ParameterValues): Und
 
   if (bottom === 1 && Math.abs(top) >= 2) {
     const size = Math.abs(top);
-    const words = top < 0 ? step(`raise to the power ${name}`, `take the ${ordinal(size)} root of 1 over it`) : step(powerName(size), size > 3 ? `take the ${ordinal(size)} root` : rootName(size));
+    const words = top < 0 ? step(`raise to the power ${name}`, `${rootName(size)} of 1 over it`) : step(powerName(size), size > 3 ? `take the ${ordinal(size)} root` : rootName(size));
     return {
       inner: base,
       words,
@@ -91,9 +104,8 @@ function undoPower(base: Expr, exponent: Expr, parameters: ParameterValues): Und
       },
     };
   }
-  if (top === 1 && bottom >= 2) return { inner: base, words: step(rootName(bottom), powerName(bottom)), branches: (out) => oneAnswer(power(out, numberExpr(bottom))) };
-  const reciprocal = exactUnlessLost(1 / value)?.expr ?? divide(numberExpr(1), exponent);
-  const undone = Number.isNaN(top) ? reciprocal : divide(numberExpr(top < 0 ? -bottom : bottom), numberExpr(Math.abs(top)));
+  if (top === 1 && bottom >= 2) return { inner: base, words: step(rootName(bottom), powerName(bottom)), branches: (out) => oneAnswer(raised(out, bottom)) };
+  const undone = undoneExponent(exponent, value, top, bottom);
   return {
     inner: base,
     words: step(`raise to the power ${name}`, `raise to the power ${toPlainText(undone)}`),
@@ -220,7 +232,7 @@ function undoingOf(expr: Expr, unit: AngleUnit, parameters: ParameterValues): Un
     case 'log': return undoLog(expr.base, expr.argument);
     case 'root': {
       const { degree } = expr;
-      return { inner: expr.argument, words: step(rootName(degree), powerName(degree)), branches: (out) => oneAnswer(power(out, numberExpr(degree))) };
+      return { inner: expr.argument, words: step(rootName(degree), powerName(degree)), branches: (out) => oneAnswer(raised(out, degree)) };
     }
     case 'number':
     case 'constant':
@@ -256,45 +268,68 @@ function* undone(expr: Expr, out: Expr, machine: readonly MachineStep[] | null, 
 // ---------- Steps 2 and 3: the forms where x is written more than once ----------
 
 /** Coefficients from the constant term up, to degree 2. */
-type Polynomial = readonly [number, number, number];
+type Polynomial = readonly [Amount, Amount, Amount];
 /** (a x + b) / (c x + d) */
-interface Ratio { readonly a: number; readonly b: number; readonly c: number; readonly d: number }
+interface Ratio { readonly a: Amount; readonly b: Amount; readonly c: Amount; readonly d: Amount }
 
-const constantOf = (expr: Expr, parameters: ParameterValues): number | null => (countOfX(expr) === 0 ? compile(expr, 'x', parameters)(0) : null);
-const mapped = ([p0, p1, p2]: Polynomial, each: (value: number) => number): Polynomial => [each(p0), each(p1), each(p2)];
-const degreeOf = ([, p1, p2]: Polynomial): number => (p2 !== 0 ? 2 : p1 !== 0 ? 1 : 0);
+const NONE = amountOf(0);
+const UNIT = amountOf(1);
+
+const constantOf = (expr: Expr, parameters: ParameterValues): Amount | null => (countOfX(expr) === 0 ? amountOf(compile(expr, 'x', parameters)(0)) : null);
+const mapped = ([p0, p1, p2]: Polynomial, each: (amount: Amount) => Amount): Polynomial => [each(p0), each(p1), each(p2)];
+const degreeOf = ([, p1, p2]: Polynomial): number => (!isZero(p2) ? 2 : !isZero(p1) ? 1 : 0);
 
 function product(first: Polynomial, second: Polynomial): Polynomial | null {
   if (degreeOf(first) + degreeOf(second) > 2) return null;
-  return [first[0] * second[0], first[0] * second[1] + first[1] * second[0], first[0] * second[2] + first[1] * second[1] + first[2] * second[0]];
+  return [
+    times(first[0], second[0]),
+    sum(times(first[0], second[1]), times(first[1], second[0])),
+    sum(sum(times(first[0], second[2]), times(first[1], second[1])), times(first[2], second[0])),
+  ];
 }
 
 /** The expression as a polynomial in x of degree 2 or less, or null. */
 function polynomialOf(expr: Expr, parameters: ParameterValues): Polynomial | null {
   const constant = constantOf(expr, parameters);
-  if (constant !== null) return [constant, 0, 0];
+  if (constant !== null) return [constant, NONE, NONE];
   switch (expr.kind) {
-    case 'variable': return [0, 1, 0];
+    case 'variable': return [NONE, UNIT, NONE];
     case 'restrict': return polynomialOf(expr.operand, parameters);
     case 'negate': {
       const operand = polynomialOf(expr.operand, parameters);
-      return operand && mapped(operand, (value) => -value);
+      return operand && mapped(operand, minus);
     }
     case 'binary': {
       const left = polynomialOf(expr.left, parameters);
       const right = polynomialOf(expr.right, parameters);
-      if (left === null) return null;
+      if (left === null || right === null) return null;
       if (expr.operator === 'power') {
-        if (right === null || degreeOf(right) !== 0 || (right[0] !== 1 && right[0] !== 2)) return null;
-        return right[0] === 1 ? left : product(left, left);
+        const exponent = degreeOf(right) === 0 ? valueOf(right[0]) : NaN;
+        return exponent === 1 ? left : exponent === 2 ? product(left, left) : null;
       }
-      if (right === null) return null;
-      if (expr.operator === 'add') return [left[0] + right[0], left[1] + right[1], left[2] + right[2]];
-      if (expr.operator === 'subtract') return [left[0] - right[0], left[1] - right[1], left[2] - right[2]];
+      if (expr.operator === 'add') return [sum(left[0], right[0]), sum(left[1], right[1]), sum(left[2], right[2])];
+      if (expr.operator === 'subtract') return [difference(left[0], right[0]), difference(left[1], right[1]), difference(left[2], right[2])];
       if (expr.operator === 'multiply') return product(left, right);
-      return degreeOf(right) === 0 && right[0] !== 0 ? mapped(left, (value) => value / right[0]) : null;
+      return degreeOf(right) === 0 && !isZero(right[0]) ? mapped(left, (amount) => over(amount, right[0])) : null;
     }
     default: return null;
+  }
+}
+
+/** A ratio with a number added to it, taken from it, or multiplied or divided on. */
+function withNumber({ a, b, c, d }: Ratio, operator: 'add' | 'subtract' | 'multiply' | 'divide', number: Amount, isNumberFirst: boolean): Ratio | null {
+  switch (operator) {
+    case 'add': return { a: sum(a, times(number, c)), b: sum(b, times(number, d)), c, d };
+    case 'subtract':
+      return isNumberFirst
+        ? { a: difference(times(number, c), a), b: difference(times(number, d), b), c, d }
+        : { a: difference(a, times(number, c)), b: difference(b, times(number, d)), c, d };
+    case 'multiply': return { a: times(a, number), b: times(b, number), c, d };
+    case 'divide': return isNumberFirst || isZero(number) ? null : { a: over(a, number), b: over(b, number), c, d };
+    default: {
+      const unreachable: never = operator;
+      return unreachable;
+    }
   }
 }
 
@@ -303,7 +338,7 @@ function ratioOf(expr: Expr, parameters: ParameterValues): Ratio | null {
   if (expr.kind === 'restrict') return ratioOf(expr.operand, parameters);
   if (expr.kind === 'negate') {
     const operand = ratioOf(expr.operand, parameters);
-    return operand && { ...operand, a: -operand.a, b: -operand.b };
+    return operand && { ...operand, a: minus(operand.a), b: minus(operand.b) };
   }
   if (expr.kind !== 'binary' || expr.operator === 'power') return null;
   const { operator, left, right } = expr;
@@ -314,52 +349,53 @@ function ratioOf(expr: Expr, parameters: ParameterValues): Ratio | null {
     return { a: top[1], b: top[0], c: bottom[1], d: bottom[0] };
   }
   const rightNumber = constantOf(right, parameters);
-  const leftNumber = constantOf(left, parameters);
-  const number = rightNumber ?? leftNumber;
+  const number = rightNumber ?? constantOf(left, parameters);
   const inner = ratioOf(rightNumber === null ? right : left, parameters);
-  if (number === null || inner === null) return null;
-  const { a, b, c, d } = inner;
-  switch (operator) {
-    case 'add': return { a: a + number * c, b: b + number * d, c, d };
-    case 'subtract':
-      return rightNumber === null ? { a: number * c - a, b: number * d - b, c, d } : { a: a - number * c, b: b - number * d, c, d };
-    case 'multiply': return { a: a * number, b: b * number, c, d };
-    case 'divide': return rightNumber === null || number === 0 ? null : { a: a / number, b: b / number, c, d };
-    default: {
-      const unreachable: never = operator;
-      return unreachable;
-    }
-  }
+  return number === null || inner === null ? null : withNumber(inner, operator, number, rightNumber === null);
 }
 
-/** slope x + constant, leaving out nothing terms and writing the positive term first where there is one. */
-function line(slope: number, constant: number): Expr {
-  if (slope === 0) return exactNumberExpr(constant);
-  const size = Math.abs(slope);
-  const term = size === 1 ? X : multiply(exactNumberExpr(size), X);
-  if (slope < 0 && constant > 0) return subtract(exactNumberExpr(constant), term);
-  const first = slope < 0 ? negate(term) : term;
-  if (constant === 0) return first;
-  return binary(constant > 0 ? 'add' : 'subtract', first, exactNumberExpr(Math.abs(constant)));
+/** slope x + constant, leaving out nothing terms and writing the positive term first where there is one. null if either has no short way of being written. */
+function line(slope: Amount, constant: Amount): Expr | null {
+  const rise = valueOf(slope);
+  const height = valueOf(constant);
+  const size = writtenNumber(Math.abs(rise));
+  const added = writtenNumber(Math.abs(height));
+  if (size === null || added === null) return null;
+  if (rise === 0) return height < 0 ? negate(added.expr) : added.expr;
+  const term = Math.abs(rise) === 1 ? X : multiply(size.expr, X);
+  if (rise < 0 && height > 0) return subtract(added.expr, term);
+  const first = rise < 0 ? negate(term) : term;
+  if (height === 0) return first;
+  return binary(height > 0 ? 'add' : 'subtract', first, added.expr);
 }
 
 /** Step 2: the inverse of (ax + b)/(cx + d) is (b - dx)/(cx - a), with a positive x term underneath. */
 function ratioCandidates({ a, b, c, d }: Ratio): readonly Candidate[] {
-  if (c === 0 || a * d === b * c) return [];
-  const sign = c > 0 ? 1 : -1;
-  return [{ formula: divide(line(-sign * d, sign * b), line(sign * c, -sign * a)), machine: [] }];
+  if (isZero(c) || isZero(difference(times(a, d), times(b, c)))) return [];
+  const sign = amountOf(Math.sign(valueOf(c)));
+  const top = line(minus(times(sign, d)), times(sign, b));
+  const bottom = line(times(sign, c), minus(times(sign, a)));
+  return top === null || bottom === null ? [] : [{ formula: divide(top, bottom), machine: [] }];
 }
 
 /** Step 3: complete the square. A line is the same with no square term. */
 function polynomialCandidates([c, b, a]: Polynomial): readonly Candidate[] {
-  if (a === 0) return b === 0 ? [] : [{ formula: divide(line(1, -c), exactNumberExpr(b)), machine: [] }];
-  const middle = -b / (2 * a);
-  const least = c - (b * b) / (4 * a);
-  const inside = a === 1 ? line(1, -least) : a === -1 ? line(-1, least) : divide(line(1, -least), exactNumberExpr(a));
-  const root = rootOf(inside, 2);
+  if (isZero(a)) {
+    const top = isZero(b) ? null : line(UNIT, minus(c));
+    const bottom = writtenNumber(valueOf(b));
+    return top === null || bottom === null ? [] : [{ formula: divide(top, bottom.expr), machine: [] }];
+  }
+  const middle = over(minus(b), times(amountOf(2), a));
+  const least = difference(c, over(times(b, b), times(amountOf(4), a)));
+  const scale = valueOf(a);
+  const shifted = line(scale === -1 ? minus(UNIT) : UNIT, scale === -1 ? least : minus(least));
+  const centre = writtenNumber(valueOf(middle));
+  const divisor = writtenNumber(scale);
+  if (shifted === null || centre === null || divisor === null) return [];
+  const root = rootOf(Math.abs(scale) === 1 ? shifted : divide(shifted, divisor.expr), 2);
   const around = (isPlus: boolean): Expr => {
-    if (middle === 0) return isPlus ? root : negate(root);
-    return binary(isPlus ? 'add' : 'subtract', exactNumberExpr(middle), root);
+    if (isZero(middle)) return isPlus ? root : negate(root);
+    return binary(isPlus ? 'add' : 'subtract', centre.expr, root);
   };
   return [{ formula: around(true), machine: [] }, { formula: around(false), machine: [] }];
 }
