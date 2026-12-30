@@ -51,7 +51,7 @@ export function measure(f: RealFunction, from: number, to: number): Piece {
 const TARGET_ERROR = 1e-12;
 const MOST_SPLITS = 2_000;
 
-const totalOf = (pieces: readonly Piece[], part: (piece: Piece) => number): number => pieces.reduce((total, piece) => total + part(piece), 0);
+export const sumOf = <Item>(items: readonly Item[], part: (item: Item) => number): number => items.reduce((total, item) => total + part(item), 0);
 
 /** A piece this narrow has no computer number inside it to split at. */
 const canSplit = ({ from, to }: Piece): boolean => to - from > 64 * Number.EPSILON * Math.max(Math.abs(from), Math.abs(to));
@@ -64,8 +64,8 @@ export function refine(f: RealFunction, starting: readonly Piece[]): readonly Pi
   let pieces = starting;
   let splitsLeft = MOST_SPLITS;
   for (;;) {
-    const allowed = TARGET_ERROR * totalOf(pieces, (piece) => piece.absoluteIntegral);
-    const error = totalOf(pieces, (piece) => piece.error);
+    const allowed = TARGET_ERROR * sumOf(pieces, (piece) => piece.absoluteIntegral);
+    const error = sumOf(pieces, (piece) => piece.error);
     if (Number.isNaN(error)) return null;
     if (error <= allowed || splitsLeft === 0) return pieces;
     const share = allowed / pieces.length;

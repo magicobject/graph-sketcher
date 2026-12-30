@@ -223,9 +223,8 @@ test('the trapezium rule says which way it is out', () => {
   assert.equal(trapeziumRule(bodyOf('x^2'), {}, 0, 1, 100)?.verdict, 'overestimate');
 });
 
-test('the trapezium rule gives nothing when the area is refused, or a strip edge has no value', () => {
+test('the trapezium rule gives nothing when the area is refused', () => {
   assert.equal(trapeziumRule(bodyOf('1/x'), {}, -1, 1, 3), null);
-  assert.equal(trapeziumRule(bodyOf('x/x'), {}, -1, 1, 2), null);
 });
 
 test('a long range with many roots is still right', () => {
@@ -353,4 +352,62 @@ test('the asymptote wins a tie even when the difference of the curves has only t
 test('when the breaks of one curve cannot all be found, no place is claimed', () => {
   const result = areaBetweenCurves(bodyOf('x + 0|sin(100000x)|'), bodyOf('1/x'), {}, -1, 1);
   assert.deepEqual(result, { ok: false, reason: 'not-accurate-enough', at: null });
+});
+
+/** The curve with its typed domain, which bodyOf leaves behind. */
+function curveWithDomain(text: string): Expr {
+  const statement = statementOf(text);
+  assert.ok(statement.kind === 'cartesian', text);
+  return restrictTo(statement.body, statement.domain);
+}
+
+test('the trapezium rule reaches an end that a typed domain leaves out', () => {
+  const squares = trapeziumRule(curveWithDomain('x^2 for 0 < x < 2'), {}, 0, 2, 4);
+  assertClose(squares?.estimate ?? NaN, 2.75, 1e-9, 'x^2');
+  assert.equal(squares?.verdict, 'overestimate');
+  // Heights 1, 1/2, 1/3, 1/4, 1/5 on strips 1 wide.
+  const reciprocals = trapeziumRule(curveWithDomain('1/x for 0 < x < 5'), {}, 1, 5, 4);
+  assertClose(reciprocals?.estimate ?? NaN, 0.6 + 1 / 2 + 1 / 3 + 1 / 4, 1e-9, '1/x');
+});
+
+test('a strip edge a rounding error from a hole does not get a height made of rounding', () => {
+  // 0.1 + 0.2 is not quite 0.3, so the second edge is beside the hole at 0.3 and not on it. The curve is x + 0.3.
+  const found = trapeziumRule(bodyOf('(x^2 - 0.09)/(x - 0.3)'), {}, 0.1, 0.5, 2);
+  assertClose(found?.estimate ?? NaN, 0.24, 1e-9, 'hole beside an edge');
+  assert.equal(found?.verdict, 'equal');
+  // A little further off there is a value, but most of it is rounding.
+  const nearby = trapeziumRule(bodyOf('(x^2 - 0.09)/(x - 0.3)'), {}, 0.1, 0.500000000000002, 2);
+  assert.equal(nearby?.verdict, 'equal');
+});
+
+test('where the curve comes to no one height at an edge, there is no estimate', () => {
+  assert.equal(trapeziumRule(bodyOf('|x|/x + x'), {}, -1, 1, 4), null);
+  assert.equal(trapeziumRule(bodyOf('sin(1/x) x/x'), {}, 0, 1, 1), null);
+});
+
+// ---------- Faults that a review put in and no test noticed ----------
+
+test('regions far apart are not joined', () => {
+  assert.equal(areasOf('|x - 1| + |x + 1| - 2', -50, 50).regions.length, 2);
+});
+
+test('equal is judged against the total area, as an integral may be 0', () => {
+  assert.equal(trapeziumRule(bodyOf('sin x'), {}, 0, 2 * Math.PI, 5)?.verdict, 'equal');
+});
+
+test('rounding inside the curve counts towards the error allowed', () => {
+  assertRefused('(x + 10000)^2 - 20000x - 100000000', 0, 1, 'not-accurate-enough', null);
+});
+
+test('a small curve worked out from large numbers is not taken to be on the axis', () => {
+  const result = areaUnderCurve(bodyOf('x^2 + 1000000 - 1000000'), {}, 0, 0.01);
+  assert.ok(!result.ok || Math.abs(result.totalArea - 1e-6 / 3) <= 1e-9 * (1e-6 / 3), 'refused, or right');
+});
+
+test('a crossing close to a limit is not mistaken for rounding', () => {
+  assert.equal(areasOf('x - 1.00000005', 1, 1.0000001).regions.length, 2);
+});
+
+test('a fast rise at the right-hand end is not missed', () => {
+  assertClose(areasOf('e^(1000000(x - 100))', 0, 100).totalArea * 1e6, 1, 1e-7, 'rise');
 });

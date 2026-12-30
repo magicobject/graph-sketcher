@@ -1,5 +1,5 @@
 // Integrates a curve that has been checked and cut up, and refuses when the answer cannot be trusted (spec 2.8 step 3).
-import { measure, refine, type Piece } from './integrate-quadrature.ts';
+import { measure, refine, sumOf, type Piece } from './integrate-quadrature.ts';
 import type { RealFunction } from './types.ts';
 
 /** A curve ready to be integrated. */
@@ -42,8 +42,6 @@ export const isBeyond = (x: number, reached: number): boolean => x - reached > R
 export const sortedWithin = (values: readonly number[], from: number, to: number): readonly number[] =>
   [...new Set([from, ...values.filter((x) => x > from && x < to), to])].sort((first, second) => first - second);
 
-export const sumOf = <Item>(items: readonly Item[], part: (item: Item) => number): number => items.reduce((total, item) => total + part(item), 0);
-
 /**
  * The points a part starts from. They crowd towards its ends and towards each turning point in it, because a curve can
  * change very fast there and be flat everywhere else, as e^(-1000x) is.
@@ -75,42 +73,58 @@ const isTooSmallToHold = (pieces: readonly Piece[], errorAt: RealFunction): bool
   pieces.every((piece) => piece.absoluteIntegral < UNDERFLOW) &&
   pieces.some(({ from, to }) => errorAt((from + to) / 2) > 0 && errorAt((from + to) / 2) < UNDERFLOW);
 
-/** The parts of the plan, integrated. extraPoints are places a piece must end, such as those of a running total. */
-export function integrate({ f, errorAt, edges, turningPoints }: Plan, extraPoints: readonly number[] = []): readonly Part[] | null {
-  let isLost = false;
-  const [lower = 0, upper = 0] = [edges[0], edges.at(-1)];
-  const steps = Array.from({ length: EQUAL_STEPS - 1 }, (_, index) => lower + ((upper - lower) * (index + 1)) / EQUAL_STEPS);
-  const starting = edges.slice(1).map((to, index): Part => {
-    const from = edges[index] ?? to;
-    // Nothing is in a sliver, and there may be no curve there: a limit can be a rounding error past the end of it.
-    if (!isBeyond(to, from)) return { from, to, pieces: [] };
-    const points = startingPoints(from, to, turningPoints, [...steps, ...extraPoints].filter((x) => x > from && x < to));
-    const pieces = points.slice(1).map((end, order) => measure(f, points[order] ?? end, end));
-    const bound = sumOf(pieces, (piece) => roundingBound(piece, errorAt));
-    // No bigger than its own rounding: the curve is on the axis here, or two curves are the same.
-    const isOnAxis = sumOf(pieces, (piece) => piece.absoluteIntegral) <= 2 * bound;
-    // But if the rounding is large, there is no telling what the area is.
-    isLost ||= (isOnAxis && bound > MOST_ERROR * (to - from)) || isTooSmallToHold(pieces, errorAt);
-    return { from, to, pieces: isOnAxis ? [] : pieces };
-  });
-  if (isLost) return null;
+/** The part from one edge to the next, not yet refined. null if there is no telling what is in it. */
+function startingPart({ f, errorAt, turningPoints }: Plan, from: number, to: number, extraPoints: readonly number[]): Part | null {
+  // Nothing is in a sliver, and there may be no curve there: a limit can be a rounding error past the end of it.
+  if (!isBeyond(to, from)) return { from, to, pieces: [] };
+  const points = startingPoints(from, to, turningPoints, extraPoints.filter((x) => x > from && x < to));
+  const pieces = points.slice(1).map((end, order) => measure(f, points[order] ?? end, end));
+  const bound = sumOf(pieces, (piece) => roundingBound(piece, errorAt));
+  // No bigger than its own rounding: the curve is on the axis here, or two curves are the same.
+  const isOnAxis = sumOf(pieces, (piece) => piece.absoluteIntegral) <= 2 * bound;
+  // But if the rounding is large, there is no telling what the area is.
+  if ((isOnAxis && bound > MOST_ERROR * (to - from)) || isTooSmallToHold(pieces, errorAt)) return null;
+  return { from, to, pieces: isOnAxis ? [] : pieces };
+}
 
-  const refined = refine(f, starting.flatMap((part) => part.pieces));
-  if (refined === null) return null;
-  const size = sumOf(refined, (piece) => piece.absoluteIntegral);
-  if (!Number.isFinite(size) || sumOf(refined, (piece) => piece.error) + roundingIn(refined, errorAt) > MOST_ERROR * size) return null;
-
+/** The parts with their pieces replaced by the refined ones, which are in the same order. */
+function withRefinedPieces(starting: readonly Part[], refined: readonly Piece[]): readonly Part[] {
   let next = 0;
-  const parts = starting.map(({ from, to, pieces }): Part => {
+  return starting.map(({ from, to, pieces }): Part => {
     if (pieces.length === 0) return { from, to, pieces };
     const first = next;
     while ((refined[next]?.from ?? Infinity) < to) next += 1;
     return { from, to, pieces: refined.slice(first, next) };
   });
-  // A part with area on both sides of the axis has a crossing that was not found.
-  const isMixed = parts.some(({ pieces }) =>
-    sumOf(pieces, (piece) => piece.absoluteIntegral) - Math.abs(sumOf(pieces, (piece) => piece.integral)) > MOST_ERROR * size);
-  // A part that is not on the axis is never exactly 0. If it has come to 0, what was seen of the curve has been lost again.
-  const isVanished = parts.some(({ pieces }) => pieces.length > 0 && sumOf(pieces, (piece) => piece.absoluteIntegral) < UNDERFLOW);
-  return isMixed || isVanished ? null : parts;
+}
+
+/** Whether the errors are small enough and each part is all on one side of the axis. */
+function canBeTrusted(parts: readonly Part[], errorAt: RealFunction): boolean {
+  const pieces = parts.flatMap((part) => part.pieces);
+  const size = sumOf(pieces, (piece) => piece.absoluteIntegral);
+  if (!Number.isFinite(size) || sumOf(pieces, (piece) => piece.error) + roundingIn(pieces, errorAt) > MOST_ERROR * size) return false;
+  return parts.every((part) => {
+    if (part.pieces.length === 0) return true;
+    const absolute = sumOf(part.pieces, (piece) => piece.absoluteIntegral);
+    // A part with area on both sides of the axis has a crossing that was not found. And one that is not on the axis is
+    // never exactly 0: if it has come to 0, what was seen of the curve has been lost again.
+    return absolute >= UNDERFLOW && absolute - Math.abs(sumOf(part.pieces, (piece) => piece.integral)) <= MOST_ERROR * size;
+  });
+}
+
+/** The parts of the plan, integrated. extraPoints are places a piece must end, such as those of a running total. */
+export function integrate(plan: Plan, extraPoints: readonly number[] = []): readonly Part[] | null {
+  const { f, errorAt, edges } = plan;
+  const [lower = 0, upper = 0] = [edges[0], edges.at(-1)];
+  const steps = Array.from({ length: EQUAL_STEPS - 1 }, (_, index) => lower + ((upper - lower) * (index + 1)) / EQUAL_STEPS);
+  const starting: Part[] = [];
+  for (const [index, to] of edges.slice(1).entries()) {
+    const part = startingPart(plan, edges[index] ?? to, to, [...steps, ...extraPoints]);
+    if (part === null) return null;
+    starting.push(part);
+  }
+  const refined = refine(f, starting.flatMap((part) => part.pieces));
+  if (refined === null) return null;
+  const parts = withRefinedPieces(starting, refined);
+  return canBeTrusted(parts, errorAt) ? parts : null;
 }

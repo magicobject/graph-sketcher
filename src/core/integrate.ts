@@ -1,8 +1,11 @@
 // Areas between a curve and the x-axis (spec 2.8). A range is checked first, then cut where the curve breaks or crosses
 // the axis, and each part is integrated. A refusal is better than a number that might be wrong.
-import { compile } from './evaluate.ts';
 import { canSearchAllOf, isInRange, scanForZeros } from './find-zeros-scan.ts';
-import { integrate, isBeyond, sortedWithin, sumOf, type Part, type Plan } from './integrate-parts.ts';
+import { heightAtEdge, type Edge } from './integrate-heights.ts';
+import { integrate, isBeyond, sortedWithin, type Part, type Plan } from './integrate-parts.ts';
+import { sumOf } from './integrate-quadrature.ts';
+import { substituteParameters } from './references.ts';
+import { readerOf } from './trouble-spots-reading.ts';
 import { surveyOf, type ValuedStretch } from './trouble-spots-survey.ts';
 import type { AreaRefusal, AreaRegion, AreaResult, Expr, ParameterValues, Point, StripEstimate } from './types.ts';
 
@@ -11,6 +14,9 @@ const EQUAL_SHARE = 1e-9;
 /** Regions on the same side that are this close, as a share of the range, are one: what is between them is rounding. */
 const SEAM_SHARE = 1e-7;
 const MOST_STRIPS = 100;
+/** A height at the edge of a strip may be out by this share of the average height, or by this much if that is more. */
+const HEIGHT_SHARE = 1e-7;
+const LEAST_HEIGHT_ERROR = 1e-12;
 /** The most work the search for crossings may be, in additions, as for the labelled features. */
 const SEARCH_WORK = 20_000_000;
 
@@ -186,13 +192,25 @@ export function trapeziumRule(expr: Expr, parameters: ParameterValues, from: num
   if (!Number.isInteger(strips) || strips < 1 || strips > MOST_STRIPS) return null;
   const area = areaUnderCurve(expr, parameters, from, to);
   if (!area.ok) return null;
-  const f = compile(expr, 'x', parameters);
+  if (from === to) return { estimate: 0, verdict: 'equal' };
+  const read = readerOf(substituteParameters(expr, parameters), 'x', false);
   const stripWidth = (to - from) / strips;
-  let heights = (f(from) + f(to)) / 2;
-  for (let strip = 1; strip < strips; strip += 1) heights += f(from + strip * stripWidth);
-  const estimate = from === to ? 0 : heights * stripWidth;
-  // A strip edge on a hole has no height to use.
-  if (Number.isNaN(estimate)) return null;
+  const mostError = Math.max(LEAST_HEIGHT_ERROR, (HEIGHT_SHARE * area.totalArea) / Math.abs(to - from));
+  const towardsTo = from < to ? 1 : -1;
+  const awayFromTo = from < to ? -1 : 1;
+  let heights = 0;
+  for (let strip = 0; strip <= strips; strip += 1) {
+    const isFirst = strip === 0;
+    const isLast = strip === strips;
+    const edge: Edge = {
+      x: isLast ? to : from + strip * stripWidth,
+      inward: isFirst ? [towardsTo] : isLast ? [awayFromTo] : [-1, 1],
+    };
+    const height = heightAtEdge(read, edge, stripWidth, mostError);
+    if (height === null) return null;
+    heights += isFirst || isLast ? height / 2 : height;
+  }
+  const estimate = heights * stripWidth;
   if (Math.abs(estimate - area.integral) <= EQUAL_SHARE * area.totalArea) return { estimate, verdict: 'equal' };
   return { estimate, verdict: estimate > area.integral ? 'overestimate' : 'underestimate' };
 }
