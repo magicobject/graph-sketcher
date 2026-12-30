@@ -78,6 +78,48 @@ packageTest('WP6', 'the two branches of a hyperbola are not joined', () => {
   for (const { start, end } of segments(sampleImplicit(hyperbola.left, hyperbola.right, {}, VIEW))) assert.ok(Math.sign(start.x) === Math.sign(end.x));
 });
 
+/** How far a point is from the nearest of some lines, in window units. */
+function distanceToNearest({ x, y }: Point, lines: readonly { readonly start: Point; readonly end: Point }[]): number {
+  return Math.min(...lines.map(({ start, end }) => {
+    const across = end.x - start.x;
+    const up = end.y - start.y;
+    const share = Math.min(1, Math.max(0, ((x - start.x) * across + (y - start.y) * up) / (across * across + up * up || 1)));
+    return Math.hypot(start.x + share * across - x, start.y + share * up - y);
+  }));
+}
+
+/** Curves that cross themselves, each with its true branches given another way: t runs from -1 to 1. */
+const CROSSING: readonly (readonly [string, readonly ((t: number) => Point)[]])[] = [
+  // Each branch of the folium passes the origin along one of the axes.
+  ['x^3 + y^3 = 6xy', [(t) => ({ x: (6 * t) / (1 + t ** 3), y: (6 * t * t) / (1 + t ** 3) }), (t) => ({ x: (6 * t * t) / (1 + t ** 3), y: (6 * t) / (1 + t ** 3) })]],
+  ['x^2 = y^2', [(t) => ({ x: 5 * t, y: 5 * t }), (t) => ({ x: 5 * t, y: -5 * t })]],
+  ['xy = 0', [(t) => ({ x: 5 * t, y: 0 }), (t) => ({ x: 0, y: 5 * t })]],
+  ['sin x = cos y', [(t) => ({ x: Math.PI / 2 + 2 * t, y: 2 * t }), (t) => ({ x: Math.PI / 2 + 2 * t, y: -2 * t })]],
+  ['y^2 = x^2(x + 4)', [(t) => ({ x: 2 * t, y: 2 * t * Math.sqrt(2 * t + 4) }), (t) => ({ x: 2 * t, y: -2 * t * Math.sqrt(2 * t + 4) })]],
+];
+for (const [text, branches] of CROSSING) {
+  packageTest('WP6', `${text} is unbroken where it crosses itself`, () => {
+    const equation = statementOf(text);
+    assert.ok(equation.kind === 'implicit');
+    // The crossing falls on a corner of the grid in the first window, and at different places inside a cell in the others.
+    for (const [across, up] of [[0, 0], [0.13, 0.07], [0.05, -0.11], [-0.083, 0.021]] as const) {
+      const view = { ...VIEW, left: VIEW.left + across, right: VIEW.right + across, bottom: VIEW.bottom + up, top: VIEW.top + up };
+      const lines = segments(sampleImplicit(equation.left, equation.right, {}, view));
+      const truth = branches.map((branch) => Array.from({ length: 2001 }, (_, index) => branch(((index - 1000) / 1000) * 0.6)));
+      for (const point of truth.flat()) {
+        assert.ok(distanceToNearest(point, lines) <= UNITS_PER_PIXEL, `${text}: nothing drawn at (${point.x}, ${point.y}), window moved by ${across}, ${up}`);
+      }
+      const crossing = truth[0]?.[1000] ?? { x: NaN, y: NaN };
+      const trueLines = truth.flatMap((points) => points.slice(1).map((end, index) => ({ start: points[index] ?? end, end })));
+      for (const { start, end } of lines) {
+        const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+        if (Math.hypot(middle.x - crossing.x, middle.y - crossing.y) > 0.5) continue;
+        assert.ok(distanceToNearest(middle, trueLines) <= UNITS_PER_PIXEL, `${text}: a line where there is no curve, at (${middle.x}, ${middle.y})`);
+      }
+    }
+  });
+}
+
 packageTest('WP6', 'nothing non-finite is ever returned, and drawing is fast enough to drag', () => {
   const timings: number[] = [];
   for (const text of ['tan x', 'x^x', '1/x', 'ln x', 'sin(1/x)', 'e^(e^x)']) {
