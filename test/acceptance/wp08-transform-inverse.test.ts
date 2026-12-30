@@ -199,6 +199,77 @@ packageTest('WP8', 'a height that a curve has settled on is given exactly, and i
   assert.deepEqual(valuesOnStretch(bodyOf('x^2'), {}, between(0, 10)).map(({ includesFrom, includesTo }) => [includesFrom, includesTo]), [[true, true]]);
 });
 
+/** Each piece of a curve, with whether it holds its own ends, and the values it takes. */
+function piecesAndValues(text: string, from: number, to: number) {
+  return oneToOnePieces(bodyOf(text), {}, between(from, to)).pieces.map((piece) => ({ piece, values: valuesOnStretch(bodyOf(text), {}, piece) }));
+}
+
+packageTest('WP8', 'a square root holds the 0 where it starts or stops, wherever that is', () => {
+  for (let k = 1; k <= 20; k += 1) {
+    const root = Math.sqrt(k);
+    const [left, right, ...others] = piecesAndValues(`√(${k} - x^2)`, -10, 10);
+    assert.ok(left !== undefined && right !== undefined && others.length === 0, `√(${k} - x^2) has two pieces`);
+    for (const { piece, values } of [left, right]) {
+      assert.deepEqual([piece.includesFrom, piece.includesTo], [true, true], `√(${k} - x^2) holds its ends`);
+      assert.deepEqual(values.map(({ from, includesFrom, includesTo }) => [from, includesFrom, includesTo]), [[0, true, true]], `√(${k} - x^2)`);
+      assertClose(values[0]?.to ?? NaN, root, 1e-12, `the top of √(${k} - x^2)`);
+    }
+    assertClose(left.piece.from, -root, 1e-12, 'left end');
+    assertClose(right.piece.to, root, 1e-12, 'right end');
+
+    const outside = piecesAndValues(`√(x^2 - ${k})`, -10, 10);
+    assert.equal(outside.length, 2, `√(x^2 - ${k}) has two pieces`);
+    for (const { piece, values } of outside) {
+      assert.deepEqual([piece.includesFrom, piece.includesTo], [true, true], `√(x^2 - ${k}) holds its ends`);
+      assert.deepEqual(values.map(({ from, includesFrom, includesTo }) => [from, includesFrom, includesTo]), [[0, true, true]], `√(x^2 - ${k})`);
+    }
+    // A range that stops at the edge itself, as a student may set it.
+    assert.deepEqual(valuesOnStretch(bodyOf(`√(${k} - x^2)`), {}, between(0, root)).map(({ from, includesFrom }) => [from, includesFrom]), [[0, true]], `√(${k} - x^2) from 0 to √${k}`);
+  }
+});
+
+packageTest('WP8', 'the height at the edge of a root or an inverse function is exact and is taken', () => {
+  const lowest = (text: string, from: number, to: number) => piecesAndValues(text, from, to).map(({ values }) => [values[0]?.from, values[0]?.includesFrom]);
+  assert.deepEqual(lowest('√(3 - x^2)', 0, 3), [[0, true]]);
+  assert.deepEqual(lowest('2√(7 - x^2) + 1', 0, 10), [[1, true]]);
+  assert.deepEqual(lowest('(5 - x^2)^(1/4)', 0, 10), [[0, true]]);
+  assert.deepEqual(lowest('(x^2 - 3)^(3/2)', 0, 10), [[0, true]]);
+  assert.deepEqual(lowest('√(sin x)', 0, Math.PI), [[0, true], [0, true]]);
+  assert.deepEqual(lowest('√(2sin x - 1)', 0, Math.PI), [[0, true], [0, true]]);
+  const highest = (text: string, from: number, to: number) => piecesAndValues(text, from, to).map(({ values }) => [values.at(-1)?.to, values.at(-1)?.includesTo]);
+  assert.deepEqual(highest('-√(5 - x^2)', 0, 10), [[0, true]]);
+  assert.deepEqual(highest('4 - √(x^2 - 3)', 0, 10), [[4, true]]);
+  const [arc] = piecesAndValues('sin^-1(x/√5)', -10, 10);
+  assertClose(arc?.values[0]?.from ?? NaN, -Math.PI / 2, 1e-12, 'lowest of sin^-1');
+  assertClose(arc?.values[0]?.to ?? NaN, Math.PI / 2, 1e-12, 'highest of sin^-1');
+  assert.deepEqual([arc?.values[0]?.includesFrom, arc?.values[0]?.includesTo, arc?.piece.includesFrom, arc?.piece.includesTo], [true, true, true, true]);
+});
+
+packageTest('WP8', 'an edge that the curve only comes close to is still left out', () => {
+  // ln has no value at 0, so neither do these, though the curve comes to a height there.
+  for (const [text, from, to] of [['x ln x', 0, 0.3], ['(5 - x^2)ln(5 - x^2)', 2.2, 3], ['√(5 - x^2)ln(5 - x^2)', 2.23, 3]] as const) {
+    const ends = piecesAndValues(text, from, to).map(({ values }) => [values.at(-1)?.to, values.at(-1)?.includesTo]);
+    assert.ok(ends.every(([height, isTaken]) => height !== 0 || isTaken === false), `${text} never takes the value 0`);
+  }
+  for (const { piece, values } of piecesAndValues('1/√(5 - x^2)', -10, 10)) {
+    assert.equal(piece.includesFrom && piece.includesTo, false);
+    assert.deepEqual([values.at(-1)?.to, values.at(-1)?.includesTo], [Infinity, false]);
+  }
+});
+
+packageTest('WP8', 'a small height that is really there is not called 0', () => {
+  const lowest = (text: string, from: number, to: number) => valuesOnStretch(bodyOf(text), {}, between(from, to))[0]?.from ?? NaN;
+  assertClose(lowest('√(5 - x^2)', 0, 2.236), Math.sqrt(5 - 2.236 ** 2), 1e-9, '√(5 - x^2) at 2.236');
+  assertClose(lowest('√(5 - x^2)', 0, 2.23606797) / Math.sqrt((Math.sqrt(5) - 2.23606797) * 2 * Math.sqrt(5)), 1, 1e-6, '√(5 - x^2) at 2.23606797');
+  assertClose(lowest('√(x^2 + 10^-12)', 0, 3) / 1e-6, 1, 1e-6, '√(x^2 + 10^-12)');
+  assertClose(lowest('e^x', -20, 0) / Math.exp(-20), 1, 1e-9, 'e^x at -20');
+});
+
+packageTest('WP8', 'a break too small to see is a break, however far from 0', () => {
+  assert.equal(oneToOnePieces(bodyOf('x - 10^-9|x - 1000|/(x - 1000)'), {}, between(990, 1010)).pieces.length, 2);
+  assert.equal(oneToOnePieces(bodyOf('tan x'), {}, between(100 * Math.PI, 101 * Math.PI)).pieces.length, 2);
+});
+
 packageTest('WP8', 'no rounding shows in a formula', () => {
   const longNumber = /\d\.\d{7}/;
   let count = 0;
