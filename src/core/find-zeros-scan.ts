@@ -1,7 +1,6 @@
 // The search for zeros of a function and its derivatives together (spec 2.5). The zeros of each derivative are looked at
 // as places where the function before it may touch or just miss the axis, so that close pairs of zeros are not overlooked.
 import { recogniseExact } from './format.ts';
-import type { Zero } from './find-zeros.ts';
 import type { Interval, RealFunction } from './types.ts';
 
 export type Sign = 1 | -1;
@@ -16,6 +15,8 @@ export interface Level {
   /** Zeros known from the way the expression is written. */
   readonly knownZeros: readonly number[];
 }
+
+export interface Zero { readonly x: number; readonly changesSign: boolean }
 
 export interface FoundZero extends Zero {
   /** How far out x may be. */

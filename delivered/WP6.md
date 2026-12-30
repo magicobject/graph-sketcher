@@ -1,6 +1,6 @@
 # WP6 Drawing curves: delivered
 
-**Built:** every `sample...` function and `defaultRange`. `sample.ts` sets up each kind of curve, `sample-trace.ts` follows curves given by a parameter (y against x, x against y, polar, parametric) and `sample-grid.ts` does implicit curves and regions, with `sample-crossings.ts` finding where an implicit curve crosses itself and cutting the cells there. `closeInOnZero` in `find-zeros-scan.ts` is now exported and reused. Extra tests are in `test/unit/sample.test.ts`.
+**Built:** every `sample...` function and `defaultRange`. `sample.ts` sets up each kind of curve, `sample-trace.ts` follows curves given by a parameter (y against x, x against y, polar, parametric) and `sample-grid.ts` does implicit curves and regions, with `sample-crossings.ts` finding where an implicit curve crosses itself and cutting the cells there. `closeInOnZero` in `find-zeros-scan.ts` is now exported and reused. `samplePolar` finds where r = 0 with `findZeros` in `analyse.ts`, which searches from the expression (the old one, given only functions, missed flat crossings such as x^3). Extra tests are in `test/unit/sample.test.ts`.
 
 **What was hard**
 

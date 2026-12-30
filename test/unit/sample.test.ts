@@ -401,3 +401,16 @@ test('implicit: lines crossing at a narrow angle are unbroken through the crossi
     }
   }
 });
+
+test('polar: a sign change that is flat, as at the start of r = theta cubed, still starts a new piece', () => {
+  const pieces = samplePolar(bodyOf('r = \u03b8^3'), {}, between(-2, 2), VIEW);
+  assert.deepEqual(pieces.map((piece) => piece.part), ['negative-r', 'normal']);
+  assert.deepEqual(pieces[0]?.points.at(-1), { x: 0, y: 0 });
+  assert.deepEqual(pieces[1]?.points[0], { x: 0, y: 0 });
+});
+
+test('polar: a curve that starts at the pole, on the edge of where it has values, starts exactly there', () => {
+  const pieces = samplePolar(bodyOf('r = \u221A(\u03b8 - 1)'), {}, between(0, 3), VIEW);
+  assert.deepEqual(pieces.map((piece) => piece.part), ['normal']);
+  assert.deepEqual(pieces[0]?.points[0], { x: 0, y: 0 });
+});

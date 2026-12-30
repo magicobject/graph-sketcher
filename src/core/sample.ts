@@ -2,7 +2,7 @@
 // sample-grid.ts those given by an equation or an inequality in x and y.
 import { containsVariable, differentiate, isGivenUp } from './differentiate.ts';
 import { compile } from './evaluate.ts';
-import { findZeros } from './find-zeros.ts';
+import { findZeros } from './analyse.ts';
 import { substituteParameters } from './references.ts';
 import { screenOf, traceStretches, type BreakKind, type Position, type Screen, type Stretch, type TracedPiece } from './sample-trace.ts';
 import { findTroubleSpots, type TroubleKind } from './trouble-spots.ts';
@@ -180,8 +180,10 @@ export function samplePolar(expr: Expr, parameters: ParameterValues, range: Inte
   const { cuts, smooth, isComplete } = spotsIn([expr], parameters, range);
   const radiusAt = compile(expr, 'theta', parameters);
   const gradient = gradientOf(expr, 'theta', parameters);
-  const zeros = gradient === null ? { zeros: [], isComplete: false } : findZeros(radiusAt, gradient, range, cuts.map(({ t }) => t));
-  const signChanges = zeros.zeros.filter(({ changesSign }) => changesSign).map(({ x }) => ({ t: x, kind: 'zero' as const }));
+  const zeros = findZeros(expr, parameters, range);
+  // Where r reaches 0 at a break, the break already ends the piece.
+  const breaks = new Set(cuts.map(({ t }) => t));
+  const signChanges = zeros.zeros.filter(({ x, changesSign }) => changesSign && !breaks.has(x)).map(({ x }) => ({ t: x, kind: 'zero' as const }));
   const allCuts = [...cuts, ...signChanges].sort((first, second) => first.t - second.t);
   const stretches = stretchesBetween(range, allCuts, angleCount(range), [gradient], smooth).map((stretch) => {
     // Between two changes of sign r keeps one sign. It may touch 0, so more than one angle is asked.
