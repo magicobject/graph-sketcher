@@ -58,7 +58,9 @@ const PIECES: readonly (readonly [string, readonly (readonly [number, number])[]
 ];
 for (const [text, pieces] of PIECES) {
   packageTest('WP8', `${text} is one-to-one on ${pieces.length} stretch(es)`, () => {
-    const found = oneToOnePieces(bodyOf(text), {}, between(-10, 10));
+    const { pieces: found, isOneToOne, isComplete } = oneToOnePieces(bodyOf(text), {}, between(-10, 10));
+    assert.equal(isComplete, true);
+    assert.equal(isOneToOne, pieces.length === 1);
     assert.equal(found.length, pieces.length);
     pieces.forEach(([from, to], index) => {
       assertClose(found[index]?.from ?? NaN, from, 1e-8, 'from');
@@ -66,6 +68,15 @@ for (const [text, pieces] of PIECES) {
     });
   });
 }
+
+packageTest('WP8', 'a flat part, a curve cut short and a curve that cannot be followed are told apart', () => {
+  const look = (text: string) => oneToOnePieces(bodyOf(text), {}, between(-10, 10));
+  const partlyFlat = look('x + |x|');
+  assert.equal(partlyFlat.pieces.length, 1);
+  assert.deepEqual([partlyFlat.isOneToOne, partlyFlat.isComplete], [false, true]);
+  assert.equal(look('√x').isOneToOne, true);
+  assert.deepEqual(look('sin(1000x)'), { pieces: [], isOneToOne: false, isComplete: false });
+});
 
 const INVERSES: readonly (readonly [string, readonly [number, number], string, readonly number[]])[] = [
   ['2x + 3', [-10, 10], '(x - 3)/2', [-4, 0, 5]], ['x^2 + 1', [0, 10], '√(x - 1)', [1.5, 2, 10]], ['x^2 + 1', [-10, 0], '-√(x - 1)', [1.5, 2, 10]], ['x^3', [-10, 10], '∛x', [-8, 0, 2]],
@@ -85,9 +96,26 @@ for (const [text, [from, to], inverse, inputs] of INVERSES) {
 }
 
 packageTest('WP8', 'the values taken on a stretch', () => {
-  const values = valuesOnStretch(bodyOf('x^2 - 4x + 3'), {}, between(2, 5));
-  assertClose(values.from, -1, 1e-9, 'lowest');
-  assertClose(values.to, 8, 1e-9, 'highest');
+  const cases: readonly (readonly [string, number, number, readonly (readonly [number, number])[]])[] = [
+    ['x^2 - 4x + 3', 2, 5, [[-1, 8]]], ['2x + |x|', -10, 10, [[-10, 30]]],
+    // The values can have a gap, and then so has the domain of the inverse.
+    ['1/x', -10, 10, [[-Infinity, -0.1], [0.1, Infinity]]], ['(x^2 - 1)/(x - 1)', 0, 5, [[1, 2], [2, 6]]], ['(2x + 1)/(x - 3)', 4, 10, [[3, 9]]],
+    ['sin(1000x)', -10, 10, []],
+  ];
+  for (const [text, from, to, expected] of cases) {
+    const found = valuesOnStretch(bodyOf(text), {}, between(from, to));
+    assert.equal(found.length, expected.length, text);
+    expected.forEach(([lowest, highest], index) => {
+      const values = found[index];
+      assert.ok(values !== undefined);
+      if (Number.isFinite(lowest)) assertClose(values.from, lowest, 1e-8, `${text}: lowest`);
+      else assert.equal(values.from, lowest, text);
+      if (Number.isFinite(highest)) assertClose(values.to, highest, 1e-8, `${text}: highest`);
+      else assert.equal(values.to, highest, text);
+    });
+  }
+  const eitherSideOfHole = valuesOnStretch(bodyOf('(x^2 - 1)/(x - 1)'), {}, between(0, 5));
+  assert.deepEqual(eitherSideOfHole.map(({ includesFrom, includesTo }) => [includesFrom, includesTo]), [[true, false], [false, true]]);
 });
 
 packageTest('WP8', 'the function machine, and an honest "no formula"', () => {

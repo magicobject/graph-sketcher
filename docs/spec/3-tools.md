@@ -50,7 +50,7 @@ In release 1 only Explore exists. The other tabs are not shown, and the commands
 
 - **I1** Draws y = x, and the reflection of the curve in it.
 - **I2** A point on the curve and its image move together: (2, 5) ↔ (5, 2), joined by a line that meets y = x at a right angle. The scales are equal while this tool is in use, or the reflection would look wrong.
-- **I3** If the curve is one-to-one on the part shown, it says exactly that, and names the inverse f^-1.
+- **I3** If the curve is one-to-one on the part shown, it says exactly that, and names the inverse f^-1. If the curve could not be searched in full, it draws the reflection dashed and says "I can't tell whether this curve is one-to-one here. Zooming in may help."
 - **I4** If not, the reflection is dashed, and the app says "Some x-values would have two answers, so this is not a function." It offers each one-to-one stretch as a button: "Use x ≥ 2".
 - **I5** Shows the formula when there is one, and the domain and range of f and f^-1, side by side, swapped.
 - **I6** When there is a function machine, it can be run forwards with a number, and then backwards.
