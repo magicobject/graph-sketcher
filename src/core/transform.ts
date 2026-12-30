@@ -36,7 +36,7 @@ function applyStep(curve: Expr, step: TransformStep): Expr {
   }
 }
 
-/** The equation after every step, in order, simplified. Takes the expression before normaliseAngles. Numbers with an exact form keep it: π/6, not 0.5236. */
+/** The equation after every step, in order, simplified. Takes the expression before normaliseAngles. Numbers with an exact form keep it: \u03c0/6, not 0.5236. */
 export function applySteps(expr: Expr, steps: readonly TransformStep[]): Expr {
   return simplify(steps.reduce(applyStep, expr));
 }
@@ -97,7 +97,7 @@ function stretchedArgument(factor: number): string {
   return `${numberText(1 / factor)}x`;
 }
 
-/** What is written in front of f(x) for a stretch in y. Anything but a plain number, π or e is bracketed. */
+/** What is written in front of f(x) for a stretch in y. Anything but a plain number, \u03c0 or e is bracketed. */
 function coefficientText(factor: number): string {
   const size = numberText(Math.abs(factor));
   const sign = factor < 0 ? '-' : '';
