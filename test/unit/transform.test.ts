@@ -99,3 +99,7 @@ test('a number that is neither exact nor short stays itself in a new equation, s
 test('a stretch of 1 over \u03c0 multiplies by \u03c0', () => {
   assert.equal(describeStep({ kind: 'stretch-x', factor: 1 / Math.PI }).notation, 'y = f(\u03c0x)');
 });
+
+test('a decimal of six places is written as it is', () => {
+  assert.equal(describeStep({ kind: 'translate', right: 0.123457, up: 0 }).words, 'Translation 0.123457 units right');
+});

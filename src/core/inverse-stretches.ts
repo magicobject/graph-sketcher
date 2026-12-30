@@ -26,6 +26,8 @@ const SETTLED = 1e-9;
 const FURTHER_OUT = [0, 1.37, 3.91];
 /** How far into a stretch, for its width, the curve is looked at to see where it starts from. */
 const NEAR_OTHER_END = 1e-3;
+/** How far inside an end its steepness is measured, for the size of x. */
+const STEEPNESS_STEP = 1e-7;
 /** Poles and gaps are looked for this far out before the ends of the curve are judged, as for features. */
 const FURTHEST_BREAK = 1e12;
 
@@ -119,10 +121,27 @@ function settledHeight(curve: CurveLevel, asymptotes: readonly EndAsymptote[], x
   if (level === undefined) return null;
   const height = level.intercept;
   const near = SETTLED * Math.max(1, Math.abs(height));
-  const isThere = (further: number): boolean => Math.abs(curve.valueAt(x + way * further) - height) <= near;
+  const distanceAt = (at: number): number => Math.abs(curve.valueAt(at) - height);
+  const atEnd = distanceAt(x) + curve.read(x, 0).error;
+  // Moving away again further out, as (x - 20)^2 e^(-x) does from 20, it is at that height only here.
+  const isThere = (further: number): boolean => {
+    const at = x + way * further;
+    return distanceAt(at) <= Math.min(near, atEnd + curve.read(at, 0).error);
+  };
   const awayThere = curve.valueAt(otherX) - height;
   const isApproach = Math.abs(awayThere) > near && (curve.valueAt(x) - height) * awayThere >= 0;
   return isApproach && FURTHER_OUT.every(isThere) ? height : null;
+}
+
+/**
+ * A height can be out because x is: a computer cannot hold \u03c0, so tan \u03c0 comes to -1.2e-16 and not 0. Added to the
+ * error of an end: the steepness just inside it, times what x is rounded by.
+ */
+function withRoundingOfX(end: End, curve: CurveLevel, x: number, side: 1 | -1, width: number): End {
+  const inward = side * Math.min(STEEPNESS_STEP * Math.max(1, Math.abs(x)), width / 10);
+  const steepness = Math.abs((curve.valueAt(x + 2 * inward) - curve.valueAt(x + inward)) / inward);
+  const moved = steepness * Number.EPSILON * Math.abs(x);
+  return Number.isFinite(moved) ? { ...end, error: end.error + moved } : end;
 }
 
 /** What the curve comes to at x from one side. null when that cannot be told. */
@@ -165,8 +184,12 @@ function stretchBetween(survey: Survey, curve: CurveLevel, asymptotes: () => rea
     const height = settledHeight(curve, asymptotes(), x, way, otherEnd + way * (to - from) * NEAR_OTHER_END);
     return height === null ? null : { value: height, error: 0, attainedAt: null };
   };
-  const first = settledAt(from, -1) ?? endAt(curve, spotAt(from), from, 1, to - from, direction);
-  const last = settledAt(to, 1) ?? endAt(curve, spotAt(to), to, -1, to - from, direction);
+  const reachedAt = (x: number, side: 1 | -1): End | null => {
+    const end = endAt(curve, spotAt(x), x, side, to - from, direction);
+    return end && withRoundingOfX(end, curve, x, side, to - from);
+  };
+  const first = settledAt(from, -1) ?? reachedAt(from, 1);
+  const last = settledAt(to, 1) ?? reachedAt(to, -1);
   if (first === null || last === null) return null;
   const isFalling = first.value > last.value;
   return { from, to, direction, low: isFalling ? last : first, high: isFalling ? first : last };

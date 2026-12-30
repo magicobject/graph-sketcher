@@ -327,3 +327,25 @@ test('a formula is tidy, and sec is no machine', () => {
   assert.equal(formulaOn('-x^2 + 2x', 1, 3), '1 + \u221a(1 - x)');
   assert.deepEqual(findInverseFormula(typed('sec x'), 'radians', {}, between(0, Math.PI))?.machine, []);
 });
+
+test('a stretch that is seen to rise and fall, so a turn was missed, is not judged', () => {
+  assert.equal(oneToOnePieces(typed('1/sin(ln x)'), {}, between(-10, 10)).isComplete, false);
+});
+
+test('a hole inside the range is a height not taken, even where the curve has settled', () => {
+  assert.equal(valuesOnStretch(typed('e^(-x) (x - 25)/(x - 25)'), {}, between(0, 40)).length, 2);
+});
+
+test('a height crept towards is given rightly or not at all', () => {
+  // Coming up to 0, each is still a long way from 0.0001 when a computer runs out of x to try.
+  for (const text of ['0.0001 + x^0.3 ln x', '0.0001 + \u221ax ln x']) {
+    for (const piece of valuesOnStretch(typed(text), {}, between(0, 0.01))) {
+      assertClose(piece.to, 0.0001, 1e-9, text);
+    }
+  }
+});
+
+test('an end inside the range is its own height, not that of an asymptote further out', () => {
+  // Falling all the way, with a corner at 25 where it is within 1e-9 of 0.
+  assert.equal(oneToOnePieces(typed('e^(-x) (1 + |x - 25|/1000)'), {}, between(0, 40)).isOneToOne, true);
+});
