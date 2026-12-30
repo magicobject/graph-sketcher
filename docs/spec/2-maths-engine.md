@@ -49,15 +49,15 @@ A derivative can have values where the function has none (`1/x` for `ln x` with 
 
 ## 2.5 Features
 
-Three files, one package. `trouble-spots.ts` and `find-zeros.ts` have **no limit on how many** they return, and are what drawing and areas use. Only `findFeatures` has a limit, because it is for labels.
+Three files, one package. `trouble-spots.ts` and `find-zeros.ts` have no limit on how many they return, and are what drawing and areas use. Only `findFeatures` has a limit, because it is for labels. A curve can still wiggle too fast to be followed (`sin(1000x)`, or `tan x` from -5000 to 5000), so `findTroubleSpots`, `findZeros` and `findIntersections` also return `isComplete`. When it is false some may be missing, and whoever uses the answer must not take it for all of them.
 
 **Trouble spots.** Walk the expression and collect every inner expression that could cause a gap: each denominator; the base of a negative power, and of any power whose exponent has the variable in it; the argument of `ln`, `log`, every root and fractional powers; `cos u` for tan and sec; `sin u` for cot and cosec; `sinh u` for coth and cosech; `u - 1` and `u + 1` for sin^-1, cos^-1, tanh^-1, coth^-1, sec^-1, cosec^-1; `u - 1` for cosh^-1; `u` and `u - 1` for sech^-1; `u` for sec^-1, cosec^-1 and cosech^-1; the inside of every modulus; for a `restrict`, the argument minus each finite end. A place where one of these is zero is a trouble spot. This is how asymptotes are found: from the equation, never by spotting a big jump.
 
 Then decide its kind, looking at f at distances h = 1e-3, 1e-5, 1e-7, 1e-9 (times the larger of 1 and |x|) on each side:
 
-1. **asymptote**, if on either side |f| grows at every step, and each growth is at least half the one before. (`1/x` grows faster and faster. `ln x` and `tanh^-1 x` grow by a steady amount. `50000 - |x|` grows by less and less, so it has none.)
+1. **asymptote**, if on either side |f| always moves the same way as far in as it can be trusted and the climb is not dying away. Where the curve has a value of its own there is no asymptote: `x^0.01` starts at a root at 0, however steeply. (`1/x` grows faster and faster. `ln x` and `tanh^-1 x` grow by a steady amount. `50000 - |x|` grows by less and less, so it has none.)
 2. **edge**, if f has values on one side only.
-3. Estimate the height on each side as 2f(h) - f(2h) with h = 1e-3. If the two differ by more than 1e-5 of the larger: **jump**. If they agree and f has no value at the spot: **hole**, at the average of the two. Do not use tiny distances here: `(1 - cos x)/x^2` rounds to 0 at 1e-9, and the right height is 1/2.
+3. Estimate the height on each side as 2f(h) - f(2h) with h = 1e-3. If the two differ by more than 1e-5 of the larger: **jump**. A break where the two sides cannot be told (`sin(1/x)` at 0) is also a `jump`: it cuts the curve and is never labelled. If they agree and f has no value at the spot: **hole**, at the average of the two. Do not use tiny distances here: `(1 - cos x)/x^2` rounds to 0 at 1e-9, and the right height is 1/2.
 4. **corner**, if f has a value there and the slopes on the two sides, each found the same way, differ by more than 1e-4 of the larger, or both slopes grow without limit (`x^(2/3)`), except where f crosses straight up (`∛x`).
 5. Otherwise **smooth**: nothing is wrong. If f' has no value there, as for `cos|x|` or `|x|^3` at 0, its value is the slope found from the two sides. Turning points, tangents and gradient graphs use that value.
 
@@ -66,30 +66,32 @@ Then decide its kind, looking at f at distances h = 1e-3, 1e-5, 1e-7, 1e-9 (time
 - A change of sign is closed in on by Brent's method, to 1e-14 relative.
 - Every zero of the derivative is found the same way, and is itself a place to look: if f there has the opposite sign to its neighbours, there is a root on each side, even if both fell between two sample points (`x^2 - 0.0001`). If |f| there is under 1e-12 times the largest |f| within 1% of the range either side, it is a zero that does not change sign.
 - **Rounding.** A change of sign counts only if |g|, somewhere between it and the next zero or cut on each side, is at least 1e-9 times the largest size of the numbers it was worked out from (for f'' use |f| nearby, divided by the square of the search spacing, times 1e-9). If g fails that everywhere, g is zero there, not wavering about zero, and has no zeros to report. Without this, `(x^2 - 1)/(x - 1)` gets made-up inflections.
-- Zeros closer than 1e-9 of the width of the range are the same. Snap to the value of `recogniseExact` when it finds one (2.7 sets how close).
+- Each value carries a bound on its own rounding error, and a sign counts only if the value is more than twice its error. This replaces the 1e-9 above wherever the expression is known. Zeros are the same only if their position errors overlap. The width of the window plays no part, or zooming out would join real roots. Snap to the value of `recogniseExact` when it finds one (2.7 sets how close).
 
 | Feature | Rule |
 |---|---|
 | root | f = 0. `touches` when f has the same sign on both sides. An edge of the curve that is on the axis is a root that does not touch. |
 | y-intercept | f(0), when it exists and 0 is in the range |
 | turning-point | f' = 0, f' changes sign, and **f has a value there and on both sides**. (`x + ln x` has f' = 0 at -1, where there is no curve.) From + to - is a maximum. |
-| inflection | f'' = 0, f'' changes sign, and f has a value there and on both sides. `stationary` when f' is also 0. |
+| inflection | f'' = 0, f'' changes sign, and f has a value there and on both sides. `stationary` when f' is also 0. Where f'' has no value (`∛x` and `x|x|` at 0) none is reported. |
 | corner, hole, vertical-asymptote | the trouble spots of that kind. A corner is not also a turning point. |
 | end-asymptote | see below |
 
-**End asymptotes**, for each side. Take f at 1234567.1, 123456789.3 and 12345678901.7 (with a minus sign on the left). The points are irregular on purpose: at 1e6, 1e8 and 1e10, `sin x` in degrees has the same value all three times, and so does `cos(πx)`. If f has no value at any of them, use 101.3, 211.7 and 433.9.
+**End asymptotes**, for each side. y = mx + c is one when f(x) - (mx + c) settles on 0 as x goes on without end, judged from many distances. None of them is a round number: at 1e6, 1e8 and 1e10, `sin x` in degrees has the same value all three times, and so does `cos(πx)`. A number divided by one too large to hold is 0 only to within the largest error it could have: in `e^x/(20e^x + 1)` the bottom overflows before the top, where the true value is still 0.05.
 
-1. m is f(x)/x at the last point, c is f(x) - mx there. Each must have settled: the last two differ by less than 5e-3.
-2. Snap m, then c, to the nearest exact value within 1e-3.
-3. **Confirm:** what is left over, |f(x) - mx - c|, falls to a third or less at each step, or is under 1e-9, or is under 8 rounding units of f(x).
-4. If that fails, try again with c not snapped, then with neither snapped. If all fail, there is no asymptote. (`1/x + 3.1416` must not be given y = π.)
-5. It is not an asymptote if the curve lies on the line: that is, the leftover is under 1e-12 of |f| at 0.01, 0.1 and 1 beyond the outermost other feature.
+1. **A number too big to hold is still information.** A finite number divided by one is 0, with a tiny error, and not a gap. Where the curve is one such number over another (`e^(3x)/(1 + e^(3x))`), judge from closer in, before they grow too big. So `1/(1 + e^(-3x))` has y = 0 on the left and y = 1 on the right.
+2. A curve that has already arrived has arrived: if every later value is the line's to within its rounding error, that settles it (`e^(3x - 2) + 2`, `tanh(x - 7)`).
+3. Settling slowly counts, if |1/f| grows without limit: `1/ln x` has y = 0. Growing without limit never does: `ln x`, `x + √x` and `5 - x^(1/9)` have none.
+4. A pole or a break must not be mistaken for the end of the curve, wherever it is: `1/(x - 1000)` has y = 0 on both sides.
+5. m and c are snapped to exact values only when the curve agrees with the snapped line. `1/x + 3.1416` must not be given y = π.
+6. It is not an asymptote if the curve lies on the line. Judge that beyond the outermost other feature, not at 0: `tanh(x - 20)` lies on y = -1 to within rounding for a long way, and y = -1 is still its asymptote on the left.
+7. **Never show one side alone because the other could not be judged.** One-sided answers are read as the whole answer, so a missing side is a fault and not a gap.
 
 When both sides give the same line, report `both`.
 
 **Order:** by kind, in the order of the `Feature` type, then by x. `left` comes before `right`.
 
-**Too many:** if there are more than 40 of a kind, leave out all of that kind and put it in `tooMany`.
+**Too many:** if there are more than 40 of a kind, leave out all of that kind and put it in `tooMany`. A kind that could not be searched for fully goes there too, because the ones found would look like all of them. The message has to be true of both: "I can't label all the turning points here. Zooming in may help."
 
 `findIntersections` is `findZeros` of first - second. When the rounding rule finds that difference is zero everywhere, the curves are the same and there are none to report.
 
@@ -145,7 +147,7 @@ So the area under `sin x` from 0 to π is exactly 2, and the area under `1 - e^-
 `areaUnderCurve`, for a curve with no domain of its own (the interface refuses limits outside a typed domain):
 
 1. A limit that is not finite: refuse, `range-not-finite`, at null. Equal limits: zero, no regions.
-2. Look at the trouble spots from the lower limit to the upper, both included. The first with an asymptote: refuse, `asymptote-in-range`. The first stretch with no value: refuse, `undefined-in-range`, at the start of it. A single missing point (a hole) is ignored. If both kinds occur, report the one further left. The trouble spots come from `findTroubleSpots`, which has no limit, so nothing is missed on a long range. An asymptote that ends the curve (`ln x` at 0) counts as an asymptote, even though the area is finite: release 3 deals with those.
+2. Look at the trouble spots from the lower limit to the upper, both included. If `isComplete` is false: refuse, `not-accurate-enough`. The first with an asymptote: refuse, `asymptote-in-range`. The first stretch with no value: refuse, `undefined-in-range`, at the start of it. A single missing point (a hole) is ignored. If both kinds occur, report the one further left. The trouble spots come from `findTroubleSpots`, which has no limit, so nothing is missed on a long range. An asymptote that ends the curve (`ln x` at 0) counts as an asymptote, even though the area is finite: release 3 deals with those.
 3. Cut at the trouble spots and at every root where the sign changes. Integrate each part by adaptive Gauss-Kronrod (7, 15) to 1e-12, at most 2,000 parts. If the error is still over 1e-7 of the answer when the parts run out, refuse with `not-accurate-enough`, at null (`sin(1/x)` from 0 to 1).
 4. Neighbouring parts on the same side join into one region.
 
