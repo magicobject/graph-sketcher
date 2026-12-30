@@ -161,13 +161,15 @@ If the limits run backwards, `integral` changes sign. `above`, `below`, `totalAr
 
 `applySteps`: each step acts on the graph **as it is now**. With F the current function, translate gives F(x - right) + up; stretch-x gives F(x/factor); and so on. So "right 4, then stretch by 2" and "stretch by 2, then right 4" are different, which is the point.
 
-Factors and distances in words are written with `recogniseExact`, or 2 decimal places.
+Factors and distances in words are written with `recogniseExact`. A decimal of at most 6 places that would be a fraction with a bottom over 12 is written as that decimal: 0.37, not 37/100. Anything else has 3 significant figures, with `≈` in front in the words. The same goes for numbers in a new equation or an inverse, except that there a number that is neither exact nor a short decimal is never rounded: the equation keeps the number itself, and an inverse that would need one is not given.
 
 Numbers go into the new equation in exact form when `recogniseExact` finds one (`ExactValue.expr`), so a shift of π/6 reads `sin(x - π/6)`.
 
-Notation for a stretch in x, factor p/q: `f(qx/p)`, leaving out a 1. So 1/2 is `f(2x)`, 3 is `f(x/3)`, 2/3 is `f(3x/2)`. A factor with no exact form is written as a decimal times x.
+Notation for a stretch in x, factor p/q: `f(qx/p)`, leaving out a 1. So 1/2 is `f(2x)`, 3 is `f(x/3)`, 2/3 is `f(3x/2)`. A factor written as a decimal is `f(x/0.37)`, unless 1 over it is a whole number: 0.005 is `f(200x)`. A factor with no exact form is written as a decimal times x.
 
-`oneToOnePieces`: cut at turning points, corners, jumps, holes and asymptotes, and at the edges of where f has values. A flat stretch is never one-to-one: leave it out. Then, from the left, join a stretch to the group before it if they take no y-value in common, not counting the point where they meet. So `1/x` and `2x + |x|` are one-to-one all in one, and `x^2` is not.
+`oneToOnePieces`: cut at turning points, corners, jumps, holes and asymptotes, and at the edges of where f has values. A flat stretch is never one-to-one: leave it out. Then, from the left, join a stretch to the group before it if they take no y-value in common, not counting the point where they meet. So `1/x` and `2x + |x|` are one-to-one all in one, and `x^2` is not. `isOneToOne` says whether the whole curve on the range is: `x + |x|` has one piece, but it is not, because of its flat part. When the curve could not be searched in full (`sin(1000x)`) there are no pieces and `isComplete` is false. That is not the same as having no inverse, and the app must not say so.
+
+`valuesOnStretch` gives the y-values as intervals, lowest first, joined where they meet. There is more than one where the values have a gap: `1/x` from -10 to 10 never takes a value between -0.1 and 0.1, so that is not in the domain of its inverse. There are none when the values cannot be told, as when a curve creeps towards a height too slowly to say what it is. Where the curve has settled on an end asymptote (2.7) by the end of the stretch, that end is the height of the asymptote, and it is not included. This holds only where the other end of the stretch is clear of that height (more than 1e-9 from it) and the curve neither crosses it on the way nor moves away from it again further out (`(x - 20)^2 e^(-x)` is 0 at 20, and rises a little after), or `1/x^2` from 100000 to 200000 would have no values at all: the values of `tanh x` from -20 to 20 are -1 to 1 without either end, although a computer works out `tanh 20` as 1. Two heights are the same only when they are within their own errors: `cosech(3x)` comes to 1.9e-13 on one side and -1.9e-13 on the other, and is one-to-one. Those errors include the rounding of x itself, which is the steepness there times what x is rounded by: `tan x` from 0 to π is 0 at both ends, although a computer, which cannot hold π exactly, gives -1.2e-16 at one.
 
 The range it is given is the part on screen, so the app says "on the part shown", never "everywhere".
 
@@ -176,7 +178,7 @@ The range it is given is the part on screen, so the app says "on the part shown"
 1. **x appears once.** Undo the steps from the outside in. Some steps have more than one answer when undone: an even power, a modulus and cosh have two (+ and -); sin has sin^-1 and π - sin^-1, cos has ± cos^-1, tan has tan^-1, each plus whole turns (half turns for tan) from -2 to 2. Try them all.
 2. **(ax + b)/(cx + d)** with ad ≠ bc: the inverse is (b - dx)/(cx - a), written with a positive leading term in the denominator.
 3. **ax^2 + bx + c**: complete the square, with + and - as two answers.
-4. **Check every candidate** at five points inside the stretch: putting f(x) into it must give x back, to 1e-9. Return the first that passes. If none does, return null.
+4. **Check every candidate** at about 40 places on every rising or falling part of the stretch: putting f(x) into it must give x back, to 1e-9 and what rounding in f(x) alone could make of it (`tanh x` is so flat near 10 that rounding moves x by 1e-8). On a stretch narrower than 1 the 1e-9 is a share of its width. Return the first that passes. If none does, return null.
 
 If null, the graph of the inverse is still drawn, by swapping x and y, and the app says "I can't give a formula for this inverse". (It does not say there isn't one.)
 
@@ -196,7 +198,7 @@ The machine lists the steps from the inside out. It is given only when every ste
 | ln u, log u | ln; log to base 10 | e to the power of it; 10 to the power of it |
 | any other function | its name: sin, sinh | sin^-1, sinh^-1, and the other way round |
 
-A step with two answers that is still in the middle of a stretch (`x^2` for x ≥ 0) counts as two, so it gives a formula but no machine. sin, cos and tan count as one when the stretch is inside the usual one for the inverse.
+A step with two answers that is still in the middle of a stretch (`x^2` for x ≥ 0) counts as two, so it gives a formula but no machine. sin, cos and tan count as one when the stretch is inside the usual one for the inverse. sec, cosec and cot give a formula but no machine. A negative whole power -n is undone by "nth root of 1 over it" (`square root` and `cube root` for 2 and 3), and -1 by "raise to the power -1".
 
 ## 2.10 Axes
 

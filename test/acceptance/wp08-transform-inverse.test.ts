@@ -27,6 +27,11 @@ const WORDS: readonly (readonly [TransformStep, string, string])[] = [
   [translate(3, 0), 'y = f(x - 3)', 'Translation 3 units right'], [translate(-2, 0), 'y = f(x + 2)', 'Translation 2 units left'],
   [translate(0, 5), 'y = f(x) + 5', 'Translation 5 units up'], [translate(0, -1), 'y = f(x) - 1', 'Translation 1 unit down'],
   [translate(3, -2), 'y = f(x - 3) - 2', 'Translation 3 units right and 2 units down'],
+  // A decimal the student typed stays a decimal. A number that is neither exact nor short has 3 figures.
+  [translate(0.37, 0), 'y = f(x - 0.37)', 'Translation 0.37 units right'], [translate(0, 0.005), 'y = f(x) + 0.005', 'Translation 0.005 units up'],
+  [translate(0, 1.999), 'y = f(x) + 1.999', 'Translation 1.999 units up'], [translate(0, 0.123456789), 'y = f(x) + 0.123', 'Translation ≈ 0.123 units up'],
+  [stretchX(0.37), 'y = f(x/0.37)', 'Stretch parallel to the x-axis, scale factor 0.37'], [stretchX(0.005), 'y = f(200x)', 'Stretch parallel to the x-axis, scale factor 0.005'],
+  [stretchX(1 / Math.E), 'y = f(ex)', 'Stretch parallel to the x-axis, scale factor 1/e'], [stretchY(0.37), 'y = 0.37f(x)', 'Stretch parallel to the y-axis, scale factor 0.37'],
   [stretchX(0.5), 'y = f(2x)', 'Stretch parallel to the x-axis, scale factor 1/2'], [stretchX(2 / 3), 'y = f(3x/2)', 'Stretch parallel to the x-axis, scale factor 2/3'], [stretchX(3), 'y = f(x/3)', 'Stretch parallel to the x-axis, scale factor 3'],
   [stretchY(3), 'y = 3f(x)', 'Stretch parallel to the y-axis, scale factor 3'], [stretchY(0.5), 'y = (1/2)f(x)', 'Stretch parallel to the y-axis, scale factor 1/2'],
   [{ kind: 'reflect-in-x-axis' }, 'y = -f(x)', 'Reflection in the x-axis'], [{ kind: 'reflect-in-y-axis' }, 'y = f(-x)', 'Reflection in the y-axis'],
@@ -58,7 +63,9 @@ const PIECES: readonly (readonly [string, readonly (readonly [number, number])[]
 ];
 for (const [text, pieces] of PIECES) {
   packageTest('WP8', `${text} is one-to-one on ${pieces.length} stretch(es)`, () => {
-    const found = oneToOnePieces(bodyOf(text), {}, between(-10, 10));
+    const { pieces: found, isOneToOne, isComplete } = oneToOnePieces(bodyOf(text), {}, between(-10, 10));
+    assert.equal(isComplete, true);
+    assert.equal(isOneToOne, pieces.length === 1);
     assert.equal(found.length, pieces.length);
     pieces.forEach(([from, to], index) => {
       assertClose(found[index]?.from ?? NaN, from, 1e-8, 'from');
@@ -66,6 +73,65 @@ for (const [text, pieces] of PIECES) {
     });
   });
 }
+
+packageTest('WP8', 'a flat part, a curve cut short and a curve that cannot be followed are told apart', () => {
+  const look = (text: string) => oneToOnePieces(bodyOf(text), {}, between(-10, 10));
+  const partlyFlat = look('x + |x|');
+  assert.equal(partlyFlat.pieces.length, 1);
+  assert.deepEqual([partlyFlat.isOneToOne, partlyFlat.isComplete], [false, true]);
+  assert.equal(look('√x').isOneToOne, true);
+  assert.deepEqual(look('sin(1000x)'), { pieces: [], isOneToOne: false, isComplete: false });
+});
+
+packageTest('WP8', 'heights close together are not the same height', () => {
+  for (const [text, end] of [['cosech(3x)', 10], ['cosech x', 29], ['1/sinh(2x)', 14], ['1/x^5', 300]] as const) {
+    const { pieces, isOneToOne, isComplete } = oneToOnePieces(bodyOf(text), {}, between(-end, end));
+    assert.deepEqual([pieces.length, isOneToOne, isComplete], [1, true, true], text);
+  }
+});
+
+packageTest('WP8', 'a height at π, which a computer cannot hold exactly, is still the height it should be', () => {
+  const half = Math.PI / 2;
+  const notOneToOne = [
+    ['tan x', 0, Math.PI], ['tan x', -Math.PI, 0], ['tan x', Math.PI, 2 * Math.PI], ['2tan x', 0, Math.PI], ['(tan x)^3', 0, Math.PI], ['x tan x', 0, Math.PI],
+    ['cot x', -half, half], ['cos x/sin x', -half, half],
+  ] as const;
+  for (const [text, from, to] of notOneToOne) {
+    const { pieces, isOneToOne, isComplete } = oneToOnePieces(bodyOf(text), {}, between(from, to));
+    assert.deepEqual([pieces.length, isOneToOne, isComplete], [2, false, true], `${text} from ${from}`);
+  }
+  const oneToOne = [
+    ['1/tan x', 0, Math.PI], ['1/tan x', 0.1, 3], ['1/tan x', -half, half], ['1/sec x', 0, Math.PI], ['1/cot x', 0.1, 1.5], ['sin x/tan x', 0, Math.PI],
+    ['1/(1 + tan x)', -half, half], ['1/(2 + tan x)', -half, half], ['tan x', -half, half], ['cot x', 0, Math.PI], ['cos x', 0, Math.PI], ['cos x', Math.PI, 2 * Math.PI],
+  ] as const;
+  for (const [text, from, to] of oneToOne) {
+    const { pieces, isOneToOne, isComplete } = oneToOnePieces(bodyOf(text), {}, between(from, to));
+    assert.deepEqual([pieces.length, isOneToOne, isComplete], [1, true, true], `${text} from ${from}`);
+  }
+  const [left, right] = oneToOnePieces(bodyOf('tan x'), {}, between(0, Math.PI)).pieces;
+  assert.ok(left !== undefined && right !== undefined);
+  assertSameFunction(findInverseFormula(bodyOf('tan x'), 'radians', {}, left)?.formula ?? bodyOf('0'), 'tan^-1 x', [0.5, 1, 7]);
+  assertSameFunction(findInverseFormula(bodyOf('tan x'), 'radians', {}, right)?.formula ?? bodyOf('0'), 'tan^-1 x + π', [-0.5, -1, -7]);
+});
+
+packageTest('WP8', 'a turning point on an asymptote is a value the curve takes', () => {
+  const cases = [['(x - 20)^2 e^(-x)', 0, 20], ['(x - 10)^2 e^(-x^2)', (10 - Math.sqrt(104)) / 2, 10], ['(1 + sin x)e^(-x)', 6 * Math.PI, 7.5 * Math.PI]] as const;
+  for (const [text, from, to] of cases) {
+    const [values, ...others] = valuesOnStretch(bodyOf(text), {}, between(from, to));
+    assert.equal(others.length, 0, text);
+    assertClose(values?.from ?? NaN, 0, 1e-9, text);
+    assert.equal(values?.includesFrom, true, text);
+  }
+});
+
+packageTest('WP8', 'a curve is never called one-to-one, or not, on the strength of a guess', () => {
+  // 9.9 and about 4.7e-13 both give -0.03523.
+  assert.equal(oneToOnePieces(bodyOf('1/ln x - x/21'), {}, between(-10, 10)).isOneToOne, false);
+  for (const [text, end] of [['sinh(x^3)', 200], ['sinh(x^5)', 100]] as const) {
+    const { isOneToOne, isComplete } = oneToOnePieces(bodyOf(text), {}, between(-end, end));
+    assert.ok(isOneToOne || !isComplete, text);
+  }
+});
 
 const INVERSES: readonly (readonly [string, readonly [number, number], string, readonly number[]])[] = [
   ['2x + 3', [-10, 10], '(x - 3)/2', [-4, 0, 5]], ['x^2 + 1', [0, 10], '√(x - 1)', [1.5, 2, 10]], ['x^2 + 1', [-10, 0], '-√(x - 1)', [1.5, 2, 10]], ['x^3', [-10, 10], '∛x', [-8, 0, 2]],
@@ -85,9 +151,81 @@ for (const [text, [from, to], inverse, inputs] of INVERSES) {
 }
 
 packageTest('WP8', 'the values taken on a stretch', () => {
-  const values = valuesOnStretch(bodyOf('x^2 - 4x + 3'), {}, between(2, 5));
-  assertClose(values.from, -1, 1e-9, 'lowest');
-  assertClose(values.to, 8, 1e-9, 'highest');
+  const cases: readonly (readonly [string, number, number, readonly (readonly [number, number])[]])[] = [
+    ['x^2 - 4x + 3', 2, 5, [[-1, 8]]], ['2x + |x|', -10, 10, [[-10, 30]]],
+    // The values can have a gap, and then so has the domain of the inverse.
+    ['1/x', -10, 10, [[-Infinity, -0.1], [0.1, Infinity]]], ['(x^2 - 1)/(x - 1)', 0, 5, [[1, 2], [2, 6]]], ['(2x + 1)/(x - 3)', 4, 10, [[3, 9]]],
+    ['sin(1000x)', -10, 10, []],
+  ];
+  for (const [text, from, to, expected] of cases) {
+    const found = valuesOnStretch(bodyOf(text), {}, between(from, to));
+    assert.equal(found.length, expected.length, text);
+    expected.forEach(([lowest, highest], index) => {
+      const values = found[index];
+      assert.ok(values !== undefined);
+      if (Number.isFinite(lowest)) assertClose(values.from, lowest, 1e-8, `${text}: lowest`);
+      else assert.equal(values.from, lowest, text);
+      if (Number.isFinite(highest)) assertClose(values.to, highest, 1e-8, `${text}: highest`);
+      else assert.equal(values.to, highest, text);
+    });
+  }
+  const eitherSideOfHole = valuesOnStretch(bodyOf('(x^2 - 1)/(x - 1)'), {}, between(0, 5));
+  assert.deepEqual(eitherSideOfHole.map(({ includesFrom, includesTo }) => [includesFrom, includesTo]), [[true, false], [false, true]]);
+});
+
+packageTest('WP8', 'a height that a curve only creeps up to is right, or none is given', () => {
+  const cases: readonly (readonly [string, number])[] = [
+    ['1/ln x', 0], ['1/log x', 0], ['1/(ln x)^2', 0], ['e^(1/ln x)', 1], ['(ln x)/(1 + ln x)', 1], ['tan^-1(ln x)', -Math.PI / 2],
+  ];
+  for (const [text, height] of cases) {
+    const values = valuesOnStretch(bodyOf(text), {}, between(-10, 10));
+    const ends = values.flatMap(({ from, to }) => [from, to]);
+    assert.ok(values.length === 0 || ends.some((end) => Math.abs(end - height) < 1e-9), `${text}: ${ends.join(', ')}`);
+    const f = functionOf(text);
+    for (const x of [1e-300, 1e-100, 1e-10, 0.01, 0.5, 2, 9]) {
+      assert.ok(values.length === 0 || values.some(({ from, to }) => from <= f(x) && f(x) <= to), `${text} takes the value ${f(x)}`);
+    }
+  }
+});
+
+packageTest('WP8', 'a height that a curve has settled on is given exactly, and is never taken', () => {
+  for (const end of [15, 18, 20, 22, 40]) {
+    const only = (text: string) => valuesOnStretch(bodyOf(text), {}, between(-end, end)).map(({ from, to, includesFrom, includesTo }) => [from, to, includesFrom, includesTo]);
+    assert.deepEqual(only('tanh x'), [[-1, 1, false, false]], `tanh x to ${end}`);
+    assert.deepEqual(only('coth x'), [[-Infinity, -1, false, false], [1, Infinity, false, false]], `coth x to ${end}`);
+    assert.deepEqual(only('e^(-x^2)'), [[0, 1, false, true]], `e^(-x^2) to ${end}`);
+  }
+  // At the edge of the screen a curve that is still moving does take its value.
+  assert.deepEqual(valuesOnStretch(bodyOf('x^2'), {}, between(0, 10)).map(({ includesFrom, includesTo }) => [includesFrom, includesTo]), [[true, true]]);
+});
+
+packageTest('WP8', 'no rounding shows in a formula', () => {
+  const longNumber = /\d\.\d{7}/;
+  let count = 0;
+  for (let b = -3; b <= 3; b += 0.3) {
+    for (let c = -2; c <= 2; c += 0.5) {
+      for (const a of [1, 2, -0.5]) {
+        const middle = -Number(b.toFixed(1)) / (2 * a);
+        const text = `${a}x^2 + ${b.toFixed(1)}x + ${c.toFixed(1)}`;
+        const formula = findInverseFormula(bodyOf(text), 'radians', {}, between(middle, 10))?.formula;
+        assert.ok(formula !== undefined, text);
+        assert.doesNotMatch(toPlainText(formula), longNumber, text);
+        count += 1;
+      }
+    }
+  }
+  assert.ok(count > 500);
+  assert.equal(toPlainText(findInverseFormula(bodyOf('x^2 - 2.7x - 2'), 'radians', {}, between(1.35, 10))?.formula ?? bodyOf('0x')), '1.35 + √(x + 3.8225)');
+  // No exact form: no formula, rather than a rounded one that looks exact.
+  const irrational = findInverseFormula(bodyOf('x^2 + πx'), 'radians', {}, between(0, 10));
+  assert.ok(irrational === null || !longNumber.test(toPlainText(irrational.formula)));
+});
+
+packageTest('WP8', 'the words of a machine for powers', () => {
+  const words = (text: string) => findInverseFormula(bodyOf(text), 'radians', {}, between(0.5, 4))?.machine;
+  assert.deepEqual(words('x^-1'), [{ does: 'raise to the power -1', undoneBy: 'raise to the power -1' }]);
+  assert.deepEqual(words('x^(-1/2)'), [{ does: 'raise to the power -1/2', undoneBy: 'raise to the power -2' }]);
+  assert.deepEqual(words('x^-3'), [{ does: 'raise to the power -3', undoneBy: 'cube root of 1 over it' }]);
 });
 
 packageTest('WP8', 'the function machine, and an honest "no formula"', () => {
