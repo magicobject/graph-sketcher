@@ -118,8 +118,9 @@ function quotientReader(top: Reader, bottom: Reader): Reader {
   return (input, inputError) => {
     const over = top(input, inputError);
     const under = bottom(input, inputError);
-    // A finite number divided by one too large to hold is too small to hold.
-    if (over.gap === null && isTooLarge(under)) return readingOf(0, 0, over.value === 0 && over.error === 0);
+    // The bottom is only known to be more than the largest number, so the answer is 0 to within the top divided by that. The top
+    // may be nearly as large itself: e^x/(20e^x + 1) is 0.05 where only the bottom is too large to hold.
+    if (over.gap === null && isTooLarge(under)) return readingOf(0, (Math.abs(over.value) + over.error) / Number.MAX_VALUE, over.value === 0 && over.error === 0);
     if (isTooLarge(over) && Math.abs(under.value) + under.error <= 1) return TOO_LARGE;
     const gap = gapOf(over, under);
     if (gap !== null) return gap;

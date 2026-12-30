@@ -289,6 +289,15 @@ test('a reading says whether a number is too large, or has only come from one th
   assert.equal(readerOf(curveOf('5/e^x'), 'x', false)(800, 0).value, 0);
 });
 
+test('0 divided by a number too large to hold is exactly 0, and anything else is not', () => {
+  const read = (text: string) => readerOf(curveOf(text), 'x', false)(800, 0);
+  assert.deepEqual(read('0/e^x'), { value: 0, error: 0, gap: null });
+  // So small that its error would be 0 as well if it were not kept above that.
+  const tiny = read('0.00000000000000000001/e^x');
+  assert.equal(tiny.value, 0);
+  assert.ok(tiny.error > 0);
+});
+
 test('an angle too large to know says nothing about where on the wave it is', () => {
   const read = (text: string) => readerOf(curveOf(text), 'x', false)(1e30, 0);
   assert.deepEqual(read('sin(x/3)'), { value: 0, error: 1, gap: null });
