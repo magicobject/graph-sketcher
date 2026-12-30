@@ -68,7 +68,7 @@ function withBaseNeverNegative(powerExpr: Extract<Expr, { kind: 'binary' }>): Ex
 }
 
 /** Puts an expression in place of x. */
-function substituteForX(body: Expr, replacement: Expr): Expr {
+export function substituteForX(body: Expr, replacement: Expr): Expr {
   const done = new Map<Expr, Expr>();
   const substitute = (expr: Expr): Expr => {
     let result = done.get(expr);
