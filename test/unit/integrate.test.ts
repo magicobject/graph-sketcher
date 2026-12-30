@@ -370,6 +370,10 @@ test('the trapezium rule reaches an end that a typed domain leaves out', () => {
   assertClose(reciprocals?.estimate ?? NaN, 0.6 + 1 / 2 + 1 / 3 + 1 / 4, 1e-9, '1/x');
 });
 
+test('an equal step that lands a rounding error from a hole does not get the area refused', () => {
+  assertClose(areasOf('(x^2 - 0.09)/(x - 0.3)', 0.1, 0.500000000000002).totalArea, 0.24, 1e-9, 'x + 0.3');
+});
+
 test('a strip edge a rounding error from a hole does not get a height made of rounding', () => {
   // 0.1 + 0.2 is not quite 0.3, so the second edge is beside the hole at 0.3 and not on it. The curve is x + 0.3.
   const found = trapeziumRule(bodyOf('(x^2 - 0.09)/(x - 0.3)'), {}, 0.1, 0.5, 2);

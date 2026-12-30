@@ -74,10 +74,12 @@ const isTooSmallToHold = (pieces: readonly Piece[], errorAt: RealFunction): bool
   pieces.some(({ from, to }) => errorAt((from + to) / 2) > 0 && errorAt((from + to) / 2) < UNDERFLOW);
 
 /** The part from one edge to the next, not yet refined. null if there is no telling what is in it. */
-function startingPart({ f, errorAt, turningPoints }: Plan, from: number, to: number, extraPoints: readonly number[]): Part | null {
+function startingPart({ f, errorAt, turningPoints }: Plan, from: number, to: number, steps: readonly number[], extraPoints: readonly number[]): Part | null {
   // Nothing is in a sliver, and there may be no curve there: a limit can be a rounding error past the end of it.
   if (!isBeyond(to, from)) return { from, to, pieces: [] };
-  const points = startingPoints(from, to, turningPoints, extraPoints.filter((x) => x > from && x < to));
+  // A step a rounding error from an end would leave a sliver there, and right beside a hole that holds nothing but rounding.
+  const stepsInside = steps.filter((x) => isBeyond(x, from) && isBeyond(to, x));
+  const points = startingPoints(from, to, turningPoints, [...stepsInside, ...extraPoints.filter((x) => x > from && x < to)]);
   const pieces = points.slice(1).map((end, order) => measure(f, points[order] ?? end, end));
   const bound = sumOf(pieces, (piece) => roundingBound(piece, errorAt));
   // No bigger than its own rounding: the curve is on the axis here, or two curves are the same.
@@ -119,7 +121,7 @@ export function integrate(plan: Plan, extraPoints: readonly number[] = []): read
   const steps = Array.from({ length: EQUAL_STEPS - 1 }, (_, index) => lower + ((upper - lower) * (index + 1)) / EQUAL_STEPS);
   const starting: Part[] = [];
   for (const [index, to] of edges.slice(1).entries()) {
-    const part = startingPart(plan, edges[index] ?? to, to, [...steps, ...extraPoints]);
+    const part = startingPart(plan, edges[index] ?? to, to, steps, extraPoints);
     if (part === null) return null;
     starting.push(part);
   }
