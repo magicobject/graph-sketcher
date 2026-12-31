@@ -67,6 +67,9 @@ function turnsAt(f: RealFunction, x: number, nature: 'maximum' | 'minimum'): boo
   });
 }
 
+/** No step goes as far as 0, where there may be an asymptote, unless x is 0 but for rounding. */
+const farthestStep = (x: number): number => (Math.abs(x) > 1e-9 ? Math.abs(x) / 2 : Infinity);
+
 /** As far as the step is widened to see which way a gentle curve bends, as a share of x. */
 const WIDEST_STEP = 1e-2;
 
@@ -76,7 +79,7 @@ const WIDEST_STEP = 1e-2;
  */
 function isOfNature(f: RealFunction, x: number, value: number, firstStep: number, nature: 'maximum' | 'minimum'): boolean {
   const slack = 1e-12 * Math.max(1, Math.abs(value));
-  const widest = WIDEST_STEP * Math.max(1, Math.abs(x));
+  const widest = Math.min(WIDEST_STEP * Math.max(1, Math.abs(x)), farthestStep(x));
   let step = firstStep;
   const differs = (other: number): boolean => Math.abs(other - value) > slack;
   while (step * 2 <= widest && !(differs(f(x - step)) && differs(f(x + step)))) step *= 2;
@@ -90,7 +93,9 @@ function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 't
   const value = f(x);
   if (!(Math.abs(y - value) <= 1e-6 * Math.max(1, Math.abs(value)))) return `is given height ${y}, but f is ${value}`;
   const gradients: number[] = [];
-  const steps = GRADIENT_STEPS.flatMap((share) => [share * Math.max(1, Math.abs(x)), share * Math.abs(x)]).filter((step) => step > 0);
+  // Near 0, shares of x large enough to work a gradient out with, since the steps as large as x are left out.
+  const steps = [...GRADIENT_STEPS.flatMap((share) => [share * Math.max(1, Math.abs(x)), share * Math.abs(x)]), 1e-3 * Math.abs(x), 1e-4 * Math.abs(x)]
+    .filter((step) => step > 0 && step <= farthestStep(x));
   for (const step of steps) {
     const [before, after] = [f(x - step), f(x + step)];
     const gradient = (after - before) / (2 * step);

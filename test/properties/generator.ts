@@ -153,7 +153,10 @@ const slider = (random: Random): Expr => ({ kind: 'parameter', name: random.pick
 const shiftedX = (random: Random): Expr => binary('subtract', X, num(wholeFrom(random, -3, 3)));
 
 function plainStudent(random: Random): Expr {
-  switch (random.below(14)) {
+  switch (random.below(16)) {
+    // |x|^2 and cos|x|, where tidying may take the modulus away.
+    case 14: return plusConstant(random, binary('power', call('abs', random.chance(0.6) ? X : linear(random)), num(2)));
+    case 15: return plusConstant(random, call('cos', call('abs', random.chance(0.6) ? X : linear(random))));
     // (x - a)^3 + b
     case 10: return plusConstant(random, binary('power', shiftedX(random), num(random.pick([2, 3, 3, 4]))));
     // A jump, as in x + |x - 1|/(x - 1).
@@ -252,7 +255,8 @@ function withinDepth(make: () => Expr): Expr {
 const SPECIAL_POINTS = [0, 1, -1, 2, -2, 0.5, 3, -3, 10, -10, Math.PI, Math.PI / 2, -Math.PI / 2, Math.E, 100];
 
 export function pointsFor(random: Random): readonly number[] {
-  const special = Array.from({ length: 7 }, () => random.pick(SPECIAL_POINTS));
+  // Always 0, where most gaps a student meets are.
+  const special = [0, ...Array.from({ length: 6 }, () => random.pick(SPECIAL_POINTS))];
   const near = Array.from({ length: 8 }, () => random.between(-3, 3));
   const wider = Array.from({ length: POINT_COUNT - special.length - near.length }, () => random.between(-12, 12));
   return [...special, ...near, ...wider];

@@ -10,6 +10,8 @@ import { randomFor, type Random } from './random.ts';
 import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, show, spreadAt, type Failure } from './support.ts';
 
 const TOLERANCE = 1e-9;
+/** More points than this excused as a number too large to hold would hide a fault. */
+const MOST_OVERFLOWED = 40;
 
 /** Shifts as typed or dragged: whole, simple decimals, multiples of pi, and anything. */
 function distance(random: Random): number {
@@ -88,7 +90,26 @@ function isLostToReciprocal(height: number, steps: readonly TransformStep[], shi
     step.kind === 'reciprocal' && Math.abs(movedByHand({ x: 0, y: height }, steps.slice(0, position)).y) <= 1e-12 * Math.max(1, shiftSize));
 }
 
-interface Outcome { readonly problem: { readonly point: number; readonly what: string } | null; readonly judged: number; readonly excused: number }
+interface Outcome { readonly problem: { readonly point: number; readonly what: string } | null; readonly judged: number; readonly excused: number; readonly overflowed: number }
+
+/** How far either side of a point, in nudges, to look at how fast the curve is moving there. */
+const NEARBY = [-4, -1, -0.25, 0.25, 1, 4];
+
+/**
+ * Whether the hand-worked curve itself moves by more than is allowed over the rounding of a shift, as at an end of sin^-1
+ * or beside (x + 9)/x at 0, and the value got is one it passes through there. A filled hole is not excused: the curve
+ * does not move beside a hole, and a value far from those nearby is not excused either.
+ */
+function isWithinRoundingOfShift(target: RealFunction, point: number, nudge: number, got: number): boolean {
+  const nearby = NEARBY.map((share) => target(point + share * nudge)).filter((value) => !Number.isNaN(value));
+  if (Number.isNaN(got) || nearby.length === 0) return false;
+  const [lowest, highest] = [Math.min(...nearby), Math.max(...nearby)];
+  const width = highest - lowest;
+  return width > TOLERANCE * Math.max(1, Math.abs(got)) && got >= lowest - width && got <= highest + width;
+}
+
+/** A value of 1/f this large comes from an f that is 0 but for rounding. */
+const RECIPROCAL_OF_ROUNDING = 1e12;
 
 function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair[], steps: readonly TransformStep[], isRoundTrip: boolean): Outcome {
   const before: RealFunction = compile(original, one.variable, one.parameters);
@@ -100,6 +121,7 @@ function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair
   const rightSize = sizeOfShift(pairs, 'right');
   let judged = 0;
   let excused = 0;
+  let overflowed = 0;
   for (const point of one.points) {
     const expected = target(point);
     const got = after(point);
@@ -113,14 +135,17 @@ function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair
     // Shifting x and shifting it back moves it by rounding, which matters at the end of a domain: sqrt x at 0.
     const nudge = 4 * Number.EPSILON * (Math.abs(point) + rightSize);
     const spread = spreadAt(original, one.variable, point, one.parameters);
-    const isRounding = isMatch(stepped(point)) || [point - nudge, point + nudge].some((near) => isMatch(target(near)) || isMatch(stepped(near)))
-      || (isRoundTrip && couldBe(got, spread, TOLERANCE)) || ((Number.isNaN(got) || Number.isNaN(expected)) && spread.overflows)
+    // 1/f alone, where f is exactly 0 by hand and the tidied curve is 1 over something within rounding of 0.
+    const isReciprocalOfRounding = !isRoundTrip && steps.every((step) => step.kind === 'reciprocal') && before(point) === 0 && Math.abs(got) >= RECIPROCAL_OF_ROUNDING;
+    const isRounding = isReciprocalOfRounding || (rightSize > 0 && isWithinRoundingOfShift(target, point, nudge, got)) || isMatch(stepped(point)) || [point - nudge, point + nudge].some((near) => isMatch(target(near)) || isMatch(stepped(near)))
+      || (isRoundTrip && couldBe(got, spread, TOLERANCE))
       // A step alone: how far rounding moves what was written, carried through the same steps.
       || (!isRoundTrip && couldBe(expected, spreadAt(returned, one.variable, point, one.parameters), TOLERANCE));
     if (isRounding) excused += 1;
-    else return { problem: { point, what: `was ${expected}, came back as ${got}` }, judged, excused };
+    else if ((Number.isNaN(got) || Number.isNaN(expected)) && spread.overflows) overflowed += 1;
+    else return { problem: { point, what: `was ${expected}, came back as ${got}` }, judged, excused, overflowed };
   }
-  return { problem: null, judged, excused };
+  return { problem: null, judged, excused, overflowed };
 }
 
 test('property 8: a step, or three, followed by the opposite gives the original curve (all 2,000)', (context) => {
@@ -130,6 +155,7 @@ test('property 8: a step, or three, followed by the opposite gives the original 
   let excusedPoints = 0;
   let movedCount = 0;
   let singleCount = 0;
+  let overflowedPoints = 0;
   for (const one of corpus()) {
     if (one.variable !== 'x') continue;
     const original = expanded(one);
@@ -142,7 +168,7 @@ test('property 8: a step, or three, followed by the opposite gives the original 
     const changed = one.index % 3 === 0 ? steps.reduce((expr, step) => applySteps(expr, [step]), one.expr) : applySteps(one.expr, steps);
     const returned = expanded(one, changed);
     if (returned === null) continue;
-    let { problem, judged, excused } = compare(one, original, returned, pairs, steps, true);
+    let { problem, judged, excused, overflowed } = compare(one, original, returned, pairs, steps, true);
     // A step and its opposite would both be wrong in the same way, so the first step is also checked by itself.
     const [first] = pairs;
     assert.ok(first !== undefined);
@@ -152,10 +178,12 @@ test('property 8: a step, or three, followed by the opposite gives the original 
       if (single.problem !== null) problem = { point: single.problem.point, what: `after ${JSON.stringify(first.step)} alone, by hand ${single.problem.what}` };
       singleCount += single.judged;
       excused += single.excused;
+      overflowed += single.overflowed;
     }
     checkedCount += 1;
     judgedPoints += judged;
     excusedPoints += excused;
+    overflowedPoints += overflowed;
     if (problem !== null) {
       const what = `after ${JSON.stringify(steps)} it is ${show(changed)}, which ${problem.what}`;
       failures.push({ input: show(one.expr), message: describeFailure(one, what, problem.point) });
@@ -166,14 +194,22 @@ test('property 8: a step, or three, followed by the opposite gives the original 
       const start = { x, y: f(x) };
       if (Number.isNaN(start.y)) continue;
       const end = steps.reduce<ReturnType<typeof movePoint>>((point, step) => (point === null ? null : movePoint(point, step)), start);
-      // A root has no image under the reciprocal.
-      if (end === null) continue;
+      // A root has no image under the reciprocal. Nothing else may lose a point.
+      if (end === null) {
+        if (steps.some((step) => step.kind === 'reciprocal')) continue;
+        failures.push({ input: show(one.expr), message: describeFailure(one, `movePoint by ${JSON.stringify(steps)} loses (${start.x}, ${start.y})`, x) });
+        break;
+      }
       movedCount += 1;
       const scale = TOLERANCE * Math.max(1, Math.abs(start.x), Math.abs(start.y), sizeOfShift(pairs, 'right'), sizeOfShift(pairs, 'up'));
       const hand = movedByHand(start, steps);
       const isNear = (to: { x: number; y: number }): boolean => Math.abs(end.x - to.x) <= scale && Math.abs(end.y - to.y) <= scale;
       const [firstStep] = steps;
       const movedOnce = firstStep === undefined ? null : movePoint(start, firstStep);
+      if (firstStep !== undefined && movedOnce === null && firstStep.kind !== 'reciprocal') {
+        failures.push({ input: show(one.expr), message: describeFailure(one, `movePoint by ${JSON.stringify(firstStep)} loses (${start.x}, ${start.y})`, x) });
+        break;
+      }
       if (firstStep !== undefined && movedOnce !== null) {
         const once = movedByHand(start, [firstStep]);
         const slack = TOLERANCE * Math.max(1, Math.abs(once.x), Math.abs(once.y));
@@ -187,7 +223,8 @@ test('property 8: a step, or three, followed by the opposite gives the original 
       break;
     }
   }
-  context.diagnostic(`checked ${checkedCount} expressions at ${judgedPoints} points, ${movedCount} points moved, ${singleCount} points after one step alone, ${excusedPoints} points excused as rounding`);
+  context.diagnostic(`checked ${checkedCount} expressions at ${judgedPoints} points, ${movedCount} points moved, ${singleCount} points after one step alone, ${excusedPoints} points excused as rounding, ${overflowedPoints} as too large to hold`);
+  assert.ok(overflowedPoints <= MOST_OVERFLOWED, `${overflowedPoints} points put down to numbers too large to hold`);
   assertOnlyKnownFaults(failures);
   assert.ok(checkedCount >= 0.9 * CASE_COUNT, `only ${checkedCount} checked`);
   assert.ok(judgedPoints >= 18 * 0.9 * CASE_COUNT, `only ${judgedPoints} points judged`);

@@ -108,6 +108,8 @@ export interface Spread {
   readonly sometimesMissing: boolean;
   /** Some run had a number too large to hold on the way. */
   readonly overflows: boolean;
+  /** The run with nothing nudged had a value. */
+  readonly hasExactValue: boolean;
 }
 
 /**
@@ -120,6 +122,7 @@ export function spreadAt(expr: Expr, variable: VariableName, input: number, para
   let highest = -Infinity;
   let sometimesMissing = false;
   let overflows = false;
+  let hasExactValue = false;
   let run = 0;
   const nudged = (value: number): number => {
     if (value === Infinity || value === -Infinity) overflows = true;
@@ -188,6 +191,7 @@ export function spreadAt(expr: Expr, variable: VariableName, input: number, para
   };
   for (; run < RUNS; run += 1) {
     const value = valueOf(expr);
+    if (run === 0) hasExactValue = Number.isFinite(value);
     if (Number.isFinite(value)) {
       lowest = Math.min(lowest, value);
       highest = Math.max(highest, value);
@@ -195,10 +199,12 @@ export function spreadAt(expr: Expr, variable: VariableName, input: number, para
       sometimesMissing = true;
     }
   }
-  return { lowest, highest, sometimesMissing, overflows };
+  return { lowest, highest, sometimesMissing, overflows, hasExactValue };
 }
 
-const holdsVariable = (expr: Expr): boolean => expr.kind === 'variable' || partsOf(expr).some(holdsVariable);
+// A domain's argument counts too, as it does for the app: x^0 restricted on x is a power with a variable in it.
+const holdsVariable = (expr: Expr): boolean =>
+  expr.kind === 'variable' || partsOf(expr).some(holdsVariable) || (expr.kind === 'restrict' && holdsVariable(expr.argument));
 
 /** (1/3), -2/3: whole numbers written as a fraction, in lowest terms (spec 2.3). */
 function writtenExponent(expr: Expr): { readonly numerator: number; readonly denominator: number } | null {

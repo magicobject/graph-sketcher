@@ -57,6 +57,13 @@ export const KNOWN_FAULTS: readonly KnownFault[] = [
     reason: 'A root is reported where the curve jumps from one end of the graph to the other. At x = 5.999999999999998, 6 - x is '
       + '2 to the -49, its logarithm is -10.81 pi and f is 1.48. PROPERTY_SEED=5, case 1617, has the same with f = -25.7.',
   },
+  {
+    input: 'tan(log(3, log(10, x)))',
+    typed: 'tan(log_3(log x))',
+    symptom: 'root-that-is-not-zero',
+    reason: 'The same fault as the one above, beside x = 1: at x = 1.000000000000013 a root is reported where f is 92. '
+      + 'Found with PROPERTY_SEED=5150.',
+  },
 ];
 
 // ---------- The one known kind ----------
