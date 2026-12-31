@@ -18,6 +18,6 @@ PROPERTY_SEED=8 node --test "test/properties/*.test.ts"
 
 **What the next builder should know**
 
-- A hang cannot be interrupted from inside: a call that never returns stops the run, and one over 5 seconds fails it.
+- A hang cannot be interrupted from inside: a call that never returns stops the run, and one over 10 seconds fails it.
 - Property 8 leaves out `|f(x)|` and `f(|x|)`, which have no opposite.
 - Property 9 times each input, and times a slow one again, keeping the quickest, because the tests run side by side.

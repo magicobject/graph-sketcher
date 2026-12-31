@@ -5,8 +5,11 @@ import { describeFailure, show, type Failure } from './support.ts';
 import type { Case } from './generator.ts';
 import { oscillatesWithoutEnd } from './known-faults.ts';
 
-/** delivered/WP5.md: the slowest hostile line takes about 1.5 seconds on a busy machine. This is well beyond that. */
-const HANG_MS = 5000;
+/**
+ * A hang, not slowness. delivered/WP5.md: the slowest hostile line takes about 1.5 seconds on a busy machine, and with the
+ * whole machine loaded several times that. This is well beyond.
+ */
+const HANG_MS = 10_000;
 
 /** Ordinary, narrow, wide and far from 0, in turn. */
 export const VIEWS: readonly Viewport[] = [
