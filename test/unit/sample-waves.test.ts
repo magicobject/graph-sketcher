@@ -1,10 +1,11 @@
 // Implicit curves and regions made of many small loops: every loop must be drawn, however the window falls on them.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { cutIntoCells } from '../../src/core/sample-cells.ts';
 import { fieldOver } from '../../src/core/sample-field.ts';
 import { screenOf } from '../../src/core/sample-trace.ts';
 import { shortestWavePx, valueIfNeverZero } from '../../src/core/sample-waves.ts';
-import { sampleImplicit, sampleRegion } from '../../src/core/sample.ts';
+import { sampleImplicit, sampleRegion, type RegionDrawing } from '../../src/core/sample.ts';
 import type { CurvePiece, Expr, Point, Viewport } from '../../src/core/types.ts';
 import { statementOf } from '../support/helpers.ts';
 
@@ -172,6 +173,13 @@ const areaOf = (polygon: readonly Point[]): number => Math.abs(polygon.reduce((t
   return twice + point.x * next.y - next.x * point.y;
 }, 0)) / 2;
 
+/** The points of the outline of a region that are not beside a corner of its fill, those at the sides of the window left out. */
+function looseOutline({ inside, boundary }: RegionDrawing, view: Viewport): readonly Point[] {
+  const corners = inside.flat().map((point) => inPixels(point, view));
+  const outline = boundary.flatMap(({ points }) => points.map((point) => inPixels(point, view)));
+  return outline.filter((point) => point.x > 1 && point.x < view.widthPx - 1 && !corners.some((corner) => isNear(corner, point)));
+}
+
 test('regions of fine waves: the fill has every loop and stops at the outline', () => {
   /** The integral of the square root of sin x from 0 to pi. */
   const HALF_AREA_OF_A_LOOP = 2.3962804694711844;
@@ -180,7 +188,8 @@ test('regions of fine waves: the fill has every loop and stops at the outline', 
       const view = movedBy(PHONE, shiftPx);
       const region = statementOf(`y^2 < sin(${frequency}x)`);
       assert.ok(region.kind === 'region');
-      const { inside, boundary } = sampleRegion(region.left, region.relation, region.right, {}, view);
+      const sampled = sampleRegion(region.left, region.relation, region.right, {}, view);
+      const { inside, boundary } = sampled;
       const message = `y^2 < sin(${frequency}x) moved by ${shiftPx} px`;
       const expected = trueLoops(frequency, 0, view);
       assertEveryLoop(loopsDrawn(boundary, view), expected, view, message);
@@ -191,16 +200,123 @@ test('regions of fine waves: the fill has every loop and stops at the outline', 
         const area = within.reduce((sum, polygon) => sum + areaOf(polygon), 0);
         assert.ok(Math.abs(area - trueArea) < 0.04 * trueArea, `${message}: the loop at ${loop.left} px has ${area} square pixels filled, not ${trueArea}`);
       }
-      const corners = filled.flat();
-      const outline = boundary.flatMap(({ points }) => points.map((point) => inPixels(point, view)));
-      const loose = outline.filter((point) => point.x > 1 && point.x < view.widthPx - 1 && !corners.some((corner) => isNear(corner, point)));
-      assert.deepEqual(loose, [], `${message}: points of the outline that are not on the fill`);
+      assert.deepEqual(looseOutline(sampled, view), [], `${message}: points of the outline that are not on the fill`);
       const outside = sampleRegion(region.left, 'greater', region.right, {}, view).inside.reduce((sum, polygon) => sum + areaOf(polygon), 0);
       const both = outside + inside.reduce((sum, polygon) => sum + areaOf(polygon), 0);
       const whole = (view.right - view.left) * (view.top - view.bottom);
       assert.ok(Math.abs(both - whole) < 0.001 * whole, `${message}: the two sides make ${both}, not ${whole}`);
     }
   }
+});
+
+/** How far from the x-axis the drawing goes in each stretch of this width, above it and below it: the nearest and the furthest, in pixels. */
+function reachByStretch(text: string, width: number, view: Viewport): ReadonlyMap<string, { readonly nearest: number; readonly furthest: number }> {
+  const reach = new Map<string, { nearest: number; furthest: number }>();
+  for (const { x, y } of curveOf(text, view).flatMap(({ points }) => points)) {
+    const name = `${Math.floor(x / width)} ${y > 0 ? 'above' : 'below'}`;
+    const heightPx = Math.abs(y) * pxPerUnitUp(view);
+    const { nearest, furthest } = reach.get(name) ?? { nearest: Infinity, furthest: 0 };
+    reach.set(name, { nearest: Math.min(nearest, heightPx), furthest: Math.max(furthest, heightPx) });
+  }
+  return reach;
+}
+
+/** The numbers of the stretches of this width that are wholly in the window. */
+const wholeStretches = (width: number, view: Viewport): readonly number[] => {
+  const first = Math.ceil(view.left / width);
+  return Array.from({ length: Math.floor(view.right / width) - first }, (_, index) => first + index);
+};
+
+test('every U of y sin(kx) = 1 goes all the way to its tip, 1 from the x-axis', () => {
+  const WIDE_SQUARE: Viewport = { ...SQUARE, left: -15, right: 15, bottom: -15, top: 15 };
+  for (const { name, view, frequencies } of [
+    { name: 'phone', view: PHONE, frequencies: [6, 9, 10, 12] },
+    { name: 'square', view: SQUARE, frequencies: [8, 10, 12] },
+    { name: 'wide square', view: WIDE_SQUARE, frequencies: [8, 10, 12] },
+    { name: 'desktop', view: DESKTOP, frequencies: [8, 9, 10] },
+  ]) {
+    for (const frequency of frequencies) {
+      for (const shiftPx of SHIFTS_PX) {
+        const moved = movedBy(view, shiftPx);
+        const width = Math.PI / frequency;
+        const reach = reachByStretch(`y sin(${frequency}x) = 1`, width, moved);
+        const stretches = wholeStretches(width, moved);
+        const isTipDrawn = (stretch: number): boolean => {
+          const side = stretch % 2 === 0 ? 'above' : 'below';
+          return Math.abs((reach.get(`${stretch} ${side}`)?.nearest ?? Infinity) - pxPerUnitUp(moved)) <= TOLERANCE_PX;
+        };
+        const cutShort = stretches.filter((stretch) => !isTipDrawn(stretch));
+        assert.ok(stretches.length > 30);
+        assert.deepEqual(cutShort, [], `y sin(${frequency}x) = 1, ${name} moved by ${shiftPx} px: ${cutShort.length} of ${stretches.length} tips cut off`);
+      }
+    }
+  }
+});
+
+test('equal peaks of y^2 = 1/(1.1 - sin(kx)) are drawn at nearly equal heights', () => {
+  // The narrower peaks cannot all be drawn to their ends with the work allowed. docs/later.md says how far short they stop.
+  for (const { view, frequency, tolerancePx } of [{ view: PHONE, frequency: 6, tolerancePx: 1 }, { view: SQUARE, frequency: 10, tolerancePx: 6 }]) {
+    for (const shiftPx of SHIFTS_PX) {
+      const moved = movedBy(view, shiftPx);
+      const width = (2 * Math.PI) / frequency;
+      const reach = reachByStretch(`y^2 = 1/(1.1 - sin(${frequency}x))`, width, moved);
+      const peakPx = Math.sqrt(1 / 0.1) * pxPerUnitUp(moved);
+      for (const stretch of wholeStretches(width, moved)) {
+        for (const side of ['above', 'below']) {
+          const shortByPx = peakPx - (reach.get(`${stretch} ${side}`)?.furthest ?? 0);
+          assert.ok(Math.abs(shortByPx) <= tolerancePx, `k = ${frequency} at ${view.widthPx} px moved by ${shiftPx} px: peak ${stretch} ${side} is ${shortByPx} px short`);
+        }
+      }
+    }
+  }
+});
+
+test('a break in a part of the window with nothing else in it is not passed over', () => {
+  // Near x = 1 the curve goes up beside the break, far above the waves, and less than a pixel from it.
+  for (const shiftPx of SHIFTS_PX) {
+    const view = movedBy(PHONE, shiftPx);
+    const heightsPx = curveOf('y^2 = sin(10x) + 1/(x - 1)', view).flatMap(({ points }) => points)
+      .filter(({ x, y }) => Math.abs(x - 1) < 1 / pxPerUnitAcross(view) && y > 0).map((point) => inPixels(point, view).y).sort((one, other) => one - other);
+    const [lowest, highest] = [heightsPx[0], heightsPx.at(-1)];
+    assert.ok(lowest !== undefined && highest !== undefined && highest > view.heightPx - 2, `moved by ${shiftPx} px: the curve stops at ${highest} px, not the top`);
+    const widestGapPx = Math.max(...heightsPx.slice(1).map((height, index) => height - (heightsPx[index] ?? height)));
+    assert.ok(widestGapPx <= 32, `moved by ${shiftPx} px: a gap of ${widestGapPx} px beside the break`);
+  }
+});
+
+test('the work done stays near the allowance, however hard the curve', () => {
+  // Work is counted as it is done, so the last cells looked at can go over it, but not by more than a quarter of the 8 million
+  // steps allowed for fine waves.
+  const LARGEST_OVERSPEND = 2_000_000;
+  for (const text of ['y sin(10x) = 1', 'y^2 = 1/(1.1 - sin(10x))', 'y tan(5x) = 1', 'sin(4x) = sin(4y)']) {
+    for (const view of [PHONE, SQUARE, DESKTOP]) {
+      const field = fieldOf(text, view);
+      cutIntoCells(field, false);
+      assert.ok(field.work.left > -LARGEST_OVERSPEND, `${text} at ${view.widthPx} px: ${field.work.left} left`);
+    }
+  }
+});
+
+test('a ridge a pixel or two wide is found where a corner of a cell of the usual size is near it', () => {
+  // It runs slanting up from the waves. In some positions of the window it is still missed: docs/later.md.
+  const size = 600;
+  for (const shiftPx of [0, 0.37]) {
+    const view = movedBy({ ...SQUARE, widthPx: size, heightPx: size }, shiftPx);
+    const [lowest, highest] = [0.5, 9.5];
+    const heights = curveOf('cos(13.6x) + 5.1y = 55.1e^(-2026(x + y)^2)', view).flatMap(({ points }) => points)
+      .filter(({ x, y }) => Math.abs(x + y) < 0.1 && y > lowest && y < highest).map(({ y }) => y);
+    const inOrder = [lowest, ...heights, highest].sort((one, other) => one - other);
+    const widestGapPx = Math.max(...inOrder.slice(1).map((height, index) => height - (inOrder[index] ?? height))) * pxPerUnitUp(view);
+    assert.ok(widestGapPx <= 32, `moved by ${shiftPx} px: a gap of ${widestGapPx} px in the ridge`);
+  }
+});
+
+test('a thin spike that runs into a part of the window with nothing else in it is on the edge of the fill all the way', () => {
+  const region = statementOf('cos(14x) + 5y < 30e^(-1000(x + y)^2)');
+  assert.ok(region.kind === 'region');
+  const sampled = sampleRegion(region.left, region.relation, region.right, {}, PHONE);
+  assert.ok(sampled.boundary.length > 0);
+  assert.deepEqual(looseOutline(sampled, PHONE), []);
 });
 
 const differenceOf = (text: string): Expr => {

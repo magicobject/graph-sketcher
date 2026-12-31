@@ -1,6 +1,6 @@
 // Fills the part of the window where a relation is true, one cell at a time (spec 2.6, Regions).
 import { halvesOf, quartersOf, sidesOf, type Cell, type Cells, type SideOfCell } from './sample-cells.ts';
-import { isInsideWindow, nameOf, pointAt, valueAt, type Field } from './sample-field.ts';
+import { isInsideWindow, nameOf, pointAt, squareOf, valueAt, type Field, type Squares } from './sample-field.ts';
 import { pointOfMark, type SideMark } from './sample-sides.ts';
 import { distancePx } from './sample-trace.ts';
 import type { Point } from './types.ts';
@@ -134,6 +134,10 @@ function truePartsOf(filling: Filling, cell: Cell): readonly (readonly Point[])[
   return isTrue(field.difference.valueOf(middle.x, middle.y)) ? [parts.flat()] : parts;
 }
 
+/** The corners of a rectangle on the net, given in parts. */
+const rectangleOf = (field: Field, left: number, right: number, bottom: number, top: number): readonly Point[] =>
+  [pointAt(field, left, bottom), pointAt(field, right, bottom), pointAt(field, right, top), pointAt(field, left, top)];
+
 /** Cells of one size, side by side in a row, as one rectangle each. */
 function joinedInRows(field: Field, cells: readonly Cell[]): readonly (readonly Point[])[] {
   const inOrder = cells.map((cell) => ({ ...cell, name: nameOf(field, cell.across, cell.up) })).sort((one, other) => one.name - other.name);
@@ -143,8 +147,30 @@ function joinedInRows(field: Field, cells: readonly Cell[]): readonly (readonly 
     const next = inOrder[index + 1];
     if (next?.name === cell.name + cell.size || first === undefined) continue;
     const [left, right, bottom, top] = [first.across, cell.across + cell.size, cell.up, cell.up + cell.size];
-    rectangles.push([pointAt(field, left, bottom), pointAt(field, right, bottom), pointAt(field, right, top), pointAt(field, left, top)]);
+    rectangles.push(rectangleOf(field, left, right, bottom, top));
     first = next;
+  }
+  return rectangles;
+}
+
+/** The squares passed over where the relation is true, side by side in a row as one rectangle each. */
+function emptySquaresWhere({ field, cells, isTrue }: Filling, { across, up, cellsPerSide, empty }: Squares): readonly (readonly Point[])[] {
+  const { columns, rows, cellParts } = field;
+  const squareParts = cellsPerSide * cellParts;
+  const isFilled = (square: number): boolean => cells.emptySquares.has(square) && isTrue(empty.get(square)?.[0] ?? NaN);
+  const rectangles: (readonly Point[])[] = [];
+  for (let row = 0; row < up; row += 1) {
+    let first = 0;
+    for (let column = 0; column <= across; column += 1) {
+      if (column < across && isFilled(row * across + column)) continue;
+      if (column > first) {
+        // The window may end part of the way across the last square in a row or a column.
+        const [left, right] = [first * squareParts, Math.min(columns * cellParts, column * squareParts)];
+        const [bottom, top] = [row * squareParts, Math.min(rows * cellParts, (row + 1) * squareParts)];
+        rectangles.push(rectangleOf(field, left, right, bottom, top));
+      }
+      first = column + 1;
+    }
   }
   return rectangles;
 }
@@ -152,7 +178,7 @@ function joinedInRows(field: Field, cells: readonly Cell[]): readonly (readonly 
 /** Polygons that cover the part of the window where the relation is true. */
 export function fillWhere(filling: Filling): readonly (readonly Point[])[] {
   const { field, cells } = filling;
-  const { columns, rows, cellParts } = field;
+  const { columns, rows, cellParts, squares } = field;
   const polygons: (readonly Point[])[] = [];
   const wholeCells = new Map<number, Cell[]>();
   const fill = (cell: Cell): void => {
@@ -165,7 +191,11 @@ export function fillWhere(filling: Filling): readonly (readonly Point[])[] {
     else if (wholeCells.get(cell.size)?.push(cell) === undefined) wholeCells.set(cell.size, [cell]);
   };
   for (let row = 0; row < rows; row += 1) {
-    for (let column = 0; column < columns; column += 1) fill({ across: column * cellParts, up: row * cellParts, size: cellParts });
+    for (let column = 0; column < columns; column += 1) {
+      const isInEmptySquare = squares !== null && cells.emptySquares.has(squareOf(squares, column, row));
+      if (!isInEmptySquare) fill({ across: column * cellParts, up: row * cellParts, size: cellParts });
+    }
   }
+  if (squares !== null) polygons.push(...emptySquaresWhere(filling, squares));
   return [...polygons, ...[...wholeCells.values()].flatMap((some) => joinedInRows(field, some))];
 }

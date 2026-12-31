@@ -19,7 +19,13 @@ const SMALLEST_FIRST_CELL_PARTS = 4;
 const FIRST_CELLS_PER_WAVE = 4;
 /** Where first cells are smaller than usual, the window is gone over in squares of this size first, at this many places in each. */
 const SQUARE_PARTS = 64;
-const PLACES_PER_SQUARE = 16;
+const SPREAD_PLACES_PER_SQUARE = 16;
+/** The corners of cells of the usual size are looked at too, so that nothing they would show is passed over. */
+const USUAL_CELLS_PER_SIDE = SQUARE_PARTS / USUAL_FIRST_CELL_PARTS;
+const SPREAD_PLACES: readonly Point[] = Array.from({ length: SPREAD_PLACES_PER_SQUARE }, (_, index) => spreadShares(index));
+const USUAL_CORNERS: readonly Point[] = Array.from({ length: USUAL_CELLS_PER_SIDE ** 2 }, (_, index) => ({
+  x: (index % USUAL_CELLS_PER_SIDE) / USUAL_CELLS_PER_SIDE, y: Math.floor(index / USUAL_CELLS_PER_SIDE) / USUAL_CELLS_PER_SIDE,
+}));
 /**
  * The work allowed for one drawing. One unit is about one step of arithmetic, so a long equation gets fewer places
  * than a short one, and both take about as long.
@@ -73,6 +79,8 @@ export interface Field extends Net {
   readonly work: Work;
   /** The work it takes to find one value of everything. */
   readonly stepsPerPlace: number;
+  /** Where the first cells are smaller than usual because of fine waves, the parts of the window that can be passed over. null otherwise. */
+  readonly squares: Squares | null;
 }
 
 function stepsIn(expr: Expr): number {
@@ -101,8 +109,10 @@ export const isInsideWindow = ({ columns, rows, cellParts }: Field, across: numb
 export const firstIndex = ({ columns }: Pick<Net, 'columns'>, column: number, row: number): number => (row + 1) * (columns + 3) + column + 1;
 
 export function valueAt(field: Field, layer: Layer, across: number, up: number): number {
-  const { cellParts } = field;
-  if (across % cellParts === 0 && up % cellParts === 0) return layer.first[firstIndex(field, across / cellParts, up / cellParts)] ?? NaN;
+  const { cellParts, squares } = field;
+  // The one value that stands for an empty square is no use beside the curve, if it does run into the square after all.
+  const isOnFirstGrid = across % cellParts === 0 && up % cellParts === 0;
+  if (isOnFirstGrid && squares?.empty.has(squareOf(squares, across / cellParts, up / cellParts)) !== true) return layer.first[firstIndex(field, across / cellParts, up / cellParts)] ?? NaN;
   const name = nameOf(field, across, up);
   const known = layer.others.get(name);
   if (known !== undefined) return known;
@@ -137,51 +147,58 @@ function isOneCell(screen: Screen, cellParts: number): boolean {
   return columns === 1 && rows === 1;
 }
 
-/** A square of the window without the curve or a break anywhere in it has one value of each function, right in its sign. */
-type EmptySquares = ReadonlyMap<number, readonly number[]>;
-
-const NO_EMPTY_SQUARES: EmptySquares = new Map();
-
-/** The number of the square that a corner is in. Those outside the window go with the nearest square. */
-function squareOf({ columns, rows, cellParts }: Net, column: number, row: number): number {
-  const cellsPerSquare = SQUARE_PARTS / cellParts;
-  const across = Math.floor(Math.min(columns - 1, Math.max(0, column)) / cellsPerSquare);
-  const up = Math.floor(Math.min(rows - 1, Math.max(0, row)) / cellsPerSquare);
-  return up * Math.ceil(columns / cellsPerSquare) + across;
+/** The window in squares of 32 pixels, each a whole number of first cells across. Those at the right and the top may be cut off by the edge. */
+export interface Squares {
+  readonly across: number;
+  readonly up: number;
+  readonly cellsPerSide: number;
+  /**
+   * The squares without the curve or a break anywhere in them, and for each one value of each function, right in its
+   * sign, that stands for all of its values.
+   */
+  readonly empty: ReadonlyMap<number, readonly number[]>;
 }
 
-/** The squares that have neither the curve nor a break, judged from a few places in each. */
-function emptySquaresIn(net: Net, functions: readonly TwoVariables[]): EmptySquares {
-  const { columns, rows, cellParts } = net;
-  const cellsPerSquare = SQUARE_PARTS / cellParts;
+/** The number of the square that a corner of a first cell is in. Corners outside the window go with the nearest square. */
+export function squareOf({ across, up, cellsPerSide }: Pick<Squares, 'across' | 'up' | 'cellsPerSide'>, column: number, row: number): number {
+  const inRange = (square: number, count: number): number => Math.min(count - 1, Math.max(0, square));
+  return inRange(Math.floor(row / cellsPerSide), up) * across + inRange(Math.floor(column / cellsPerSide), across);
+}
+
+/** Divides the window into squares, and finds which have neither the curve nor a break, judged from some places in each. */
+function squaresIn(net: Net, functions: readonly TwoVariables[]): Squares {
+  const cellsPerSide = SQUARE_PARTS / net.cellParts;
+  const [across, up] = [Math.ceil(net.columns / cellsPerSide), Math.ceil(net.rows / cellsPerSide)];
   const empty = new Map<number, readonly number[]>();
-  for (let row = 0; row < rows; row += cellsPerSquare) {
-    for (let column = 0; column < columns; column += cellsPerSquare) {
-      const places = Array.from({ length: PLACES_PER_SQUARE }, (_, index) => {
-        const share = spreadShares(index);
-        return pointAt(net, column * cellParts + share.x * SQUARE_PARTS, row * cellParts + share.y * SQUARE_PARTS);
-      });
-      const values: number[] = [];
-      for (const valueOf of functions) {
-        const value = valueIfNeverZero(places.map(({ x, y }) => valueOf(x, y)));
-        if (value === null) break;
-        values.push(value);
-      }
-      if (values.length === functions.length) empty.set(squareOf(net, column, row), values);
-    }
+  for (let square = 0; square < across * up; square += 1) {
+    const [left, bottom] = [(square % across) * SQUARE_PARTS, Math.floor(square / across) * SQUARE_PARTS];
+    const valuesAt = (shares: readonly Point[]): readonly (readonly number[])[] => {
+      const places = shares.map((share) => pointAt(net, left + share.x * SQUARE_PARTS, bottom + share.y * SQUARE_PARTS));
+      return functions.map((valueOf) => places.map(({ x, y }) => valueOf(x, y)));
+    };
+    // The few places find out most squares that are not empty, so the many are looked at only in the others.
+    const fewValues = valuesAt(SPREAD_PLACES);
+    if (fewValues.some((values) => valueIfNeverZero(values) === null)) continue;
+    const allValues = valuesAt(USUAL_CORNERS).map((values, index) => valueIfNeverZero([...(fewValues[index] ?? []), ...values]));
+    const known = allValues.filter((value) => value !== null);
+    if (known.length === functions.length) empty.set(square, known);
   }
-  return empty;
+  return { across, up, cellsPerSide, empty };
 }
 
 /** The values of one of the functions at the corners of the first cells. */
-function layerOf(valueOf: TwoVariables, index: number, net: Net, emptySquares: EmptySquares): Layer {
+function layerOf(valueOf: TwoVariables, index: number, net: Net, squares: Squares | null): Layer {
   const { columns, rows, cellParts } = net;
   const first = new Float64Array((columns + 3) * (rows + 3));
   for (let row = -1; row <= rows + 1; row += 1) {
     for (let column = -1; column <= columns + 1; column += 1) {
-      const known = emptySquares.size === 0 ? undefined : emptySquares.get(squareOf(net, column, row))?.[index];
-      const { x, y } = pointAt(net, column * cellParts, row * cellParts);
-      first[firstIndex(net, column, row)] = known ?? valueOf(x, y);
+      const known = squares?.empty.get(squareOf(squares, column, row))?.[index];
+      if (known === undefined) {
+        const { x, y } = pointAt(net, column * cellParts, row * cellParts);
+        first[firstIndex(net, column, row)] = valueOf(x, y);
+      } else {
+        first[firstIndex(net, column, row)] = known;
+      }
     }
   }
   return { valueOf, first, others: new Map() };
@@ -218,11 +235,11 @@ export function fieldOver(left: Expr, right: Expr, parameters: ParameterValues, 
     return (columns + 3) * (rows + 3);
   };
   const hasRoomFor = (cellParts: number): boolean => placeCount(cellParts) * stepsPerPlace <= ALLOWANCE * SHARE_FOR_FIRST_GRID;
-  const fieldOf = (cellParts: number, emptySquares = NO_EMPTY_SQUARES): Field => {
+  const fieldOf = (cellParts: number, squares: Squares | null = null): Field => {
     const net = { screen, cellParts, ...sizeOf(screen, cellParts) };
-    const [difference, ...rest] = functions.map((valueOf, index) => layerOf(valueOf, index, net, emptySquares));
+    const [difference, ...rest] = functions.map((valueOf, index) => layerOf(valueOf, index, net, squares));
     if (difference === undefined) throw new Error('A field always has its own function');
-    return { ...net, difference, suspects: rest, work, stepsPerPlace };
+    return { ...net, difference, suspects: rest, work, stepsPerPlace, squares };
   };
   /** Smaller first cells, where waves need them and there is work for them. null if the usual ones will do, or have to. */
   const fieldForWaves = (): Field | null => {
@@ -231,11 +248,10 @@ export function fieldOver(left: Expr, right: Expr, parameters: ParameterValues, 
     while (cellParts > largestParts && cellParts > SMALLEST_FIRST_CELL_PARTS) cellParts /= 2;
     for (; cellParts < USUAL_FIRST_CELL_PARTS; cellParts *= 2) {
       const net = { screen, cellParts, ...sizeOf(screen, cellParts) };
-      const emptySquares = emptySquaresIn(net, functions);
-      const squareCount = Math.ceil((net.columns * cellParts) / SQUARE_PARTS) * Math.ceil((net.rows * cellParts) / SQUARE_PARTS);
-      const placesNeeded = placeCount(cellParts) * (1 - emptySquares.size / squareCount);
+      const squares = squaresIn(net, functions);
+      const placesNeeded = placeCount(cellParts) * (1 - squares.empty.size / (squares.across * squares.up));
       if (placesNeeded * stepsPerPlace > ALLOWANCE_FOR_WAVES * SHARE_FOR_FIRST_GRID) continue;
-      const field = fieldOf(cellParts, emptySquares);
+      const field = fieldOf(cellParts, squares);
       if (isTooFine(field, 1, MOST_FIRST_CROSSINGS_FOR_WAVES)) continue;
       work.left += ALLOWANCE_FOR_WAVES - ALLOWANCE;
       return field;
