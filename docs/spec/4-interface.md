@@ -38,7 +38,7 @@ Three pages of keys, changed by keys at the bottom left. Between them they can t
 
 On every page: delete, left, right, and **Done**, which closes the keypad. At most five rows, so the keypad is at most 260 pixels high. Every key is at least 44 pixels high and, at 320 pixels wide, at least 40 wide; it has a spoken name, and puts in text the parser understands. Function keys put in both brackets with the cursor between them. Pressing `)` (or the closing `|`) just before one that a function key put in steps over it, as a calculator would have it closed.
 
-While typing, the line under the box shows the equation as it was read, properly set out, where the screen is at least 600 pixels high. A mistake takes its place. When Done brings a new slider, the panel shows it at once.
+While typing, the line under the box shows the equation as it was read, properly set out, where the screen is at least 680 pixels high. A mistake takes its place. When Done brings a new slider, the panel shows it at once.
 
 ## 4.4 Look
 
