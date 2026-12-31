@@ -47,13 +47,14 @@ export function createHelp(): Help {
   singleKeys.checked = true;
   const root = element('dialog', { class: 'help', 'aria-label': 'Help' });
   root.append(
-    // It takes the focus, or the dialog would open scrolled down to its first control.
-    element('h2', { tabindex: -1, autofocus: '' }, ['Help']),
-    table('Typing maths', ['Maths', 'What to type'], MATHS, 'second'),
-    table('Keys', ['Key', 'What it does'], KEYS),
-    table('Commands: type one in the equation box and press Enter', ['Command', 'What it does'], COMMANDS),
-    element('label', {}, [singleKeys, 'Single-key shortcuts ( / and ? )']),
-    button('Close', () => root.close(), { class: 'primary' }),
+    element('div', { class: 'help-top' }, [element('h2', {}, ['Help']), button('Close', () => root.close(), { class: 'primary' })]),
+    // This part scrolls, and takes the focus so that the arrow keys scroll it.
+    element('div', { class: 'help-text', role: 'group', 'aria-label': 'Maths, keys and commands', tabindex: 0, autofocus: '' }, [
+      table('Typing maths', ['Maths', 'What to type'], MATHS, 'second'),
+      element('div', { class: 'keyboard-only' }, [table('Keys', ['Key', 'What it does'], KEYS)]),
+      table('Commands: type one in the equation box and press Enter', ['Command', 'What it does'], COMMANDS),
+      element('label', {}, [singleKeys, 'Single-key shortcuts ( / and ? )']),
+    ]),
   );
   return {
     root,

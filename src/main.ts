@@ -109,8 +109,8 @@ const sketchSwitch = button('Sketch style', () => {
   session.dispatch({ kind: 'set-sketch-style', isOn: !session.state.sketchStyle });
 }, { role: 'switch', 'aria-checked': 'false' });
 
-// Beside the buttons where there is room, and straight under the graph on a narrow screen, where it would hide the curve.
-const unlabelledNote = (className: string): HTMLElement => element('p', { class: `unlabelled ${className}` }, ['Some points are not labelled. Zoom in, or open Key features.']);
+// Beside the buttons where there is room, and just above Key features on a narrow screen, where it would hide the curve.
+const unlabelledNote = (className: string): HTMLElement => element('p', { class: `unlabelled ${className}` }, ['Some points are not labelled. Tap a dot to see what it is, or zoom in.']);
 const unlabelledNotes = [unlabelledNote('card wide-only'), unlabelledNote('narrow-only')] as const;
 
 // One row that wraps, so that no button ever covers another (spec 4.6, X8).
@@ -121,7 +121,6 @@ graph.root.append(toast);
 // ---------- The page ----------
 
 const panel = element('div', { class: 'panel' }, [
-  unlabelledNotes[1],
   element('header', { class: 'panel-header' }, [element('h1', { class: 'app-name' }, ['Graph sketcher']), levels.toggle]),
   entry.root,
   curves.root,
@@ -131,6 +130,7 @@ const panel = element('div', { class: 'panel' }, [
   sliders.root,
   point.root,
   polar.root,
+  unlabelledNotes[1],
   facts.root,
 ]);
 

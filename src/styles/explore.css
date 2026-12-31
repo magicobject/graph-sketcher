@@ -126,6 +126,8 @@ svg.graph .dot.hollow { fill: var(--white); stroke-width: 2.5; }
 .dot.hollow.curve-6 { stroke: var(--curve-6); }
 svg.graph .trace { stroke: var(--white); stroke-width: 3; }
 svg.graph .leader { stroke: var(--soft); stroke-width: 1; }
+svg.graph .plate { fill: var(--white); stroke: var(--soft); stroke-width: 1; }
+svg.graph .plate + .label { stroke: none; }
 svg.graph .label { font-weight: 600; fill: var(--ink); text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--white); stroke-width: 5px; stroke-linejoin: round; }
 svg.graph .label-asymptote, svg.graph .label-axis { font-weight: 400; fill: var(--asymptote); }
 svg.graph.sketch .label { font-weight: 400; fill: var(--ink); }
@@ -149,22 +151,34 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
 
 .graph-notes { position: absolute; left: 0.75rem; bottom: 4.25rem; display: flex; flex-direction: column; gap: 0.25rem; max-width: min(24rem, calc(100% - 1.5rem)); font-size: 0.875rem; z-index: 1; }
 .graph-notes:empty { display: none; }
+.graph-notes button { margin-left: 0.5rem; }
 .popup { position: absolute; max-width: min(18rem, calc(100% - 1rem)); font-weight: 600; box-shadow: 0 4px 14px rgb(15 36 64 / 22%); border-color: var(--soft); pointer-events: none; z-index: 3; width: max-content; }
 .toast { position: absolute; left: 50%; bottom: 4.5rem; transform: translateX(-50%); width: max-content; max-width: calc(100% - 1.5rem); border-color: var(--navy); box-shadow: 0 4px 14px rgb(15 36 64 / 22%); z-index: 3; }
 
-.menu { position: relative; }
-.menu-list { position: absolute; top: calc(100% + 0.25rem); right: 0; display: flex; flex-direction: column; width: max-content; margin: 0; padding: 0.25rem; list-style: none; box-shadow: 0 6px 18px rgb(15 36 64 / 22%); max-height: 70dvh; overflow-y: auto; }
+/* Its place and height are set in menu.ts. */
+.menu-list { position: fixed; display: flex; flex-direction: column; width: max-content; max-width: calc(100vw - 1rem); margin: 0; padding: 0.25rem; list-style: none; box-shadow: 0 6px 18px rgb(15 36 64 / 22%); overflow-y: auto; overscroll-behavior: contain; }
+.menu-list li { flex: none; }
 .menu-list li button { width: 100%; border: 0; box-shadow: none; text-align: left; }
 .menu-list li button:hover { background: var(--dim); }
 
-.help { max-width: min(34rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem); padding: 1.125rem; border: 1px solid var(--soft); border-radius: 0.75rem; color: var(--ink); }
+.help { max-width: min(34rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem); padding: 0; overflow: hidden; border: 1px solid var(--soft); border-radius: 0.75rem; color: var(--ink); }
 .help::backdrop { background: rgb(15 36 64 / 45%); }
-.help[open] { display: flex; flex-direction: column; gap: 0.875rem; }
+.help[open] { display: flex; flex-direction: column; }
+/* The heading and Close stay in view while the rest scrolls. */
+.help-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.625rem min(0.875rem, 14px); border-bottom: 1px solid var(--line); }
+.help-text { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 0.875rem; padding: 0.875rem min(0.875rem, 14px); overflow-y: auto; overscroll-behavior: contain; }
+.help-text > * { flex: none; }
+.help-text:focus-visible { outline-offset: -3px; }
+@media not all and (any-pointer: fine) {
+  .keyboard-only { display: none; }
+}
 .help table { border-collapse: collapse; width: 100%; }
 .help caption { text-align: left; font-weight: 700; color: var(--navy); padding-bottom: 0.25rem; }
-.help th, .help td { padding: 0.25rem 0.5rem 0.25rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+.help th, .help td { padding: 0.25rem min(0.5rem, 8px) 0.25rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
+/* A long word breaks only at twice the text size on the smallest phone. */
+.help td { padding-right: 0; overflow-wrap: anywhere; }
 .help th { font-weight: 600; }
-.help kbd { font: inherit; font-weight: 600; }
+.help kbd { font: inherit; font-weight: 600; overflow-wrap: normal; }
 
 /* ---------- Wide and narrow ---------- */
 
@@ -185,8 +199,6 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
   .angle-switch button { padding-inline: 0.5rem; font-size: 0.875rem; }
   .graph-notes { left: 0.5rem; }
   .panel { padding: 0.75rem; }
-  /* The menu stays inside the graph, which hides what spills out of it. */
-  .menu-list { max-height: calc(var(--graph-height) - 5.5rem); }
 }
 
 @media (min-width: 600px) and (max-width: 899px) {

@@ -92,3 +92,15 @@ For WP13: the tool tabs go in `main.ts` at the comment straight after `curves.ro
 Three existing tests changed. In `explore.spec.ts` the test of f and g now selects y = f(x - 3), because only the chosen curve is labelled, and the test of Fit waits for the circle to be drawn before it measures it. One in `scene.test.ts` looked for 180 and π among the axis numbers of sin x. Those are roots with labels, so their numbers are now left out, and it looks for 90 and π/2.
 
 Not done: the room Fit leaves for the buttons is for text of the usual size. At twice the text size on a phone, where the top row wraps, a high point can still be near the second row.
+
+## Fixes: looks, last round
+
+The tests are `test/unit/looks-traced.test.ts` and `test/browser/fixes-look-last.spec.ts`.
+
+- **The coordinates of the dot** are placed first and never left out (`isAlwaysShown` in `labels.ts`). With no clear space they go on a white plate above the dot, or below it at the top edge, moved along or further off to be clear of a button. The other labels go round it. A dot outside the window has no label.
+- **Each axis keeps two numbers** in the accurate style. Those nearest to 0 come back, over a curve if need be; the marks are closer together where the buttons leave room for fewer than two, and if labels are in the way they are placed again round the numbers.
+- **The y-intercept** may now sit closer to the level of its point, which is what 1/(x - 1) + 2 needed.
+- **The menu** is placed on the screen, not in the graph, by `menu.ts`, so it opens over the panel. `--graph-height` no longer sets its height.
+- **Help** has a top bar with the heading and Close, and the rest scrolls. The table of keys is hidden where there is no mouse or trackpad (`any-pointer`); the choice about single-key shortcuts stays.
+- **The note with Fit** passes the keyboard to the graph when it goes.
+- **The note about labels** now reads "Some points are not labelled. Tap a dot to see what it is, or zoom in." Spec 3, K3 still has the old words.
