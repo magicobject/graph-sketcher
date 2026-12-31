@@ -54,3 +54,4 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **Quadratics far to one side open very tall**, since both axes are always in view: `-(x + 50)^2 + 3` and `(x - 100)(x - 104)` look almost flat where they turn.
 - **A meeting on the very edge of a wide window** has no dot or label: `sin x + 2` with `√x - 1.5` at 1280 pixels, where they meet at x = 9.8. Meetings on their own need the margin that a phone's graph now gives them.
 - **Keypad:** keys that do nothing beside a function name could say why.
+- **Keypad:** with one finger still down on a key, a second finger on a page key or Done types the first key, but its own tap is lost.

@@ -135,6 +135,13 @@ function withoutLastPower(text: string): string | null {
   return caret === null ? null : text.slice(0, caret.index);
 }
 
+/** The text without any finished powers on its end. */
+function withoutPowers(text: string): string {
+  let head = text.trimEnd();
+  for (let under = withoutLastPower(head); under !== null; under = withoutLastPower(head)) head = under.trimEnd();
+  return head;
+}
+
 /** Whether what comes at this place is what a function is of: its name ends here, with any base or power on it. */
 function isAwaitingArgument(text: string, at: number): boolean {
   let head = text.slice(0, at).trimEnd();
@@ -159,9 +166,8 @@ function isInName(text: string, at: number, atEnd: boolean): boolean {
 
 /** Whether the text ends with a trig name and a finished power on it, as sin^-1, sin^a and sin^(1/2) do. */
 function endsWithPoweredTrig(text: string): boolean {
-  let head = text;
-  for (let under = withoutLastPower(head); under !== null; under = withoutLastPower(head)) head = under;
-  return head !== text && TRIG_END.test(head);
+  const head = withoutPowers(text);
+  return head !== text.trimEnd() && TRIG_END.test(head);
 }
 
 // ---------- Letters beside a name ----------
@@ -187,13 +193,31 @@ function readsApart(left: string, right: string): boolean {
   return isReadable(before + after) && tokenise(before + after).some((token) => token.end === before.length);
 }
 
-/** The two pieces, with a space between where they would run into another word. */
-const beside = (left: string, right: string): string => `${left}${readsApart(left, right) ? '' : ' '}${right}`;
+/** The names whose letters are all on the keys, which is the only way to type most of them. */
+const SPELLED_NAME = /^(?:exp|theta|a?tanh?|arctanh?|artanh|cbrt)$/i;
+
+/** Whether this letter, after what is there, finishes one of those names. */
+function isSpelling(before: string, letter: string): boolean {
+  const [letters = ''] = /[a-z]*$/i.exec(before) ?? [];
+  const word = letters + letter;
+  return isReadable(word) && tokenise(word).some((token) => token.end > letters.length && SPELLED_NAME.test(word.slice(token.start, token.end)));
+}
+
+/** Whether the text starts with one of those names, which a letter just before would seem to be part of. */
+function startsWithSpelledName(text: string): boolean {
+  const [letters = ''] = /^[a-z]*/i.exec(text) ?? [];
+  if (letters === '' || !isReadable(letters)) return false;
+  const [first] = tokenise(letters);
+  return first !== undefined && SPELLED_NAME.test(letters.slice(first.start, first.end));
+}
 
 /** Types a letter, figure or sign over the selection, spaced so that it joins no name. */
 function inserted({ text, start, end }: TextState, put: string): TextState {
-  const head = beside(text.slice(0, start), put);
-  return movedTo(beside(head, text.slice(end)), head.length);
+  const [before, after] = [text.slice(0, start), text.slice(end)];
+  // What is before the cursor may be a name being spelled. What is after it was not typed as part of this word.
+  const head = `${before}${readsApart(before, put) || isSpelling(before, put) ? '' : ' '}${put}`;
+  const isJoining = !readsApart(head, after) || (/^[a-z]$/i.test(put) && startsWithSpelledName(after));
+  return movedTo(`${head}${isJoining ? ' ' : ''}${after}`, head.length);
 }
 
 /**
@@ -211,9 +235,13 @@ function isBreakingName(text: string, at: number, put: string): boolean {
     if (at > name.index && at < lettersEnd) return true;
     if (at === lettersEnd && /^[_^]/.test(text.slice(at))) return isInverse || isLetter || (isFigure && text[at] === '_');
     // Within an inverse's "^-1", and after it once the inverse has what it is of: a figure would make it a power.
-    return isInverse && at > lettersEnd && (at < end || (at === end && isFigure && /^\((?!\))/.test(text.slice(end))));
+    return isInverse && at > lettersEnd && (at < end || (at === end && isFigure && /^\s*(?:\((?!\))|[|\d.a-z\u03c0\u03b8\u221a\u221b])/i.test(text.slice(end))));
   });
 }
+
+/** Whether a letter typed here would come between a name and what it is of, and be taken for that. */
+const isBeforeItsArgument = (text: string, at: number, put: string): boolean => /^[a-z\u03c0\u03b8]/i.test(put)
+  && /^\s*(?!for(?![a-z]))[(|\d.a-z\u03c0\u03b8\u221a\u221b]/i.test(text.slice(at)) && isAwaitingArgument(text, at);
 
 /** Whether what was taken out began or ended inside a function's name, which delete alone may change. */
 const isCutFromName = (text: string, from: number, to: number): boolean =>
@@ -239,6 +267,12 @@ function deletedApart(state: TextState): TextState {
  */
 const BARE_RUN = /^\s*[-\u2212]?(?:[\d.a-z\u03c0\u03b8\u221a\u221b\u00b2\u00b3\s]|\^\s*[-\u2212]?)*$/i;
 
+/** A root without brackets takes one thing, with its powers, and nothing more. */
+const ROOT_NAME = /(?:\u221a|\u221b|sqrt|cbrt)$/i;
+const POWERS_NEXT = /^(?:\s*(?:\^\s*[-\u2212]?(?:\([^()]*\)|\d*\.?\d+|[a-z\u03c0\u03b8])|[\u00b2\u00b3]))*/i;
+/** A bracketed power, or a root with its brackets, inside what a bare function is of. */
+const BRACKETED_PART = /(\^\s*[-\u2212]?|\u221a|\u221b|sqrt|cbrt)\s*\([^()]*\)/gi;
+
 /** Where what a function without brackets is of starts, where it runs up to the end of the text, or -1. */
 function bareArgumentStart(head: string): number {
   if (/(^|[^a-z])for($|[^a-z])/i.test(head.slice(-5))) return -1;
@@ -246,9 +280,9 @@ function bareArgumentStart(head: string): number {
   for (const name of names) {
     const end = name.index + name[0].length;
     const [powers = ''] = /^(?:\^\s*[-\u2212]?(?:\d+|[a-z])|\u207b?[\u00b9\u00b2\u00b3])*/i.exec(head.slice(end)) ?? [];
-    const run = head.slice(end + powers.length);
+    const run = head.slice(end + powers.length).replace(BRACKETED_PART, '$1');
     // A root takes one thing only, so it is what follows it only when that is next.
-    if (/^[\u221a\u221b]$/.test(name[0]) && run.trim() !== '') continue;
+    if (ROOT_NAME.test(name[0]) && run.trim() !== '') continue;
     return BARE_RUN.test(run) && !/(^|[^a-z])for($|[^a-z])/i.test(run) ? end + powers.length : -1;
   }
   return -1;
@@ -256,9 +290,10 @@ function bareArgumentStart(head: string): number {
 
 /** How much of the text after the cursor a bare function still takes: up to an operator, a bracket or another name. */
 function bareArgumentRest(after: string): string {
-  const [run = ''] = /^(?:(?!\s*for(?![a-z]))\s*(?:[\d.a-z\u03c0\u03b8\u00b2\u00b3]|\^\s*[-\u2212]?))*/i.exec(after) ?? [];
-  const [name] = run.matchAll(new RegExp(`${FUNCTION_NAMES.source}|[fg](?=['\\u2032]*$)`, 'gi'));
-  return name === undefined ? run : run.slice(0, name.index).trimEnd();
+  const [run = ''] = /^(?:(?!\s*for(?![a-z]))\s*(?:(?:\u221a|\u221b|sqrt|cbrt)\s*\([^()]*\)|\^\s*[-\u2212]?(?:\([^()]*\))?|[\d.a-z\u03c0\u03b8\u221a\u221b\u00b2\u00b3]))*/i.exec(after) ?? [];
+  const names = run.matchAll(new RegExp(`${FUNCTION_NAMES.source}|[fg](?=['\\u2032]*$)`, 'gi'));
+  const other = [...names].find((name) => !ROOT_NAME.test(name[0]));
+  return other === undefined ? run : run.slice(0, other.index).trimEnd();
 }
 
 /**
@@ -383,14 +418,16 @@ function raised(state: TextState, from: number, base: string, exponent: '' | '2'
   const cursorBack = exponent === '' && put !== power ? 1 : 0;
   // After a bare name, as in "sin ax^2", a new bracket would end what the function is of: all of that is bracketed.
   // A bracket or modulus that was there already, or an operator taken in, ended it before: unless it is all there is.
-  const isValue = !/[(\[|+\-\u2212*/\u00d7\u00f7=<>,]/.test(text.slice(from, end).replace(/\^\s*[-\u2212]/g, '^'));
+  const isValue = !/[(\[|+\-\u2212*/\u00d7\u00f7=<>,]/.test(withoutPowers(text.slice(from, end)));
   const argumentStart = put.startsWith('(') ? bareArgumentStart(head) : -1;
   if (argumentStart >= 0 && (head.slice(argumentStart).trim() === '' || isValue)) {
-    const rest = bareArgumentRest(after);
+    const isRoot = ROOT_NAME.test(head.slice(0, argumentStart).trimEnd());
+    const rest = isRoot ? (POWERS_NEXT.exec(after)?.[0] ?? '') : bareArgumentRest(after);
     const beyond = after.slice(rest.length);
-    // A bracket after a figure is part of it too, and where that ends cannot be told.
-    const lastValue = (text.slice(0, end) + rest).replace(/\^\s*[-\u2212]?[\da-z]+/gi, '');
-    if (/[\d.]\s*$/.test(lastValue) && /^\s*\(/.test(beyond)) return state;
+    // A bracket after a figure is part of it too, as is one a root or a power still waits for: where that ends cannot
+    // be told.
+    const isCutShort = /[\d.]$/.test(withoutPowers(text.slice(0, end) + rest)) || /(?:\^|\u221a|\u221b|sqrt|cbrt)\s*[-\u2212]?\s*$/i.test(rest);
+    if (!isRoot && isCutShort && /^\s*\(/.test(beyond)) return state;
     const opened = `${head.slice(0, argumentStart)}${/^\s*/.exec(head.slice(argumentStart))?.[0] ?? ''}(`;
     const lead = opened + head.slice(opened.length - 1);
     // With nothing more of it to come, the cursor goes on past the bracket.
@@ -427,6 +464,7 @@ export function pressKey(state: TextState, edit: KeyEdit): TextState {
     case 'insert': {
       if (edit.text === ')' && selected === '' && after.startsWith(')') && isClosedAhead(before, after)) return movedTo(text, start + 1);
       if (isBreakingName(text, start, edit.text) || isBreakingName(text, end, edit.text)) return state;
+      if (selected === '' && isBeforeItsArgument(text, start, edit.text)) return state;
       return inserted(state, edit.text);
     }
     case 'function': {

@@ -193,9 +193,32 @@ const CASES: readonly (readonly [string, readonly string[], string])[] = [
   // A letter beside a name is times it, never part of it.
   ['_^sin(x)', ['a'], 'a_^ sin(x)'],
   ['sin_^', ['h'], 'sin h_^'],
-  ['sin_^(x)', ['h'], 'sin h_^(x)'],
+  ['sin_^(x)', ['h'], 'sin_^(x)'],
   ['cos_^', ['e', 'c'], 'cose c_^'],
-  ['e_^', ['x', 'p'], 'ex p_^'],
+  ['e_^', ['x', 'p'], 'exp_^'],
+  // The keys spell exp( and the other names that only have their letters.
+  ['', ['e', 'x', 'p', 'open bracket', 'x', 'close bracket'], 'exp(x)_^'],
+  ['', ['2', 'e', 'x', 'p', 'open bracket', 'minus', 'x', 'close bracket'], '2exp(-x)_^'],
+  // Letters already after the cursor are not spelled into a name.
+  ['_^p', ['e', 'x'], 'ex_^ p'],
+  ['_^exp(x)', ['a'], 'a_^ exp(x)'],
+  // Nothing comes between a name and what it is of.
+  ['sin_^ x', ['h'], 'sin_^ x'],
+  ['sin_^x', ['a'], 'sin_^x'],
+  ['sin^2_^(x)', ['a'], 'sin^2_^(x)'],
+  ['sin [x]', ['t'], 'sin t_^'],
+  // A bare root takes one thing only.
+  ['\u221ax^2_^x', ['x squared'], '\u221a((x^2)^2)_^x'],
+  ['\u221bx^2_^x', ['x squared'], '\u221b((x^2)^2)_^x'],
+  ['sqrt x^2_^x', ['x squared'], 'sqrt ((x^2)^2)_^x'],
+  ['cbrt x^2_^x', ['x squared'], 'cbrt ((x^2)^2)_^x'],
+  ['\u221ax_^^3', ['x squared'], '\u221a((x^2)_^^3)'],
+  // A bracketed power or a root is part of what a bare sine is of.
+  ['sin ax^(1/2)_^', ['x squared'], 'sin (a(x^(1/2))^2)_^'],
+  ['sin ax^2_^\u221ax', ['x squared'], 'sin (a(x^2)^2_^\u221ax)'],
+  ['sin ax^2_^\u221a((x))', ['x squared'], 'sin ax^2_^\u221a((x))'],
+  // A figure after an inverse's 1 would make a power of it.
+  ['sin^-1_^ x', ['3'], 'sin^-1_^ x'],
   ['_^ln(x)', ['e'], 'e_^ln(x)'],
   ['_^sec(x)', ['a'], 'a_^ sec(x)'],
   ['ar_^sinh(x)', ['c'], 'ar_^sinh(x)'],
@@ -293,7 +316,7 @@ const BRACKETED: Readonly<Record<string, string>> = {
 /** The other spellings the parser takes, written the way the keys write them. */
 const asKeyed = (line: string): string => line.replaceAll(' ', '').replaceAll('theta', '\u03b8').replaceAll('pi', '\u03c0').replaceAll('<=', '\u2264').replaceAll('>=', '\u2265')
   .replaceAll('sqrt', '\u221a').replaceAll('for', ' for ')
-  .replaceAll('\u00f7', '/').replaceAll('exp(', 'e^(');
+  .replaceAll('\u00f7', '/');
 
 /** Presses keys until the box holds this, the way a student would: a function key, what goes in it, then past the bracket. */
 function keysFor(wanted: string): TextState {
@@ -362,6 +385,10 @@ const BARE_LINES: readonly (readonly [string, string])[] = [
   ['cos ax^2+1', 'cos(ax^2)+1'], ['cos 2a x^2', 'cos(2a x^2)'], ['sin -ax^2', 'sin(-ax^2)'], ['sin ax^2 cos x', 'sin(ax^2) cos x'],
   ['sin x^2(x+1)', 'sin(x^2)(x+1)'], ['sin 2^2(x+1)', 'sin(2^2(x+1))'], ['sin 2(x+1)^2', 'sin(2(x+1)^2)'], ['sin x(x+1)^2', 'sin(x)(x+1)^2'],
   ['ln ax^2 for x>1', 'ln(ax^2) for x>1'], ['sin a|x|^2', 'sin(a)|x|^2'],
+  ['\u221a x^2x', '\u221a(x^2)x'], ['\u221b x^2x', '\u221b(x^2)x'], ['sqrt x^2x', 'sqrt(x^2)x'], ['cbrt x^2x', 'cbrt(x^2)x'],
+  ['sin ax^(1/2)', 'sin(ax^(1/2))'], ['sin a^(1/2)x^2', 'sin(a^(1/2)x^2)'], ['sin ax^2\u221ax', 'sin(ax^2\u221ax)'],
+  ['sin ax^2\u221a(x)', 'sin(ax^2\u221a(x))'], ['sin ax^2 sqrt x', 'sin(ax^2 sqrt x)'], ['sin \u221a(x)x^2', 'sin(\u221a(x)x^2)'],
+  ['sin \u221ax^2x', 'sin(\u221ax^2x)'],
 ];
 
 test('a power pressed in a bare function means what it does with the brackets written, or does nothing', () => {
@@ -372,13 +399,16 @@ test('a power pressed in a bare function means what it does with the brackets wr
     assert.deepEqual(meaningOf(bare), meaningOf(bracketed), bare);
     // The two are the same length up to the end of what the function is of, so a place in one is the same in the other.
     const opening = bracketed.indexOf('(') + 1;
-    const closing = bracketed.startsWith(bare.slice(0, opening - 1) + '(') ? bracketed.indexOf(')', opening) : opening;
+    let closing = opening;
+    for (let open = 1; closing < bracketed.length && open > 0; closing += open > 0 ? 1 : 0) open += bracketed[closing] === '(' ? 1 : bracketed[closing] === ')' ? -1 : 0;
     for (let start = opening; start <= closing; start += 1) {
       for (let end = start; end <= closing; end += 1) {
         // A power typed in the middle of an exponent is not one of these.
         if (bare[start - 1] === '^') continue;
         // Straight after the name, a power is the name's own, and nothing is taken in from there.
         if (start === opening) continue;
+        // Nor from within a name further on, such as a root inside the argument, or straight after it.
+        if (foundNames(bare).some((name) => [start, end].some((at) => at > name.index && at <= name.index + name[0].length + (bare[name.index + name[0].length] === ' ' ? 1 : 0)))) continue;
         // Only a selection that is a value on its own is raised as one.
         if (!/^[\da-z]*$/i.test(bare.slice(start, end))) continue;
         for (const name of ['x squared', 'x cubed', 'to the power of']) {
@@ -723,9 +753,11 @@ const JOINING_LINES: readonly string[] = [
 /** The only presses that may change the names, each because the student is typing one out sign by sign. */
 const TYPED_OUT: readonly ((put: string, before: string, after: string) => boolean)[] = [
   // A figure after "^-1", before the inverse has its brackets filled, is a power.
-  (put, before, after) => /^[\d.]$/.test(put) && /\^[-\u2212]1$/.test(before) && !/^\((?!\))/.test(after),
+  (put, before, after) => /^[\d.]$/.test(put) && /\^[-\u2212]1$/.test(before) && /^(\(\)|\)|$)/.test(after.trim()),
   // The minus or the 1 that completes "^-1".
   (put, before, after) => (put === '1' && /\^[-\u2212]$/.test(before)) || (/^[-\u2212]$/.test(put) && before.endsWith('^') && after.startsWith('1')),
+  // The last letter of a name that only the letter keys can type.
+  (put, before) => put === 'p' && /ex$/.test(before),
   // The bracket that makes an f or a g a function.
   (put, before) => put === '(' && /[fg]['\u2032]*$/.test(before),
 ];
@@ -765,15 +797,35 @@ test('no letter, figure or sign turns one function into another or joins to a na
   assert.deepEqual(wrong.slice(0, 12), [], wrong.length + ' of ' + tried + ' presses');
 });
 
-test('no three letters typed one after another make a function, before a name, after one or alone', () => {
+/** The names the letter keys can spell. */
+const SPELLED_NAMES: readonly string[] = ['exp', 'theta', 'tan', 'tanh', 'atan', 'atanh', 'arctan', 'arctanh', 'artanh', 'cbrt'];
+
+test('every name the letter keys can spell is typed as one, alone, after a figure and before a bracket', () => {
+  for (const word of SPELLED_NAMES) {
+    for (const [line, at] of [['', 0], ['2', 1], ['(x)', 0], ['y=', 2]] as const) {
+      let state: TextState = { text: line, start: at, end: at };
+      for (const letter of word) state = pressKey(state, editOf(letter));
+      // Before a bracket that is there already, "tan" is complete, and nothing comes between it and the bracket: so an
+      // h there is not typed.
+      const typed = line === '(x)' && word.endsWith('tanh') ? word.slice(0, -1) : word;
+      assert.equal(state.text, line.slice(0, at) + typed + line.slice(at), word + ' in "' + line + '"');
+    }
+  }
+});
+
+test('three letters typed one after another make no name they do not spell, before a name, after one or alone', () => {
   const wrong: string[] = [];
-  for (const [line, at] of [['', 0], ['sin(x)', 0], ['sin', 3], ['cos(x)', 3], ['ln x', 0], ['sinh x', 0], ['f(x)', 0]] as const) {
+  for (const [line, at] of [['', 0], ['sin(x)', 0], ['sin', 3], ['cos(x)', 0], ['ln x', 0], ['sinh x', 0], ['f(x)', 0], ['p', 0], ['exp(x)', 0]] as const) {
     for (const first of LETTER_KEYS) {
       for (const second of LETTER_KEYS) {
         for (const third of LETTER_KEYS) {
           let state: TextState = { text: line, start: at, end: at };
           for (const key of [first, second, third]) state = pressKey(state, editOf(key.name));
-          if (namesIn(state.text).join(' ') !== namesIn(line).join(' ')) wrong.push(first.name + second.name + third.name + ' in "' + line + '" gives ' + state.text);
+          const word = first.name + second.name + third.name;
+          const wanted = [...namesIn(line)];
+          // Typed before the line's own names, or after them.
+          if (SPELLED_NAMES.includes(word)) wanted.splice(at === 0 ? 0 : wanted.length, 0, word);
+          if (namesIn(state.text).join(' ') !== wanted.join(' ')) wrong.push(word + ' in "' + line + '" gives ' + state.text);
         }
       }
     }
