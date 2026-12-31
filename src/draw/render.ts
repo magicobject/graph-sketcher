@@ -9,9 +9,10 @@ function labelParts(label: SceneLabel): readonly SVGElement[] {
   const { rect, leader } = label;
   const middle = rect.top + rect.height / 2;
   const text = svgElement('text', { x: rect.left + rect.width / 2, y: middle, class: `label label-${label.kind} ${curveClass(label.line)}`, 'data-id': label.id }, [label.text]);
-  if (leader === null) return [text];
+  const plate = label.hasPlate ? [svgElement('rect', { x: rect.left, y: rect.top, width: rect.width, height: rect.height, rx: 4, class: 'plate' })] : [];
+  if (leader === null) return [...plate, text];
   const [from, to] = leader;
-  return [svgElement('line', { x1: from.x, y1: from.y, x2: to.x, y2: to.y, class: 'leader' }), text];
+  return [svgElement('line', { x1: from.x, y1: from.y, x2: to.x, y2: to.y, class: 'leader' }), ...plate, text];
 }
 
 export interface RenderOptions {
