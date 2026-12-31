@@ -16,6 +16,7 @@ import { prepareLines, type PreparedLine } from '../../src/draw/prepare.ts';
 import { createMemory } from '../../src/draw/remember.ts';
 import { scan } from '../../src/draw/scan.ts';
 import { buildScene } from '../../src/draw/scene.ts';
+import { fittedClearOfButtons } from '../../src/draw/strips.ts';
 import { nearestValue, pointAt, traceReading, traceStepped, traceStops } from '../../src/draw/trace.ts';
 import { briefWords, equationOf, factGroups, textVersion } from '../../src/draw/words.ts';
 import { Session } from '../../src/ui/session.ts';
@@ -187,13 +188,47 @@ test('E9 a curve that is all high up beside its asymptote opens with the curve i
 test('E9 the window of y = ... always holds both axes', () => {
   checkFits([
     { text: 'x^2 + 20', shows: [[0, 0], [0, 20]], within: [12, 40] },
-    { text: 'x^2 + 50', shows: [[0, 0], [0, 50]], within: [12, 80] },
+    { text: 'x^2 + 50', shows: [[0, 0], [0, 50], [4, 66]], within: [12, 100] },
     { text: '(x - 12)^2 + 1', shows: [[0, 0], [0, 145]], within: [35, 200] },
     { text: 'x^2 + 50 for 20 <= x <= 30', shows: [[20, 0], [20, 450], [30, 950]], within: [14, 1300] },
     { text: '1/(x - 15)', shows: [[0, 0], [15, 0]], within: [25, 12] },
-    { text: '-(x^2) - 80', shows: [[0, 0], [0, -80]], within: [12, 120] },
+    { text: '-(x^2) - 80', shows: [[0, 0], [0, -80], [4, -96]], within: [12, 150] },
     { text: 'sin x + 100', shows: [[0, 0], [PI / 2, 101]], within: [20, 140] },
   ]);
+});
+
+const ORDINARY = [
+  '2x + 1', '100 - 5x', 'x + 30', 'x^2 - 4', 'x^2 + 6x + 5', 'x^2 - 12x + 20', 'x^2 - 400', 'x^2 + 20', 'x^2 + 50', '(x - 12)^2 + 1', '20 + 15x - 5x^2',
+  'x^3 - 12x', 'x^3 - 6x^2 + 11x - 6', 'x^4 - 10x^2 + 9', '1/x', '12/x', '18/x', '24/x', '30/x', '60/x', '100/x', '1000/x', '200/x + 3', '100/x + 40',
+  '1/x^2', '1000/x^2', '120/x for x > 0', '1/(x - 1) + 2', '1/(x - 15)', '1/(3x + 1)', '1/(x^2 - 4)', '100/(x^2 - 4)', '(x^2 - 1)/(x - 2)', 'x + 1/x',
+  'x^3 + 1/x', 'x^4 + 1/x', '2^x', 'e^x', 'e^(-x)', 'e^x - 2', '3e^(2x) - 6', '50000(1.05)^x', 'ln x', 'ln(x + 3)', 'ln(x - 50)', 'sqrt(x)', 'sqrt(x - 20)',
+  'sqrt(25 - x^2)', '|2x - 3|', '|x^2 - 4|', 'sinh x', 'cosh x', 'tanh x', '1/cosh x', '1/sinh x', 'x e^(-x)', 'e^(-x^2)', 'x^2 for 20 <= x <= 30',
+  '100/x and x', '1/x and x^2', 'x^2 and x + 56', 'x^2 - 4 and x + 2', 'e^x and ln x', 'x^2 and 2^x', 'e^x and 3 - x', 'ln x and 1/x', 'x^3 - x and 1/x',
+];
+const ORDINARY_TRIG = [
+  'sin x', 'cos x', 'tan x', '3sin(2x) + 10', '2cos x + 1', 'sin x + cos x', '1/cos x', '1/sin x', 'sin x/cos x', 'cos x/sin x', '1/tan x', '1/cos^2 x', '100tan x',
+  'tan 2x', 'x sin x', 'sin^2 x', 'sin^-1 x', 'cos^-1 x', 'tan x and sin x', '1/cos x and 2', 'tan x and 1/sin x and cos 3x', 'sin x and cos x',
+];
+
+test('E9 at three widths no ordinary curve opens blank or squashed flat, and both axes are there', () => {
+  const COLUMNS = 400;
+  for (const [unit, texts] of [['radians', [...ORDINARY, ...ORDINARY_TRIG]], ['degrees', ORDINARY_TRIG]] as const) {
+    for (const size of [{ widthPx: 320, heightPx: 371 }, { widthPx: 390, heightPx: 490 }, { widthPx: 1200, heightPx: 760 }]) {
+      for (const text of texts) {
+        const lines = text.split(' and ').map((line) => ready(line, {}, unit));
+        const { left, right, bottom, top } = fittedClearOfButtons(size, (clear) => fittedView(lines, {}, unit, clear));
+        const words = `${text} in ${unit} at ${size.widthPx}: x ${left} to ${right}, y ${bottom} to ${top}`;
+        assert.ok(bottom <= 0 && top >= 0 && right >= 0 && (left <= 0 || text.includes('for')), `an axis is missing. ${words}`);
+        for (const { drawable } of lines) {
+          assert.ok(drawable.kind === 'cartesian');
+          const curve = compile(drawable.expr, 'x', {});
+          const seen = Array.from({ length: COLUMNS }, (_, index) => curve(left + ((right - left) * (index + 0.5)) / COLUMNS)).filter((y) => y >= bottom && y <= top);
+          assert.ok(seen.length >= 0.1 * COLUMNS, `nearly blank. ${words}`);
+          assert.ok(Math.max(...seen) - Math.min(...seen) >= 0.12 * (top - bottom) || text.endsWith(' and 2'), `squashed flat. ${words}`);
+        }
+      }
+    }
+  }
 });
 
 test('E9 trig in radians is one turn on a graph under 480 px wide', () => {

@@ -36,6 +36,8 @@ const BRANCH_REACH = 2;
 const NEAREST_SHARE = 1 / 8;
 /** A branch narrower than this share of the widest one is only a sliver beside an asymptote. */
 const SLIVER_SHARE = 0.25;
+/** A curve that stays clear of the x-axis, such as x^2 + 50, is shown to this many times as high as it begins. */
+const CLEAR_RISE = 1.5;
 /** The size of the picture used only to see where an equation in x and y has points. */
 const LOOK_PX = 300;
 /** A closed curve smaller than this share of -10 to 10 is shown close up. */
@@ -107,6 +109,12 @@ function levelsFarOut(curve: RealFunction): readonly number[] {
   });
 }
 
+/** With the x-axis in view too, a curve far above it would be cut off just where it begins to rise. */
+function riseClearOfAxis({ lowest, highest, poles }: Scan): readonly number[] {
+  if (poles.length > 0 || !(lowest * highest > 0)) return [];
+  return [lowest > 0 ? Math.min(highest, CLEAR_RISE * lowest) : Math.max(lowest, CLEAR_RISE * highest)];
+}
+
 interface AlongAndAcross { readonly along: Span; readonly across: Span }
 
 /** The window for a height given at each x, or for an x given at each y. With `holdsAxes` 0 is always in it, both ways. */
@@ -143,8 +151,8 @@ function spansOfCurve(curve: RealFunction, domain: Interval | null, wave: Span |
   if (places.length + poles.length === 0) return null;
   const along = spanOf([...axis, ...places.map(({ x }) => x), ...poles], LEAST_SPAN);
   if (along === null) return null;
-  const across = spanOf([...axis, ...placeHeights, ...levels], LEAST_SPAN) ?? reaching(LEAST_SPAN / 2);
   const inWindow = scan(curve, along.low, along.high);
+  const across = spanOf([...axis, ...placeHeights, ...levels, ...(holdsAxes ? riseClearOfAxis(inWindow) : [])], LEAST_SPAN) ?? reaching(LEAST_SPAN / 2);
   const height = inWindow.highest - inWindow.lowest;
   // sin^-1 x is only 2 across, and as high as 180 in degrees: it is shown at its own size.
   const ends = found.places.filter(({ x }) => Number.isFinite(curve(x))).map(({ x }) => x);
