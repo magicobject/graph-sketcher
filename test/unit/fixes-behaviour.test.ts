@@ -78,7 +78,7 @@ const EXPECTED_FITS: readonly Expected[] = [
   { text: 'e^(-x)', shows: [[0, 1], [0, 0]], within: [12, 12] },
   { text: 'e^x - 2', shows: [[Math.LN2, 0], [0, -1], [0, -2]], within: [12, 12] },
   { text: 'ln x', shows: [[1, 0], [0, 0]], within: [12, 12] },
-  { text: 'ln(x - 50)', shows: [[51, 0], [50, 0]], within: [15, 12] },
+  { text: 'ln(x - 50)', shows: [[51, 0], [50, 0], [0, 0]], within: [70, 12] },
   { text: '1/x', shows: [[0, 0], [1, 1]], within: [12, 12] },
   { text: '1/(x - 1) + 2', shows: [[0.5, 0], [0, 1], [1, 2]], within: [12, 12] },
   { text: '1/(x - 15)', shows: [[15, 0], [0, 0]], within: [25, 12] },
@@ -93,7 +93,7 @@ const EXPECTED_FITS: readonly Expected[] = [
   { text: 'cos^-1 x', unit: 'degrees', shows: [[1, 0], [-1, 180]], within: [6, 260] },
   { text: 'tan^-1 x', unit: 'degrees', shows: [[0, 0], [0, 89], [0, -89]], within: [12, 260] },
   { text: 'sqrt(x)', shows: [[0, 0], [4, 2]], within: [12, 12] },
-  { text: 'sqrt(x - 20)', shows: [[20, 0]], within: [15, 12] },
+  { text: 'sqrt(x - 20)', shows: [[20, 0], [0, 0]], within: [30, 12] },
   { text: 'sqrt(25 - x^2)', shows: [[-5, 0], [5, 0], [0, 5]], within: [14, 12] },
   { text: '|2x - 3|', shows: [[1.5, 0], [0, 3]], within: [12, 12] },
   { text: 'tanh x', shows: [[0, 1], [0, -1]], within: [12, 4] },
@@ -118,15 +118,111 @@ const EXPECTED_FITS: readonly Expected[] = [
   { text: 'y < x + 1', shows: [[-1, 0], [0, 1]], within: [30, 21] },
 ];
 
-test('E9 fit shows what matters of some fifty ordinary curves, and not much more', () => {
-  assert.ok(EXPECTED_FITS.length >= 40);
-  for (const { text, unit = 'radians', shows, within: [mostAcross, mostUp], parameters = {} } of EXPECTED_FITS) {
-    const view = fittedView(prepareLines([text], unit, parameters), parameters, unit, SIZE);
+function checkFits(expected: readonly Expected[], size = SIZE): void {
+  for (const { text, unit = 'radians', shows, within: [mostAcross, mostUp], parameters = {} } of expected) {
+    const view = fittedView(prepareLines(text.split(' and '), unit, parameters), parameters, unit, size);
     const words = `${text} in ${unit}: x ${view.left} to ${view.right}, y ${view.bottom} to ${view.top}`;
     for (const [x, y] of shows) assert.ok(x >= view.left && x <= view.right && y >= view.bottom && y <= view.top, `(${x}, ${y}) is out of view. ${words}`);
     assert.ok(view.right - view.left <= mostAcross, `too wide. ${words}`);
     assert.ok(view.top - view.bottom <= mostUp, `too high. ${words}`);
   }
+}
+
+test('E9 fit shows what matters of some fifty ordinary curves, and not much more', () => {
+  assert.ok(EXPECTED_FITS.length >= 40);
+  checkFits(EXPECTED_FITS);
+});
+
+test('E9 the rise beside an asymptote does not count: trig over trig opens a few units high', () => {
+  for (const unit of ['radians', 'degrees'] as const) {
+    const right = unit === 'radians' ? PI / 2 : 90;
+    const across = unit === 'radians' ? 20 : 550;
+    const trig: readonly Expected[] = [
+      { text: '1/cos x', shows: [[0, 1], [2 * right, -1], [0, 3]], within: [across, 12] },
+      { text: '1/sin x', shows: [[right, 1], [3 * right, -1], [right, 3]], within: [across, 12] },
+      { text: 'sin x/cos x', shows: [[right / 2, 1], [2 * right, 0], [right, 3]], within: [across, 12] },
+      { text: 'cos x/sin x', shows: [[right / 2, 1], [right, 0], [right, -3]], within: [across, 12] },
+      { text: '1/tan x', shows: [[right / 2, 1], [right, 0], [right, -3]], within: [across, 12] },
+      { text: '1/cos^2 x', shows: [[0, 1], [2 * right, 1], [0, 3]], within: [across, 12] },
+      { text: '1/(3x + 1)', shows: [[-1 / 3, 0], [0, 1]], within: [12, 12] },
+      { text: 'tan x and sin x', shows: [[right, 1], [2 * right, 0]], within: [unit === 'radians' ? 27 : 550, 12] },
+      { text: '1/cos x and 2', shows: [[0, 1], [(2 * right) / 3, 2], [2 * right, -1]], within: [unit === 'radians' ? 25 : 550, 12] },
+      { text: 'tan x and 1/sin x and cos 3x', shows: [[0, 1], [right, 1], [3 * right, -1]], within: [unit === 'radians' ? 27 : 550, 14] },
+    ];
+    checkFits(trig.map((expected) => ({ ...expected, unit })));
+  }
+  // It meets y = x once on each branch.
+  checkFits([{ text: 'tan x and x', shows: [[4.493, 4.493], [-7.725, -7.725]], within: [25, 25] }, { text: 'tan x and x', unit: 'degrees', shows: [[45, 1]], within: [550, 20] }]);
+});
+
+test('E9 what is near an asymptote, but not on it, still counts', () => {
+  checkFits([
+    { text: '1/x - 100', shows: [[0.01, 0], [1, -99]], within: [12, 140] },
+    { text: 'tan x and 50x', shows: [[1.5578, 77.89], [-1.5578, -77.89]], within: [25, 1100] },
+    // It crosses so near the asymptote that both fall in one step of the quick look.
+    { text: 'tan x and 100x', shows: [[1.5643, 156.4], [-1.5643, -156.4]], within: [25, 2100] },
+  ]);
+  // The turning point of x + 0.0004/x is at (0.02, 0.04).
+  const { drawable } = ready('x + 0.0004/x');
+  assert.ok(drawable.kind === 'cartesian');
+  const { places } = scan(compile(drawable.expr, 'x', {}), -10, 10);
+  assert.ok(places.some(({ x, y }) => Math.abs(x - 0.02) < 0.01 && y > 0.03 && y < 0.05), JSON.stringify(places));
+});
+
+test('E9 a curve that is all high up beside its asymptote opens with the curve in view', () => {
+  for (const [text, atEdge] of [['100/x', 20], ['30/x', 6], ['36/x', 7.2], ['60/x', 12], ['1000/x', 200], ['200/x + 3', 43], ['1000/x^2', 40], ['120/x for x > 0', 12]] as const) {
+    const edge = text.includes('for') ? 10 : 5;
+    checkFits([{ text, shows: [[0, 0], [edge, atEdge], [edge / 2, atEdge * 2]], within: [14, atEdge * 9] }]);
+  }
+  checkFits([
+    { text: '24/x', shows: [[0, 0], [5, 4.8], [3, 8]], within: [12, 30] },
+    { text: '1/x + 50', shows: [[0, 0], [1, 51]], within: [12, 75] },
+    { text: '100/x + 40', shows: [[-2.5, 0], [3, 73.4]], within: [12, 220] },
+    { text: 'x^4 + 1/x', shows: [[-1, 0], [1, 2]], within: [12, 14] },
+    // Where it meets the line is what matters, and enough of it is in view there.
+    { text: '100/x and x', shows: [[10, 10], [-10, -10]], within: [27, 27] },
+  ]);
+});
+
+test('E9 the window of y = ... always holds both axes', () => {
+  checkFits([
+    { text: 'x^2 + 20', shows: [[0, 0], [0, 20]], within: [12, 40] },
+    { text: 'x^2 + 50', shows: [[0, 0], [0, 50]], within: [12, 80] },
+    { text: '(x - 12)^2 + 1', shows: [[0, 0], [0, 145]], within: [35, 200] },
+    { text: 'x^2 + 50 for 20 <= x <= 30', shows: [[20, 0], [20, 450], [30, 950]], within: [14, 1300] },
+    { text: '1/(x - 15)', shows: [[0, 0], [15, 0]], within: [25, 12] },
+    { text: '-(x^2) - 80', shows: [[0, 0], [0, -80]], within: [12, 120] },
+    { text: 'sin x + 100', shows: [[0, 0], [PI / 2, 101]], within: [20, 140] },
+  ]);
+});
+
+test('E9 trig in radians is one turn on a graph under 480 px wide', () => {
+  const widthOf = (text: string, unit: AngleUnit, widthPx: number): readonly [number, number] => {
+    const { left, right } = fittedView(prepareLines(text.split(' and '), unit, {}), {}, unit, { widthPx, heightPx: 400 });
+    return [left, right];
+  };
+  for (const text of ['sin x', 'tan x', '1/cos x', 'sin x and cos x']) {
+    const [left, right] = widthOf(text, 'radians', 479);
+    assert.ok(left <= -PI && right >= PI && right - left <= 9, `${text}: ${left} to ${right}`);
+    const [wideLeft, wideRight] = widthOf(text, 'radians', 480);
+    assert.ok(wideLeft <= -2 * PI && wideRight >= 2 * PI, `${text}: ${wideLeft} to ${wideRight}`);
+  }
+  assert.deepEqual(widthOf('sin x', 'degrees', 320), widthOf('sin x', 'degrees', 1200));
+  assert.deepEqual(widthOf('x^2 - 4', 'radians', 320), widthOf('x^2 - 4', 'radians', 1200));
+  const [from, to] = widthOf('sin x for 0 <= x <= 2pi', 'radians', 320);
+  assert.ok(from <= 0 && to >= 2 * PI, 'a typed domain is kept');
+});
+
+test('E9 a circle that runs past -10 to 10 is shown whole, and a curve without end is not chased', () => {
+  checkFits([
+    { text: '(x - 5)^2 + (y - 12)^2 = 169', shows: [[-8, 12], [18, 12], [5, 25], [5, -1], [0, 0]], within: [65, 50] },
+    { text: '(x - 15)^2 + (y - 15)^2 = 49', shows: [[8, 15], [22, 15], [15, 8], [15, 22], [0, 0]], within: [45, 35] },
+    { text: '(x - 20)^2 + (y + 30)^2 = 25', shows: [[25, -30], [15, -30], [20, -35], [0, 0]], within: [65, 50] },
+    { text: 'x y = 100', shows: [[10, 10], [-10, -10]], within: [55, 42] },
+    { text: 'x y = 1', shows: [[1, 1]], within: [27, 21] },
+    { text: 'x^2 - y^2 = 4', shows: [[2, 0], [-2, 0]], within: [27, 21] },
+    { text: 'y^2 = x^3 - 25x', shows: [[-5, 0], [5, 0]], within: [27, 21] },
+  ]);
 });
 
 test('E9 a typed domain is the x range, and meetings between -10 and 10 are in view', () => {
