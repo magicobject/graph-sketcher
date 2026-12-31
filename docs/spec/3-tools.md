@@ -2,7 +2,7 @@
 
 Five tools. One is in use at a time, on the **selected** curve. Codes like `T3` are acceptance criteria: each has a browser test with the same code.
 
-Everywhere: numbers are exact when `recogniseExact` finds a form, otherwise `≈` and 3 significant figures. A number that is a decimal of at most 2 places, and would otherwise be a fraction with a bottom over 12, is shown as that decimal, without `≈`: 0.37, not 37/100. Spec 2.7 says when a curve that is only getting close must show `≈`. Every drag can also be done with the arrow keys and by typing a number.
+Everywhere: numbers are exact when `recogniseExact` finds a form, otherwise `≈` and 3 significant figures. A number that is a decimal of at most 2 places, and would otherwise be a fraction with a bottom over 12, is shown as that decimal, without `≈`: 0.37, not 37/100. A number the student typed as a decimal, such as the end of a domain or an x to trace at, is shown as they typed it: 1.2345, and 1.3 rather than 13/10. Spec 2.7 says when a curve that is only getting close must show `≈`. Every drag can also be done with the arrow keys and by typing a number.
 
 **Which tools work on what.** A tool that does not work is greyed out, and choosing it says why in one line.
 
@@ -21,18 +21,18 @@ In release 1 only Explore exists. The other tabs are not shown, and the commands
 - **E3** A "Did you mean" offer appears under the box. One tap uses it.
 - **E4** A mistake is explained in words by the box, the part at fault is marked, and the last good graph stays.
 - **E5** Each key feature has a dot or a dashed line, and a label. On the selected curve the label says what it is, where there is room: "min (2, -1)". Tapping a label or dot says it in full: "Minimum point (2, -1)".
-- **E6** The box edits the **selected** curve. "Add a curve" starts an empty one and selects it. Tapping a curve, or its row in the list, selects it; the selected row has a tick and a thick edge. Up to 6 curves, each with its own colour **and** its own line style. Where two `y = ...` curves meet, the points are marked. Other kinds are not marked in releases 1 and 2.
+- **E6** The box edits the **selected** curve. "Add a curve" starts an empty one and selects it. Tapping a curve, or its row in the list, selects it; the selected row has a tick and a thick edge. Up to 6 curves, each with its own colour **and** its own line style. Where two `y = ...` curves meet, the points are marked. Other kinds are not marked in releases 1 and 2. Every feature of the selected curve is labelled. The other curves keep their dots, without labels, except where they meet another curve; tapping a dot still says what it is. A place that belongs to two curves is labelled once. Text and table name the curves that meet, and never leave out a meeting because something else is marked there.
 - **E7** A letter such as `a` makes a slider appear, from -5 to 5, with its ends editable. A play button moves it.
 - **E8** Tracing: tap the curve to put a dot on it, then drag the dot along to read the coordinates. It stops at features on the way.
-- **E9** Fit chooses a window that shows every feature found between -10 and 10 (0 to 360 for trig in degrees, -2π to 2π for trig in radians), with a margin of 15%. If there are no features, it is -10 to 10. Polar curves and circles always get equal scales.
+- **E9** Fit chooses a window that shows every feature found between -10 and 10 (0 to 360 for trig in degrees, -2π to 2π for trig in radians), with a margin of 15%. If there are no features, it is -10 to 10. It also shows where curves meet between -10 and 10. A typed domain is the x range, with its ends in view. A wave is fitted to its own height, and a polar or parametric curve to its own size; one that runs off without end is cut at about 10 from the origin. Polar curves, circles and regions always get equal scales. If a curve that is being typed has nothing in the window, the window is fitted again. If the student has moved so that nothing of any curve is in view, a note on the graph says "The curve is out of view." with a Fit button; if Fit cannot help, it says why nothing is drawn. Moving a slider never moves the window.
 - **E10** Whenever a curve has a trig function in it, a "Degrees | Radians" switch is shown on the graph.
 
 ## 2. Sketch style (K)
 
 - **K1** One switch. The grid, scales and unlabelled dots go. The axes stay, with arrows, x, y and O.
-- **K2** What stays: the curve, dashed asymptotes with their equations, and exact coordinates of roots, the y-intercept and turning points. Coordinates only, without "max" or "min", as in an exam.
-- **K3** Labels never cover each other or the curve. If there is no room, the label moves away with a thin line to its point.
-- **K4** Print gives one clean page: the sketch, its equation, nothing else. A second choice prints blank axes to sketch on.
+- **K2** What stays: the curve, dashed asymptotes with their equations, and exact coordinates of roots, the y-intercept, turning points, corners and holes (an open circle). Coordinates only, without "max" or "min", as in an exam.
+- **K3** Labels never cover each other or the curve. If there is no room, the label moves away with a thin line to its point, which never crosses another label. If there is still no room, the label goes but the dot stays, and the app says "Some points are not labelled. Zoom in, or open Key features." Turning points are labelled first, then roots and intercepts, then the rest.
+- **K4** Print gives one clean page: the sketch, its equation (with the value of any slider), nothing else. It has the x and y ranges of the screen, each stretched to the page, unless equal scales are needed. A second choice prints blank axes to sketch on.
 
 ## 3. Transform (T)
 
