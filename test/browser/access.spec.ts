@@ -65,7 +65,7 @@ test('X4 changes are announced once they stop', async ({ page }) => {
   const status = page.getByRole('status');
   await expect(status).toHaveText('');
   await boxOf(page).fill('x^2 - 9');
-  await expect(status).toHaveText(/x squared minus 9.*Minimum point/);
+  await expect(status).toHaveText('Graph of y equals x squared minus 9. 2 roots, 1 turning point.');
 });
 
 test('X5 the point has a slider with a name, value and range, and a number box too', async ({ page }) => {

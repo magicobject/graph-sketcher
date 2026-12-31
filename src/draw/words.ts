@@ -1,9 +1,10 @@
 // The graph in words: each equation as typed set out as maths, and as speech (spec 4.6, X3 and X9), and the list of
 // facts that a screen reader hears and that anyone can open as a table.
 import { toMathNode, toPlainText, toSpokenText, type MathNode } from '../core/format.ts';
-import type { Expr, Interval, Relation, Statement } from '../core/types.ts';
-import type { FeatureSet } from './features.ts';
-import { writeValue } from './numbers.ts';
+import type { Expr, Interval, ParameterValues, Relation, Statement } from '../core/types.ts';
+import type { FeatureSet, LineFeatures } from './features.ts';
+import { PARAMETER_NAMES } from '../core/types.ts';
+import { APPROXIMATELY, shown, writeTyped } from './numbers.ts';
 import type { PreparedLine } from './prepare.ts';
 
 export interface Equation {
@@ -40,7 +41,7 @@ function pair(x: Part, y: Part): Part {
 
 function withDomain(equation: Part, variable: string, domain: Interval | null): Part {
   if (domain === null) return equation;
-  const end = (value: number): string => (value === Infinity ? '\u221e' : value === -Infinity ? '\u2212\u221e' : writeValue(value).text);
+  const end = (value: number): string => (value === Infinity ? '\u221e' : value === -Infinity ? '\u2212\u221e' : shown(writeTyped(value)));
   const from = domain.includesFrom ? '\u2264' : '<';
   const to = domain.includesTo ? '\u2264' : '<';
   const text = domain.from === -Infinity ? `${variable} ${to} ${end(domain.to)}`
@@ -77,29 +78,60 @@ export function equationOf(statement: Statement): Equation {
 const equationsOf = (lines: readonly PreparedLine[]): readonly { readonly line: number; readonly equation: Equation }[] =>
   lines.flatMap((prepared, line) => (prepared.status === 'ready' ? [{ line, equation: equationOf(prepared.statement) }] : []));
 
-export interface FactRow { readonly curve: string; readonly fact: string }
-
-/** One row for each feature of each curve, and where curves meet. */
-export function factRows(lines: readonly PreparedLine[], features: FeatureSet): readonly FactRow[] {
-  const equations = equationsOf(lines);
-  const rows = equations.flatMap(({ line, equation }) => {
-    const found = features.byLine[line];
-    if (found === undefined || found === null) return [];
-    return [...found.spots.map((spot) => spot.full), ...found.asymptotes.map((asymptote) => asymptote.full)].map((fact) => ({ curve: equation.plain, fact }));
+/** "a = 3" for each slider the curves use, so that a graph read aloud or printed is complete (spec 3, K4). */
+export function parameterWords(lines: readonly PreparedLine[], parameters: ParameterValues): readonly string[] {
+  const names = PARAMETER_NAMES.filter((name) => lines.some((line) => line.status === 'ready' && line.parameters.includes(name)));
+  return names.map((name) => {
+    const { text, isExact } = writeTyped(parameters[name] ?? 1);
+    return `${name} ${isExact ? '=' : APPROXIMATELY} ${text}`;
   });
-  return [...rows, ...features.meetings.map((spot) => ({ curve: 'Both', fact: spot.full }))];
+}
+
+const factsOf = (found: LineFeatures | null | undefined): readonly string[] =>
+  (found === undefined || found === null ? [] : [...found.spots.map((spot) => spot.full), ...found.asymptotes.map((asymptote) => asymptote.full)]);
+
+/** The facts that belong together in the table, under the curve they are about, or both curves where they meet. */
+export interface FactGroup { readonly curves: readonly Equation[]; readonly facts: readonly string[] }
+
+export function factGroups(lines: readonly PreparedLine[], features: FeatureSet): readonly FactGroup[] {
+  const equations = equationsOf(lines);
+  const own = equations.map(({ line, equation }): FactGroup => ({ curves: [equation], facts: factsOf(features.byLine[line]) }));
+  const met = equations.flatMap((first) => equations.map((second): FactGroup => ({
+    curves: [first.equation, second.equation],
+    facts: features.meetings.filter((spot) => spot.line === first.line && spot.otherLine === second.line).map((spot) => `Meet at ${spot.where}`),
+  })));
+  return [...own, ...met].filter((group) => group.facts.length > 0);
 }
 
 /** What the graph shows, as a screen reader hears it (X3). */
-export function textVersion(lines: readonly PreparedLine[], features: FeatureSet, traceWords: string | null): string {
+export function textVersion(lines: readonly PreparedLine[], features: FeatureSet, traceWords: string | null, parameters: ParameterValues = {}): string {
   const equations = equationsOf(lines);
   if (equations.length === 0) return 'Empty graph.';
-  const sentences = equations.map(({ line, equation }) => {
-    const found = features.byLine[line];
-    const facts = found === undefined || found === null ? [] : [...found.spots.map((spot) => spot.full), ...found.asymptotes.map((asymptote) => asymptote.full)];
-    return [`Graph of ${equation.spoken}`, ...facts].join('. ');
-  });
-  const meetings = features.meetings.map((spot) => spot.full);
-  const trace = traceWords === null ? [] : [`Point on the curve ${traceWords}`];
-  return `${[...sentences, ...meetings, ...trace].join('. ')}.`;
+  const spokenOf = (line: number): string => equations.find((found) => found.line === line)?.equation.spoken ?? '';
+  const sentences = [
+    ...equations.flatMap(({ line, equation }) => [`Graph of ${equation.spoken}`, ...factsOf(features.byLine[line])]),
+    ...features.meetings.map((spot) => `${spokenOf(spot.line)} and ${spokenOf(spot.otherLine)} meet at ${spot.where}`),
+    ...parameterWords(lines, parameters),
+    ...(traceWords === null ? [] : [`Point on the curve ${traceWords}`]),
+  ];
+  return `${sentences.join('. ')}.`;
+}
+
+const countOf = (count: number, one: string, many: string): readonly string[] => (count === 0 ? [] : [`${count} ${count === 1 ? one : many}`]);
+
+/** The same in a few words, to be announced (X4): "Graph of y equals sin x. 5 roots, 5 turning points." */
+export function briefWords(lines: readonly PreparedLine[], selectedLine: number, features: FeatureSet, traceWords: string | null): string {
+  if (traceWords !== null) return `Point on the curve ${traceWords}.`;
+  const equations = equationsOf(lines);
+  const chosen = equations.find(({ line }) => line === selectedLine) ?? equations[0];
+  if (chosen === undefined) return 'Empty graph.';
+  const found = features.byLine[chosen.line];
+  const countSpots = (kind: string): number => found?.spots.filter((spot) => spot.kinds.some((own) => own === kind)).length ?? 0;
+  const counts = [
+    ...countOf(countSpots('root'), 'root', 'roots'), ...countOf(countSpots('turning-point'), 'turning point', 'turning points'),
+    ...countOf(found?.asymptotes.length ?? 0, 'asymptote', 'asymptotes'),
+    ...countOf(features.meetings.filter((spot) => spot.line === chosen.line || spot.otherLine === chosen.line).length, 'meeting point', 'meeting points'),
+  ];
+  const others = countOf(equations.length - 1, 'other curve', 'other curves');
+  return `${[`Graph of ${chosen.equation.spoken}`, ...(counts.length === 0 ? [] : [counts.join(', ')]), ...others].join('. ')}.`;
 }

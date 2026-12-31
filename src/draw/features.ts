@@ -4,8 +4,11 @@ import { findFeatures, findIntersections, findZeros } from '../core/analyse.ts';
 import { compile } from '../core/evaluate.ts';
 import { findTroubleSpots } from '../core/trouble-spots.ts';
 import type { Expr, Feature, FeatureReport, Interval, ParameterValues, Viewport } from '../core/types.ts';
+import { countParts } from '../core/differentiate.ts';
 import { coordinates, writeApproximately, writeValue, type Written } from './numbers.ts';
 import type { PreparedLine } from './prepare.ts';
+import { scan } from './scan.ts';
+import { equationOf } from './words.ts';
 
 /** How close to an asymptote counts as having settled on it, and how far further out it must stay (spec 2.7). */
 const SETTLED = 1e-9;
@@ -48,10 +51,13 @@ export interface LineFeatures {
   readonly notes: readonly string[];
 }
 
+/** Where two y = ... curves meet. The first of them is `line`. */
+export interface Meeting extends Spot { readonly otherLine: number }
+
 export interface FeatureSet {
   readonly byLine: readonly (LineFeatures | null)[];
-  /** Where two y = ... curves meet. */
-  readonly meetings: readonly Spot[];
+  /** Every place, for every pair, even where something else is marked there. */
+  readonly meetings: readonly Meeting[];
   readonly notes: readonly string[];
 }
 
@@ -62,12 +68,16 @@ const KIND_PLURALS: Readonly<Record<Feature['kind'], string>> = {
   corner: 'corners', hole: 'holes', 'vertical-asymptote': 'vertical asymptotes', 'end-asymptote': 'asymptotes at the ends',
 };
 
-/** "y = 2x \u2212 1", "y = \u2212x", "y = 1/2", "y = (1/2)x + 3". */
+/** A number that may stand straight before x: "2" and "2\u03c0", but not "\u221a2", "ln 2" or "1/2", which x would seem to join. */
+const STANDS_BEFORE_X = /^\d+(\.\d+)?\u03c0?$|^\u03c0$/;
+
+/** "y = 2x \u2212 1", "y = \u2212x", "y = 1/2", "y = (1/2)x + 3", "y = (ln 2)x". */
 export function lineEquation(gradient: number, intercept: number): string {
   const slope = writeValue(gradient);
   const rest = writeValue(intercept);
   if (gradient === 0) return `y ${rest.isExact ? '=' : '\u2248'} ${rest.text}`;
-  const coefficient = gradient === 1 ? '' : gradient === -1 ? '\u2212' : slope.text.includes('/') ? `(${slope.text})` : slope.text;
+  const size = writeValue(Math.abs(gradient)).text;
+  const coefficient = `${gradient < 0 ? '\u2212' : ''}${size === '1' ? '' : STANDS_BEFORE_X.test(size) ? size : `(${size})`}`;
   const sign = intercept < 0 ? '\u2212' : '+';
   const tail = intercept === 0 ? '' : ` ${sign} ${writeValue(Math.abs(intercept)).text}`;
   return `y ${slope.isExact && rest.isExact ? '=' : '\u2248'} ${coefficient}x${tail}`;
@@ -95,7 +105,9 @@ export function writeHeight(expr: Expr, parameters: ParameterValues, x: number, 
     const reach = ZERO_SEARCH_SHARE * Math.max(1, Math.abs(x));
     const { zeros } = findZeros(expr, parameters, { from: x - reach, to: x + reach, includesFrom: true, includesTo: true });
     const isConstant = value(x - reach) === y && value(x + reach) === y;
-    if (zeros.length === 0 && !isConstant) return writeApproximately(y);
+    // A curve that is one point alone, such as \u221a(\u2212x^2), has no stretch to search. Its height is what it is.
+    const isAlone = !Number.isFinite(value(x - reach)) && !Number.isFinite(value(x + reach));
+    if (zeros.length === 0 && !isConstant && !isAlone) return writeApproximately(y);
   }
   return written;
 }
@@ -187,36 +199,89 @@ function lineFeatures(line: number, expr: Expr, parameters: ParameterValues, ran
   return { spots: spotsFrom(line, expr, parameters, points, asymptotes), asymptotes, notes: [...broken, ...missingNotes(report)] };
 }
 
-function meetingsOf(curves: readonly { readonly line: number; readonly expr: Expr }[], parameters: ParameterValues, range: Interval): { readonly spots: readonly Spot[]; readonly notes: readonly string[] } {
-  const spots: Spot[] = [];
-  let isComplete = true;
-  curves.forEach((first, index) => {
-    for (const second of curves.slice(index + 1)) {
-      const found = findIntersections(first.expr, second.expr, parameters, range);
-      isComplete &&= found.isComplete;
-      for (const { x, y } of found.points) {
-        const where = coordinates(writeValue(x), writeValue(y));
-        spots.push({ line: first.line, x, y, hollow: false, kinds: [], where, short: where, full: `The curves meet at ${where}` });
-      }
-    }
+/** A line that would take too long to search (spec 4.8), or that there was no time left for. */
+const UNSEARCHED: LineFeatures = { spots: [], asymptotes: [], notes: ["I can't label all the key features here. Zooming in may help."] };
+const MISSING_MEETINGS_NOTE = "I can't mark every point where these curves meet. Zooming in may help.";
+
+interface SearchedCurve { readonly line: number; readonly expr: Expr; readonly name: string }
+
+function meetingsOf(first: SearchedCurve, second: SearchedCurve, parameters: ParameterValues, range: Interval, asymptotes: readonly AsymptoteLine[]): { readonly meetings: readonly Meeting[]; readonly isComplete: boolean } {
+  const { points, isComplete } = findIntersections(first.expr, second.expr, parameters, range);
+  const meetings = points.map(({ x, y }): Meeting => {
+    const where = coordinates(writeValue(x), writeHeight(first.expr, parameters, x, y, asymptotes));
+    return { line: first.line, otherLine: second.line, x, y, hollow: false, kinds: [], where, short: where, full: `${first.name} and ${second.name} meet at ${where}` };
   });
-  return { spots, notes: isComplete ? [] : ["I can't mark every point where these curves meet. Zooming in may help."] };
+  return { meetings, isComplete };
 }
 
 export function visibleRange(view: Viewport): Interval {
   return { from: view.left, to: view.right, includesFrom: true, includesTo: true };
 }
 
-export function findAllFeatures(lines: readonly PreparedLine[], parameters: ParameterValues, view: Viewport): FeatureSet {
+/** One line, or one pair of lines, to search: a piece of work small enough for one turn of the clock. */
+export interface FeatureJob {
+  /** A guess at how long it takes, from the length of the expression and how often the curve turns and breaks. */
+  readonly expectedMs: number;
+  run(): void;
+}
+
+export interface FeatureSearch {
+  readonly jobs: readonly FeatureJob[];
+  /** What has been found. Lines and pairs that were not run are said to be missing. */
+  result(): FeatureSet;
+}
+
+/** Found by timing some forty curves (spec 4.8): each part of the expression costs this, and more for each turn and each asymptote. */
+const MS_FOR_A_PART = 1.5;
+const MS_FOR_A_TURN = 0.035;
+const MS_FOR_A_POLE = 1;
+
+interface Effort { readonly parts: number; readonly turns: number; readonly poles: number }
+const expectedMsOf = ({ parts, turns, poles }: Effort): number => parts * (MS_FOR_A_PART + MS_FOR_A_TURN * turns + MS_FOR_A_POLE * poles);
+
+/** Everything there is to look for, cut into jobs, so that the page can draw and listen between them. */
+export function searchForFeatures(lines: readonly PreparedLine[], parameters: ParameterValues, view: Viewport): FeatureSearch {
   const range = visibleRange(view);
-  const curves = lines.flatMap((prepared, line) => (prepared.status === 'ready' && prepared.drawable.kind === 'cartesian' ? [{ line, expr: prepared.drawable.expr }] : []));
-  const byLine = lines.map((_, line) => {
-    const curve = curves.find((found) => found.line === line);
-    return curve === undefined ? null : lineFeatures(line, curve.expr, parameters, range);
+  const curves = lines.flatMap((prepared, line): readonly SearchedCurve[] => (prepared.status === 'ready' && prepared.drawable.kind === 'cartesian'
+    ? [{ line, expr: prepared.drawable.expr, name: equationOf(prepared.statement).plain }] : []));
+  const byLine = new Map<number, LineFeatures>();
+  const meetings = new Map<string, readonly Meeting[]>();
+  let areMeetingsComplete = true;
+  const efforts = curves.map(({ expr }): Effort => {
+    const { turnCount, poles } = scan(compile(expr, 'x', parameters), range.from, range.to);
+    return { parts: countParts(expr), turns: turnCount, poles: poles.length };
   });
-  const { spots, notes } = meetingsOf(curves, parameters, range);
-  const ownSpots = byLine.flatMap((found) => found?.spots ?? []);
-  // A meeting at a marked feature needs no second dot.
-  const meetings = spots.filter((meeting) => !ownSpots.some((spot) => Math.abs(spot.x - meeting.x) <= 1e-9 && Math.abs(spot.y - meeting.y) <= 1e-9));
-  return { byLine, meetings, notes };
+
+  const lineJobs = curves.map((curve, index): FeatureJob => ({
+    expectedMs: expectedMsOf(efforts[index] ?? { parts: 0, turns: 0, poles: 0 }),
+    run: () => void byLine.set(curve.line, lineFeatures(curve.line, curve.expr, parameters, range)),
+  }));
+  const pairs = curves.flatMap((first, index) => curves.slice(index + 1).map((second, offset) => ({ first, second, efforts: [efforts[index], efforts[index + 1 + offset]] })));
+  const pairJobs = pairs.map(({ first, second, efforts: both }): FeatureJob => {
+    const sum = (part: keyof Effort): number => both.reduce((total, effort) => total + (effort?.[part] ?? 0), 0);
+    return {
+      expectedMs: expectedMsOf({ parts: sum('parts'), turns: sum('turns'), poles: sum('poles') }),
+      run() {
+        const found = meetingsOf(first, second, parameters, range, byLine.get(first.line)?.asymptotes ?? []);
+        areMeetingsComplete &&= found.isComplete;
+        meetings.set(`${first.line} ${second.line}`, found.meetings);
+      },
+    };
+  });
+
+  return {
+    jobs: [...lineJobs, ...pairJobs],
+    result: () => ({
+      byLine: lines.map((_, line) => (curves.some((curve) => curve.line === line) ? (byLine.get(line) ?? UNSEARCHED) : null)),
+      meetings: pairs.flatMap(({ first, second }) => meetings.get(`${first.line} ${second.line}`) ?? []),
+      notes: areMeetingsComplete && meetings.size === pairs.length ? [] : [MISSING_MEETINGS_NOTE],
+    }),
+  };
+}
+
+/** Everything at once, however long it takes: for tests, and for a page that is about to be printed. */
+export function findAllFeatures(lines: readonly PreparedLine[], parameters: ParameterValues, view: Viewport): FeatureSet {
+  const search = searchForFeatures(lines, parameters, view);
+  for (const job of search.jobs) job.run();
+  return search.result();
 }

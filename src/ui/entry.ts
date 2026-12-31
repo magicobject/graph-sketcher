@@ -1,27 +1,30 @@
 // The equation box (spec 3, E1 to E4 and E6): draws as you type, explains a mistake after a pause, offers "Did you
 // mean", and runs commands on Enter.
+import { EXAMPLES, FIRST_GRAPH } from '../app/levels.ts';
 import { isFirstGraph } from '../app/state.ts';
 import { parseCommand } from '../core/command.ts';
 import { element } from '../draw/element.ts';
 import type { LineProblem } from '../draw/prepare.ts';
-import { runCommand, type CommandContext } from './commands.ts';
+import { NOTHING_SAID, runCommand, type CommandContext, type Said } from './commands.ts';
 import { button, replaceKeepingFocus, setHidden, setText } from './dom.ts';
 import type { Snapshot } from './model.ts';
+import { isCommand, mayBecomeCommand } from './typing.ts';
 
 /** A mistake is shown only after a pause in typing (spec 1.6). */
 const MISTAKE_PAUSE_MS = 800;
 /** A pause this long makes the next typing a new step to undo. */
 const TYPING_STEP_MS = 1200;
+/** The longest line there is room for (spec 5.2). */
+const MOST_CHARACTERS = 200;
+const CUT_WORDS: Said = { text: `That is too long: I kept the first ${MOST_CHARACTERS} characters.`, isMistake: true };
+
+/** The equations the app itself puts in the box. */
+const OWN_EQUATIONS: ReadonlySet<string> = new Set([...Object.values(FIRST_GRAPH), ...Object.values(EXAMPLES).flat()]);
 
 export interface Entry {
   readonly root: HTMLElement;
   readonly box: HTMLInputElement;
   update(snapshot: Snapshot): void;
-}
-
-/** A line that begins a command is not drawn while it is typed. */
-function isCommand(text: string): boolean {
-  return parseCommand(text).kind !== 'draw';
 }
 
 /** The line with the part at fault marked. */
@@ -35,7 +38,7 @@ export function createEntry(context: CommandContext, announce: (words: string) =
   const { session } = context;
   const box = element('input', {
     type: 'text', id: 'equation', class: 'equation-box', 'aria-label': 'Equation', placeholder: 'Type an equation', autocomplete: 'off',
-    autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done', maxlength: 200, 'aria-describedby': 'equation-problem equation-hint',
+    autocapitalize: 'off', spellcheck: 'false', enterkeyhint: 'done', 'aria-describedby': 'equation-problem equation-hint',
   });
   const hint = element('p', { class: 'entry-hint', id: 'equation-hint' });
   const markedLine = element('p', { class: 'marked-line', 'aria-hidden': 'true' });
@@ -47,9 +50,12 @@ export function createEntry(context: CommandContext, announce: (words: string) =
 
   let snapshot: Snapshot | null = null;
   let shownLine = -1;
-  /** True while the box holds a command that has not been run, or what a command said. */
-  let isCommandPending = false;
-  let commandWords = '';
+  /** The curve's own text while the box holds a command that has not been run, otherwise null. */
+  let textBehindCommand: string | null = null;
+  /** What a command said, until something else happens. */
+  let said: Said = NOTHING_SAID;
+  let textBefore = '';
+  let lastTyped: string | null = null;
   let isWaiting = false;
   let pauseTimer: ReturnType<typeof setTimeout> | null = null;
   let typingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -66,14 +72,14 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     if (snapshot === null) return;
     const line = snapshot.typed[snapshot.state.selectedLine];
     const isUnreadable = snapshot.screen.unreadableLines.has(snapshot.state.selectedLine);
-    const found = line?.status === 'problem' && !isWaiting && !isCommandPending ? line.problem : null;
-    const words = isUnreadable ? 'A line in this link could not be read.' : commandWords !== '' ? commandWords : (found?.message ?? '');
+    const found = line?.status === 'problem' && !isWaiting && textBehindCommand === null ? line.problem : null;
+    const words = isUnreadable ? 'A line in this link could not be read.' : said.isMistake ? said.text : (found?.message ?? '');
     setHidden(problem, words === '');
     if (message.textContent !== words) {
       message.textContent = words;
       if (words !== '') announce(words);
     }
-    const parts = found === null || commandWords !== '' ? [] : marked(selectedText(), found);
+    const parts = found === null || said.isMistake ? [] : marked(selectedText(), found);
     setHidden(markedLine, parts.length === 0);
     markedLine.replaceChildren(...parts);
     box.setAttribute('aria-invalid', String(found !== null));
@@ -82,7 +88,7 @@ export function createEntry(context: CommandContext, announce: (words: string) =
   function showSuggestions(): void {
     if (snapshot === null) return;
     const line = snapshot.typed[snapshot.state.selectedLine];
-    const suggestions = line?.status === 'ready' && !isCommandPending ? line.suggestions : [];
+    const suggestions = line?.status === 'ready' && textBehindCommand === null ? line.suggestions : [];
     const signature = JSON.stringify(suggestions);
     if (offers.getAttribute('data-shown') === signature) return;
     offers.setAttribute('data-shown', signature);
@@ -96,24 +102,41 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     ])));
   }
 
+  /** Puts text in the box that the student did not type. */
+  function putInBox(text: string): void {
+    if (box.value !== text) box.value = text;
+    textBefore = text;
+  }
+
+  function cutToLength(): void {
+    if (box.value.length <= MOST_CHARACTERS) return;
+    const caret = Math.min(box.selectionStart ?? MOST_CHARACTERS, MOST_CHARACTERS);
+    box.value = box.value.slice(0, MOST_CHARACTERS);
+    box.setSelectionRange(caret, caret);
+    said = CUT_WORDS;
+  }
+
   function type(): void {
+    said = NOTHING_SAID;
+    cutToLength();
     const text = box.value;
-    commandWords = '';
-    isCommandPending = isCommand(text);
+    lastTyped = text;
     if (pauseTimer !== null) clearTimeout(pauseTimer);
     isWaiting = true;
     pauseTimer = setTimeout(() => {
       isWaiting = false;
       showProblem();
     }, MISTAKE_PAUSE_MS);
-    if (!isCommandPending) {
-      const { selectedLine, lines } = session.state;
-      const group = `typing-${selectedLine}`;
-      if (lines.length === 0) session.dispatch({ kind: 'add-line', text }, 'typing-0');
-      else session.dispatch({ kind: 'edit-line', line: selectedLine, text }, group);
+    if (isCommand(text)) {
+      session.dropDraft();
+      textBehindCommand = selectedText();
+    } else {
+      textBehindCommand = null;
+      session.typeLine(text, mayBecomeCommand(text, textBefore));
       if (typingTimer !== null) clearTimeout(typingTimer);
       typingTimer = setTimeout(endTypingStep, TYPING_STEP_MS);
     }
+    textBefore = text;
     // Not update(): the last snapshot is from before this keystroke and would put the old words back in the box.
     showHint();
     showProblem();
@@ -122,7 +145,7 @@ export function createEntry(context: CommandContext, announce: (words: string) =
 
   function showHint(): void {
     const firstHelp = isFirstGraph(session.state) ? 'Type an equation, or drag the graph to move it.' : '';
-    const words = isCommandPending ? 'Press Enter to run this command.' : firstHelp;
+    const words = textBehindCommand !== null ? 'Press Enter to run this command.' : !said.isMistake && said.text !== '' ? said.text : firstHelp;
     setText(hint, words);
     setHidden(hint, words === '');
   }
@@ -131,22 +154,21 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     const command = parseCommand(box.value);
     isWaiting = false;
     if (command.kind === 'draw') {
+      session.keepDraft();
       endTypingStep();
       // On a touch screen Enter also puts the keyboard away.
       if (matchMedia('(pointer: coarse)').matches) box.blur();
       showProblem();
       return;
     }
-    // The words were a command, not a curve: the line goes back to what it was.
-    if (command.kind !== 'not-understood') {
-      if (typingTimer !== null) clearTimeout(typingTimer);
-      typingTimer = null;
-      session.abandonGroup();
-      isCommandPending = false;
-      box.value = selectedText();
-    }
-    commandWords = runCommand(command, context) ?? '';
-    if (command.kind !== 'not-understood') box.value = selectedText();
+    // Understood or not, the words were never a curve: the box goes back to the curve it belongs to.
+    session.dropDraft();
+    endTypingStep();
+    textBehindCommand = null;
+    said = runCommand(command, context);
+    putInBox(selectedText());
+    if (!said.isMistake && said.text !== '') announce(said.text);
+    showHint();
     showProblem();
   }
 
@@ -157,9 +179,25 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     enter();
   });
   box.addEventListener('blur', () => {
+    // Going to another window or tab leaves the box as the place to type.
+    if (document.activeElement === box) return;
     isWaiting = false;
+    session.keepDraft();
     endTypingStep();
     showProblem();
+  });
+
+  // Going into a box that holds one of the app's own equations selects it, so that typing replaces it (spec 4.2).
+  const isOwnEquation = (): boolean => OWN_EQUATIONS.has(box.value) && box.value !== lastTyped;
+  let isFirstPress = false;
+  box.addEventListener('pointerdown', () => (isFirstPress = document.activeElement !== box));
+  box.addEventListener('focus', () => {
+    if (isOwnEquation()) box.select();
+  });
+  box.addEventListener('click', () => {
+    // The press itself put the cursor where it landed. A second press is left to do that.
+    if (isFirstPress && isOwnEquation() && box.selectionStart === box.selectionEnd) box.select();
+    isFirstPress = false;
   });
 
   function update(next: Snapshot | null): void {
@@ -167,16 +205,15 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     snapshot = next;
     const { selectedLine } = next.state;
     const text = next.state.lines[selectedLine] ?? '';
-    if (selectedLine !== shownLine) {
+    // A command being typed stays in the box until its curve is changed by something else.
+    const isOvertaken = (textBehindCommand ?? box.value) !== text;
+    if (selectedLine !== shownLine || isOvertaken) {
       shownLine = selectedLine;
-      isCommandPending = false;
-      commandWords = '';
+      textBehindCommand = null;
+      said = NOTHING_SAID;
       isWaiting = false;
-      box.value = text;
-    } else if (!isCommandPending && box.value !== text) {
-      box.value = text;
-      commandWords = '';
-      isWaiting = false;
+      putInBox(text);
+      if (document.activeElement === box && isOwnEquation()) box.select();
     }
     showHint();
     showProblem();

@@ -47,6 +47,25 @@ export function writeValue(value: number): Written {
   return { text: withRealMinus(threeFigures(value)), isExact: false };
 }
 
+/** More figures than anyone types, and fewer than a worked-out number that only looks round would need. */
+const MOST_TYPED_FIGURES = 10;
+
+/** The whole of a decimal short enough to have been typed, such as 1.2345, or null. */
+function typedDecimalOf(value: number): string | null {
+  if (Number(value.toPrecision(MOST_TYPED_FIGURES)) !== value) return null;
+  const text = String(value);
+  return text.includes('e') ? value.toFixed(20).replace(/\.?0+$/, '') : text;
+}
+
+/** A number that came from the student, such as the end of a domain (spec 3, opening): 1.2345 in full, and 1.3, not 13/10. */
+export function writeTyped(value: number): Written {
+  const decimal = typedDecimalOf(value);
+  return decimal === null ? writeValue(value) : { text: withRealMinus(decimal), isExact: true };
+}
+
+/** Where the dot is along its curve: as typed, but with halves as fractions, like the rest of the graph. */
+export const writeTraced = (value: number): Written => (Number.isInteger(value * 2) ? writeValue(value) : writeTyped(value));
+
 /** The same, but never exact: for a curve that is only getting close to the value (spec 2.7). */
 export function writeApproximately(value: number): Written {
   return { text: withRealMinus(Number.isInteger(value) ? value.toPrecision(3) : threeFigures(value)), isExact: false };

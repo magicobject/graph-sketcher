@@ -52,3 +52,18 @@ Two looks tests in `page.spec.ts` were changed because the app now has real cont
 ## Running it
 
 Another builder shared the machine, so the browser tests were run with `GS_TEST_PORT=4931`.
+
+## Fixes: behaviour
+
+What changed after the first review of the interface, and how it works now. The tests are `test/unit/fixes-behaviour.test.ts` and `test/browser/fixes-behaviour.spec.ts`.
+
+- **Text that may still be a command** (`src/ui/typing.ts`, `src/ui/session.ts`). While the text in the box could still become a command ("a" on the way to "area"), or something has only been deleted, it is drawn but is not a step to undo. It becomes a step when the next key rules a command out, on Enter, or on leaving the box. If it turns out to be a command, it is dropped, so the curve, the box and the history are what they were, however slowly it was typed.
+- **A playing slider** is laid over the state in the same way, and kept as one step when it stops. Undo and Redo stop it first. The clock is in `sliders.ts`; the value is in the session.
+- **A slider holds a fitted window still** by storing it as the chosen window, in the same step.
+- **The window that fits** (`src/draw/fit.ts`) comes from `src/draw/scan.ts`, a quick look along each curve by numbers alone that takes a millisecond or two. It never waits for the key features. What is written on the graph still always comes from the core.
+- **Key features** are looked for one line, or one pair of lines, for each turn of the clock (`searchForFeatures` in `src/draw/features.ts`, run by `src/ui/model.ts`). Work out of date is dropped. A job expected to take over 250 ms is not begun, and after 1.5 seconds of work in all the search stops; either way the graph says that it can't label or mark everything. The expected time is a guess from the length of the expression and how often the curve turns and shoots off.
+- **The dot** (`src/draw/trace.ts`) can only be where the curve is drawn. A key press steps over a gap. A tap goes to the nearest point of the curve, however steep. A height the curve is only getting close to is marked "≈", even before the asymptotes are known.
+- **Nothing to see** (`src/draw/nothing.ts`): a curve being typed out of view is fitted again as part of the same step. Otherwise the graph offers Fit, or says why there is nothing to draw.
+- **Numbers from the student** (`writeTyped`, `src/ui/number-box.ts`) are written in full, or exactly, or with "≈".
+
+Known limits: `print.ts` does not yet show the value of sliders; `parameterWords(lines, parameters)` in `src/draw/words.ts` gives them ("a = 3").

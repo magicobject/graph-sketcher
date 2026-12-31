@@ -17,6 +17,8 @@ export interface Gestures {
   cancelHandle(): void;
   startView(): void;
   moveView(acrossPx: number, downPx: number): void;
+  /** Two fingers arrived while the view was being dragged: put it back. */
+  cancelView(): void;
   startPinch(centre: Place): void;
   pinch(centre: Place, scale: number): void;
   end(): void;
@@ -52,6 +54,7 @@ export function watchGestures(surface: Element, gestures: Gestures): void {
     if (fingers.size === 2) {
       // Two fingers are always a pinch (rule 1).
       if (mode === 'handle') gestures.cancelHandle();
+      if (mode === 'view') gestures.cancelView();
       if (mode === 'handle' || mode === 'view') gestures.end();
       mode = 'pinch';
       startSpreadPx = spreadOf(two());
@@ -98,6 +101,8 @@ export function watchGestures(surface: Element, gestures: Gestures): void {
   };
   surface.addEventListener('pointerup', finish);
   surface.addEventListener('pointercancel', finish);
+  // Some browsers take a finger away with no more than this. After an ordinary end there is nothing left for it to do.
+  surface.addEventListener('lostpointercapture', finish);
 }
 
 export function watchWheel(surface: Element, zoom: (at: Place, factor: number) => void): void {

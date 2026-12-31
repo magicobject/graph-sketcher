@@ -3,11 +3,12 @@ import { zoomAbout } from '../core/view.ts';
 import type { Viewport } from '../core/types.ts';
 import { element, svgElement } from '../draw/element.ts';
 import type { Place, Rect } from '../draw/labels.ts';
+import { isInView, whyNothingDrawn } from '../draw/nothing.ts';
 import type { PreparedLine } from '../draw/prepare.ts';
 import { sceneElements } from '../draw/render.ts';
 import { buildScene, mappingOf, type Scene } from '../draw/scene.ts';
-import { pointAt, snapToStep, traceLetter, traceMove, traceReading, traceStep, traceStops } from '../draw/trace.ts';
-import { textVersion } from '../draw/words.ts';
+import { nearestValue, pointAt, snapToStep, traceLetter, traceMove, traceRange, traceReading, traceStep, traceStepped, traceStops } from '../draw/trace.ts';
+import { briefWords, textVersion } from '../draw/words.ts';
 import { button, setHidden, setText } from './dom.ts';
 import { HANDLE_REACH_PX, watchGestures, watchWheel } from './gestures.ts';
 import type { Model, Snapshot } from './model.ts';
@@ -20,8 +21,10 @@ const STICK_PX = 9;
 const KEY_PAN_SHARE = 0.1;
 const ZOOM_STEP = 1.25;
 const WHEEL_REST_MS = 350;
-/** Places tried when looking for the point of a polar or parametric curve nearest the finger. */
-const NEAREST_SEARCH_STEPS = 720;
+/** A key press moves the dot by about this much. */
+const KEY_STEP_PX = 6;
+const OUT_OF_VIEW = 'The curve is out of view.';
+const FIT_CANNOT_HELP = 'This curve is too far away for Fit to find. Drag or zoom to look for it.';
 
 export interface GraphView {
   readonly root: HTMLElement;
@@ -32,7 +35,7 @@ export interface GraphView {
   render(snapshot: Snapshot): void;
   fit(): void;
   zoom(factor: number): void;
-  /** The text version of what is on the graph now. */
+  /** What is on the graph now, in a few words, to be announced. The picture's own name says it in full. */
   words(): string;
 }
 
@@ -53,16 +56,19 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
   const handle = element('div', { class: 'trace-handle', role: 'slider', tabindex: 0, 'aria-label': 'Point on the curve' });
   const popup = element('p', { class: 'popup card' });
   const notes = element('div', { class: 'graph-notes' });
+  const keys = element('p', { id: 'graph-keys', class: 'visually-hidden' }, ['Arrow keys move, plus and minus zoom, 0 fits.']);
   const topLeft = element('div', { class: 'graph-buttons top-left' });
   const topRight = element('div', { class: 'graph-buttons top-right' });
   const bottomRight = element('div', { class: 'graph-buttons bottom-right' });
   handle.hidden = true;
   popup.hidden = true;
-  const root = element('div', { class: 'graph-area', role: 'group', 'aria-label': 'Graph', tabindex: 0 }, [picture, handle, notes, popup, topLeft, topRight, bottomRight]);
+  const root = element('div', { class: 'graph-area', role: 'group', 'aria-label': 'Graph', tabindex: 0, 'aria-describedby': 'graph-keys' }, [picture, handle, notes, popup, topLeft, topRight, bottomRight, keys]);
 
   let latest: Snapshot | null = null;
   let scene: Scene | null = null;
-  let description = 'Empty graph.';
+  let brief = 'Empty graph.';
+  /** What was last found out about lines that draw nothing, kept because looking takes a moment. */
+  let nothingFound: { readonly key: string; readonly why: ReadonlyMap<number, string | null> } = { key: '', why: new Map() };
   let textWidth: ((text: string) => number) | null = null;
   let measuredFontPx = 0;
   let gestureCount = 0;
@@ -95,33 +101,33 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
       textWidth = measurer(fontPx, style.fontFamily);
       measuredFontPx = fontPx;
     }
+    const measure = textWidth;
     const selected = selectedPrepared();
     const lineNotes = snapshot.features.byLine.flatMap((found) => found?.notes ?? []);
-    const messages = [...new Set([...lineNotes, ...snapshot.features.notes])];
-    const noteWords = messages.join(' ');
-    if (notes.textContent !== noteWords) {
-      notes.replaceChildren(...messages.map((message) => element('p', { class: 'note' }, [message])));
-      if (noteWords !== '') announce(noteWords);
-    }
-    scene = buildScene({
+    const draw = (): Scene => buildScene({
       lines: snapshot.drawn, selectedLine: state.selectedLine, parameters: state.parameters, view,
       features: snapshot.features, angleUnit: state.angleUnit, isSketch: state.sketchStyle, hidesNegativeR: state.hidesNegativeR,
-      traceAt: screen.traceAt, playAngle: screen.playAngle, fontPx, textWidth, reserved: reservedRects(),
+      traceAt: screen.traceAt, playAngle: screen.playAngle, fontPx, textWidth: measure, reserved: reservedRects(),
     });
+    scene = draw();
+    // The notes stand on the graph, so labels are placed once more when they change.
+    if (showNotes([...lineNotes, ...snapshot.features.notes, ...notesAboutNothing(snapshot, scene)])) scene = draw();
     picture.setAttribute('viewBox', `0 0 ${view.widthPx} ${view.heightPx}`);
     picture.classList.toggle('sketch', state.sketchStyle);
     picture.replaceChildren(...sceneElements(scene, { fadesLabels: snapshot.areFeaturesNew && screen.dragging === 'nothing' }));
     const trace = scene.trace;
-    description = textVersion(snapshot.drawn, snapshot.features, trace?.words ?? null);
-    picture.setAttribute('aria-label', description);
+    picture.setAttribute('aria-label', textVersion(snapshot.drawn, snapshot.features, trace?.words ?? null, state.parameters));
+    brief = briefWords(snapshot.drawn, state.selectedLine, snapshot.features, trace?.words ?? null);
 
     const letter = selected === undefined ? null : traceLetter(selected);
     setHidden(handle, trace === null);
     if (trace !== null && letter !== null) {
       handle.style.left = `${trace.x}px`;
       handle.style.top = `${trace.y}px`;
-      const [least, most] = letter === 'x' ? [view.left, view.right] : letter === 'y' ? [view.bottom, view.top]
-        : selected?.status === 'ready' && (selected.drawable.kind === 'polar' || selected.drawable.kind === 'parametric') ? [selected.drawable.range.from, selected.drawable.range.to] : [view.left, view.right];
+      const range = selected === undefined ? null : traceRange(selected);
+      const [inViewFrom, inViewTo] = letter === 'y' ? [view.bottom, view.top] : [view.left, view.right];
+      const least = range !== null && Number.isFinite(range.from) ? range.from : inViewFrom;
+      const most = range !== null && Number.isFinite(range.to) ? range.to : inViewTo;
       handle.setAttribute('aria-valuemin', String(Math.min(least, trace.at)));
       handle.setAttribute('aria-valuemax', String(Math.max(most, trace.at)));
       handle.setAttribute('aria-valuenow', String(trace.at));
@@ -129,34 +135,79 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
     }
   }
 
-  /** The value of the dot's letter for a place on the screen. */
-  function traceValueAt(prepared: PreparedLine, at: Place): number | null {
-    if (latest === null || prepared.status !== 'ready') return null;
+  /** Puts these notes on the graph, and says whether they are different from the ones there. */
+  function showNotes(messages: readonly string[]): boolean {
+    const wanted = [...new Set(messages)];
+    const words = wanted.join(' ');
+    if (notes.getAttribute('data-shown') === words) return false;
+    notes.setAttribute('data-shown', words);
+    notes.replaceChildren(...wanted.map((message) => element('p', { class: 'note' }, message === OUT_OF_VIEW
+      ? [`${message} `, button('Fit', fit, { 'aria-label': 'Fit the curve in view' })] : [message])));
+    if (words !== '') announce(words);
+    return true;
+  }
+
+  /** What to say when curves cannot be seen, and whether fitting would help (spec 3, E9). */
+  function notesAboutNothing({ state, drawn, screen }: Snapshot, shown: Scene): readonly string[] {
+    const ready = drawn.flatMap((prepared, line) => (prepared.status === 'ready' ? [{ prepared, line }] : []));
+    const unseen = ready.filter(({ line }) => !isInView(shown, line));
+    if (unseen.length === 0 || screen.dragging !== 'nothing') return [];
+    const key = JSON.stringify([state.lines, state.parameters, state.angleUnit, unseen.map(({ line }) => line)]);
+    if (nothingFound.key !== key) nothingFound = { key, why: new Map(unseen.map(({ prepared, line }) => [line, whyNothingDrawn(prepared, state.parameters)])) };
+    const { why } = nothingFound;
+    const isSomewhere = ({ line }: { readonly line: number }): boolean => (why.get(line) ?? null) === null;
+    // Not while the line has a mistake in it: what is drawn then is not what is being typed.
+    const isTypedUnseen = unseen.some((curve) => curve.line === session.typedLine && isSomewhere(curve)) && latest?.typed[state.selectedLine]?.status === 'ready';
+    if (state.window !== null && isTypedUnseen) {
+      session.refitWhileTyping();
+      return [];
+    }
+    const reasons = [...why.values()].filter((reason) => reason !== null);
+    if (unseen.length < ready.length || !unseen.some(isSomewhere)) return reasons;
+    return [state.window === null ? FIT_CANNOT_HELP : OUT_OF_VIEW, ...reasons];
+  }
+
+  const unitsPerPx = (view: Viewport, letter: ReturnType<typeof traceLetter>): number =>
+    (letter === 'y' ? (view.top - view.bottom) / view.heightPx : (view.right - view.left) / view.widthPx);
+
+  const isTurn = (prepared: PreparedLine): boolean => {
+    const range = traceRange(prepared);
+    return range !== null && Number.isInteger((range.to - range.from) / Math.PI);
+  };
+  /** The step for a letter: whole degrees for an angle, whether it is called \u03b8 or t. */
+  const roundStep = (prepared: PreparedLine, unitsAPx: number): number => {
+    const letter = traceLetter(prepared);
+    return letter === null ? unitsAPx : traceStep(unitsAPx, letter === 't' && isTurn(prepared) ? '\u03b8' : letter);
+  };
+
+  /** The value of the dot's letter for the point of its curve nearest a place on the screen, however steep it is there. */
+  function valueNearest(prepared: PreparedLine, at: Place): number | null {
+    if (latest === null) return null;
     const { view, state } = latest;
     const to = mappingOf(view);
     const letter = traceLetter(prepared);
     if (letter === null) return null;
-    if (letter === 'x') return snapToStep(to.plotX(at.x), traceStep((view.right - view.left) / view.widthPx, letter));
-    if (letter === 'y') return snapToStep(to.plotY(at.y), traceStep((view.top - view.bottom) / view.heightPx, letter));
-    const { drawable } = prepared;
-    if (drawable.kind !== 'polar' && drawable.kind !== 'parametric') return null;
-    const { from, to: end } = drawable.range;
-    let best: { readonly value: number; readonly distancePx: number } | null = null;
-    for (let index = 0; index <= NEAREST_SEARCH_STEPS; index += 1) {
-      const value = from + ((end - from) * index) / NEAREST_SEARCH_STEPS;
-      const point = pointAt(prepared, state.parameters, value);
-      if (point === null) continue;
-      const distancePx = Math.hypot(to.x(point.x) - at.x, to.y(point.y) - at.y);
-      if (best === null || distancePx < best.distancePx) best = { value, distancePx };
-    }
-    return best?.value ?? null;
+    const search = letter === 'x' ? { from: to.plotX(at.x - CURVE_REACH_PX), to: to.plotX(at.x + CURVE_REACH_PX) }
+      : letter === 'y' ? { from: to.plotY(at.y + CURVE_REACH_PX), to: to.plotY(at.y - CURVE_REACH_PX) } : { from: -Infinity, to: Infinity };
+    return nearestValue(prepared, state.parameters, at, (point) => ({ x: to.x(point.x), y: to.y(point.y) }), search, roundStep(prepared, unitsPerPx(view, letter)));
   }
 
-  function stopsNow(): readonly number[] {
-    if (latest === null) return [];
-    const prepared = selectedPrepared();
-    return prepared === undefined ? [] : traceStops(prepared, latest.features.byLine[latest.state.selectedLine] ?? null);
+  /** The value a drag to this place means: straight above or beside it for a graph, and the nearest point for the rest. */
+  function valueDraggedTo(prepared: PreparedLine, at: Place, before: number): number | null {
+    if (latest === null) return null;
+    const { view, state } = latest;
+    const to = mappingOf(view);
+    const letter = traceLetter(prepared);
+    if (letter === null) return null;
+    if (letter !== 'x' && letter !== 'y') return valueNearest(prepared, at);
+    const unitsAPx = unitsPerPx(view, letter);
+    const wanted = snapToStep(letter === 'x' ? to.plotX(at.x) : to.plotY(at.y), traceStep(unitsAPx, letter));
+    const value = traceMove(before, wanted, stopsOf(prepared, state.selectedLine), STICK_PX * unitsAPx);
+    return pointAt(prepared, state.parameters, value) === null ? null : value;
   }
+
+  const stopsOf = (prepared: PreparedLine, line: number): readonly number[] =>
+    (latest === null ? [] : traceStops(prepared, latest.state.parameters, latest.features.byLine[line] ?? null));
 
   const curveNear = (at: Place): number | null => {
     if (scene === null || latest === null) return null;
@@ -211,25 +262,25 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
   let startView: Viewport | null = null;
   let pinchStart: { readonly view: Viewport; readonly centre: Place } | null = null;
   let traceBeforeDrag: number | null = null;
+  /** From the finger to the dot it took hold of, so that the dot does not jump. */
+  let grip: Place = { x: 0, y: 0 };
 
   watchGestures(picture, {
     isOnHandle(at) {
       const trace = scene?.trace;
       if (trace === undefined || trace === null || Math.hypot(trace.x - at.x, trace.y - at.y) > HANDLE_REACH_PX) return false;
       traceBeforeDrag = session.screen.traceAt;
+      grip = { x: trace.x - at.x, y: trace.y - at.y };
       closePopup();
       return true;
     },
     dragHandle(at) {
       const prepared = selectedPrepared();
-      if (prepared === undefined || latest === null) return;
-      let value = traceValueAt(prepared, at);
       const before = session.screen.traceAt;
-      if (value === null) return;
-      if (traceLetter(prepared) === 'x' && before !== null) {
-        value = traceMove(before, value, stopsNow(), (STICK_PX * (latest.view.right - latest.view.left)) / latest.view.widthPx);
-      }
-      session.setScreen({ traceAt: value, dragging: 'handle' });
+      if (prepared === undefined || before === null) return;
+      const value = valueDraggedTo(prepared, { x: at.x + grip.x, y: at.y + grip.y }, before);
+      // Over a place with no curve the dot waits where it is.
+      session.setScreen(value === null ? { dragging: 'handle' } : { traceAt: value, dragging: 'handle' });
     },
     cancelHandle() {
       session.setScreen({ traceAt: traceBeforeDrag });
@@ -243,8 +294,12 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
     moveView(acrossPx, downPx) {
       if (startView !== null) setWindow(shifted(startView, acrossPx, downPx), `drag-${gestureCount}`);
     },
+    cancelView() {
+      session.abandonGroup(`drag-${gestureCount}`);
+    },
     startPinch(centre) {
-      pinchStart = latest === null ? null : { view: latest.view, centre };
+      // The view as it is now, which may be newer than the one on the screen.
+      pinchStart = latest === null ? null : { view: model.snapshot().view, centre };
       gestureCount += 1;
       closePopup();
       session.setScreen({ dragging: 'pinch' });
@@ -272,14 +327,15 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
       session.dispatch({ kind: 'select-line', line });
       const prepared = latest.drawn[line];
       if (prepared === undefined) return;
-      let value = traceValueAt(prepared, at);
-      if (value !== null && traceLetter(prepared) === 'x') {
-        const reach = (CURVE_REACH_PX * (latest.view.right - latest.view.left)) / latest.view.widthPx;
-        const target = value;
-        value = traceStops(prepared, latest.features.byLine[line] ?? null).find((stop) => Math.abs(stop - target) <= reach) ?? value;
-      }
+      const { view, state: { parameters } } = latest;
+      const to = mappingOf(view);
+      const stops = stopsOf(prepared, line).map((stop) => {
+        const point = pointAt(prepared, parameters, stop);
+        return { stop, distancePx: point === null ? Infinity : Math.hypot(to.x(point.x) - at.x, to.y(point.y) - at.y) };
+      }).sort((first, second) => first.distancePx - second.distancePx);
+      const value = stops[0] !== undefined && stops[0].distancePx <= CURVE_REACH_PX ? stops[0].stop : valueNearest(prepared, at);
       session.setScreen({ traceAt: value });
-      const reading = value === null || prepared.status !== 'ready' ? null : traceReading(prepared, session.state.parameters, value);
+      const reading = value === null || prepared.status !== 'ready' ? null : traceReading(prepared, parameters, value, latest.features.byLine[line]?.asymptotes);
       if (reading !== null) announce(`Point on the curve ${reading.words}`);
     },
     doubleTap(at) {
@@ -348,15 +404,14 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
     event.preventDefault();
     const { view } = latest;
     // Coarser than a pixel: a key press should be seen to do something.
-    const step = traceStep(((view.right - view.left) / view.widthPx) * 6, letter) * (event.shiftKey ? 10 : 1);
-    const next = traceMove(at, snapToStep(at + direction * step, traceStep(((view.right - view.left) / view.widthPx) * 6, letter)), stopsNow(), 0);
-    session.setScreen({ traceAt: next === at ? at + direction * step : next });
+    const roundTo = roundStep(prepared, unitsPerPx(view, letter) * KEY_STEP_PX);
+    session.setScreen({ traceAt: traceStepped(prepared, latest.state.parameters, at, direction, roundTo * (event.shiftKey ? 10 : 1), roundTo, stopsOf(prepared, latest.state.selectedLine)) });
   });
 
   document.addEventListener('pointerdown', (event) => {
     if (event.target !== picture && !picture.contains(event.target instanceof Node ? event.target : null)) closePopup();
   });
 
-  return { root, topLeft, topRight, bottomRight, render, fit, zoom, words: () => description };
+  return { root, topLeft, topRight, bottomRight, render, fit, zoom, words: () => brief };
 }
 

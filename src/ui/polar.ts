@@ -72,7 +72,7 @@ export function createPolarControls(session: Session): PolarControls {
     setText(play, screen.playAngle === null ? 'Play the curve' : 'Stop');
     negative.checked = !state.hidesNegativeR;
     // Said here as well as on the graph, where there is not always room.
-    const words = 'The dashed part is where r is negative here: the point is on the opposite side.';
+    const words = 'The dashed part is where r is negative: the point is plotted on the opposite side of the pole.';
     const hasNegative = hasNegativeR(curve, state.parameters);
     setHidden(negativeLabel, !hasNegative);
     setHidden(note, !hasNegative || state.hidesNegativeR);

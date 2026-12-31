@@ -137,10 +137,16 @@ function definitionsFrom(statements: readonly (Statement | null)[], unit: AngleU
 export function prepareLines(lines: readonly string[], unit: AngleUnit, parameters: ParameterValues): readonly PreparedLine[] {
   const results = lines.map((line) => (line.trim() === '' ? null : parseStatement(line)));
   const definitions = definitionsFrom(results.map((result) => (result?.ok === true ? result.statement : null)), unit);
+  const namesSoFar = new Set<CurveName>();
   return results.map((result): PreparedLine => {
     if (result === null) return { status: 'empty' };
     if (!result.ok) return { status: 'problem', problem: { message: result.message, range: result.range } };
     const { statement, suggestions } = result;
+    if (statement.kind === 'cartesian' && statement.name !== null) {
+      const { name } = statement;
+      if (namesSoFar.has(name)) return { status: 'problem', problem: { message: `${name} is already defined on another line. Start this one with y = instead.`, range: null } };
+      namesSoFar.add(name);
+    }
     try {
       const drawable = drawableOf(statement, unit, parameters, definitions);
       const typed = expressionsOf(statement);

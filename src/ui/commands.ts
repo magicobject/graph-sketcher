@@ -21,21 +21,26 @@ function toolMessage({ session }: CommandContext, tool: Tool['kind']): string {
   return `This is coming soon: the ${TOOL_NAMES[tool]} tool.`;
 }
 
-/** Carries out a command, and says what happened or why it could not. null means there is nothing to say. */
-export function runCommand(command: Exclude<Command, { kind: 'draw' }>, context: CommandContext): string | null {
+/** What a command said. Only a mistake goes in the red box: the rest is a plain note. */
+export interface Said { readonly text: string; readonly isMistake: boolean }
+export const NOTHING_SAID: Said = { text: '', isMistake: false };
+const note = (text: string): Said => ({ text, isMistake: false });
+
+/** Carries out a command, and says what happened or why it could not. */
+export function runCommand(command: Exclude<Command, { kind: 'draw' }>, context: CommandContext): Said {
   const { session, model } = context;
   switch (command.kind) {
-    case 'use-tool': return toolMessage(context, command.tool.kind);
+    case 'use-tool': return note(toolMessage(context, command.tool.kind));
     case 'fit':
       context.fit();
-      return 'Fitted to the curves.';
+      return note('Fitted to the curves.');
     case 'clear':
       session.dispatch({ kind: 'clear' });
-      return 'Everything is cleared. Undo brings it back.';
+      return note('Everything is cleared. Undo brings it back.');
     case 'set-window':
       session.dispatch({ kind: 'set-window', window: model.windowFor(command.left, command.right) });
-      return null;
-    case 'not-understood': return command.message;
+      return NOTHING_SAID;
+    case 'not-understood': return { text: command.message, isMistake: true };
     default: {
       const unreachable: never = command;
       return unreachable;

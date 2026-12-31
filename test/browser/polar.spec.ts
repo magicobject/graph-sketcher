@@ -26,7 +26,7 @@ test('P2 play draws the curve with a turning ray, showing theta and r as it goes
 test('P3 and journey 6: the inner loop of r = 1 + 2cos theta is dashed, and can be hidden', async ({ page }) => {
   await open(page);
   await boxOf(page).fill(CARDIOID);
-  await expect(page.getByText('The dashed part is where r is negative here: the point is on the opposite side.')).toBeVisible();
+  await expect(page.getByText('The dashed part is where r is negative: the point is plotted on the opposite side of the pole.')).toBeVisible();
   await expect.poll(() => dashed(page)).toBeGreaterThan(0);
   await expectNoViolations(page);
   await page.getByRole('checkbox', { name: 'Show where r is negative' }).uncheck();

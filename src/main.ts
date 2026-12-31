@@ -44,7 +44,7 @@ const context = { session, model, fit: () => graph.fit() };
 const entry = createEntry(context, (words) => announcer.say(words));
 const focusBox = (): void => entry.box.focus();
 const curves = createCurves(session, focusBox);
-const levels = createLevels(session, () => announcer.say(graph.words()));
+const levels = createLevels(session, focusBox);
 const sliders = createSliders(session);
 const point = createPointBox(session);
 const polar = createPolarControls(session);

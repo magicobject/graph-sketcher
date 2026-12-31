@@ -305,7 +305,8 @@ function marks(input: SceneInput, to: Mapping): Marked {
     });
     found.spots.forEach((spot, index) => addSpot(spot, `spot-${line}-${index}`, isSelected));
   });
-  if (!isSketch) features.meetings.forEach((spot, index) => addSpot(spot, `meeting-${index}`, false));
+  const isDotted = (spot: Spot): boolean => dots.some((dot) => Math.hypot(dot.x - to.x(spot.x), dot.y - to.y(spot.y)) < 0.01);
+  if (!isSketch) features.meetings.forEach((spot, index) => isDotted(spot) || addSpot(spot, `meeting-${index}`, false));
 
   input.lines.forEach((prepared, line) => {
     if (prepared.status !== 'ready' || prepared.drawable.kind !== 'point') return;
@@ -342,7 +343,7 @@ export function buildScene(input: SceneInput): Scene {
   const marked = marks(input, to);
   const notes: string[] = [];
 
-  const reading = selected?.status === 'ready' && input.traceAt !== null ? traceReading(selected, parameters, input.traceAt) : null;
+  const reading = selected?.status === 'ready' && input.traceAt !== null ? traceReading(selected, parameters, input.traceAt, input.features.byLine[selectedLine]?.asymptotes) : null;
   const trace = reading === null || input.traceAt === null ? null
     : { x: to.x(reading.x), y: to.y(reading.y), line: selectedLine, at: input.traceAt, words: reading.words };
 
