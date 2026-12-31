@@ -44,3 +44,6 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **`tan x = y^2`** takes about 50 ms to draw, too slow for a smooth drag on a phone.
 - **`x + sin x/x`** is not given the asymptote y = x.
 - **Windows and a project folder with unusual letters:** if the project's own folder path has letters outside the computer's code page (such as Łódź), `rundll32` opens nothing, and `sketch` cannot tell, so it reports no error. Use `--print` and open the address by hand until this is fixed.
+- **To do before Release 1: `tan x` with `x`, in radians on a phone, opens with no labels.** Their meetings near ±7.73 widen the window to about five turns, and the note says that points are not labelled. Under 480 px wide, a meeting outside -π to π should not widen the window of a wave.
+- **To do before Release 1: a quadratic's turning point beyond -10 to 10.** `(x - 12)^2 + 1` opens without its minimum, and nothing says so. Fit should always include the turning point of a quadratic, wherever it is (this extends E9).
+- **Small points on the explore screen:** "Single-key shortcuts" means nothing in Help on a phone. The message for `√(a - 5 - x^2)` could add "when a = 1".
