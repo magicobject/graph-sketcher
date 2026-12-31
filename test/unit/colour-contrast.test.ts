@@ -7,8 +7,8 @@ import { test } from 'node:test';
 const stylesheet = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'styles', 'base.css'), 'utf8');
 const colours = new Map([...stylesheet.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6});/g)].map(([, name = '', hex = '']) => [name, hex]));
 
-function luminance(name: string): number {
-  const hex = colours.get(name);
+function luminance(name: string, palette: ReadonlyMap<string, string> = colours): number {
+  const hex = palette.get(name);
   assert.ok(hex !== undefined, `base.css has no colour --${name}`);
   const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((start) => {
     const channel = parseInt(hex.slice(start, start + 2), 16) / 255;
@@ -17,8 +17,8 @@ function luminance(name: string): number {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
-function contrast(first: string, second: string): number {
-  const [light = 0, dark = 0] = [luminance(first), luminance(second)].sort((a, b) => b - a);
+function contrast(first: string, second: string, palette: ReadonlyMap<string, string> = colours): number {
+  const [light = 0, dark = 0] = [luminance(first, palette), luminance(second, palette)].sort((a, b) => b - a);
   return (light + 0.05) / (dark + 0.05);
 }
 
@@ -54,4 +54,25 @@ test('every figure recorded beside a colour is the one worked out, to one decima
   }
   assert.equal(comments.length, colours.size, 'every colour has a comment');
   assert.deepEqual(withoutFigures.sort(), ['grid', 'line', 'paper']);
+});
+
+// ---------- The colours explore.css adds ----------
+
+const explore = readFileSync(join(import.meta.dirname, '..', '..', 'src', 'styles', 'explore.css'), 'utf8');
+const added = new Map([...colours, ...[...explore.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-f]{6});/g)].map(([, name = '', hex = '']) => [name, hex] as const)]);
+
+test('words about a mistake, and the marked part of a line, can be read', () => {
+  assert.equal(contrast('fault', 'white', added).toFixed(1), '8.2');
+  assert.equal(contrast('fault', 'paper', added).toFixed(1), '7.5');
+  assert.equal(contrast('ink', 'fault-mark', added).toFixed(1), '12.1');
+});
+
+test('labels on a shaded region can be read, whichever curve shades it', () => {
+  const share = 0.16;
+  for (const curve of [1, 2, 3, 4, 5, 6]) {
+    const hex = colours.get(`curve-${curve}`) ?? '';
+    const channels = [1, 3, 5].map((start) => Math.round(parseInt(hex.slice(start, start + 2), 16) * share + 255 * (1 - share)));
+    added.set('shaded', `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`);
+    for (const text of ['ink', 'soft'] as const) assert.ok(contrast(text, 'shaded', added) >= 4.5, `${text} on the shading of curve ${curve}`);
+  }
 });

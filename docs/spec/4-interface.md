@@ -22,7 +22,7 @@ Everything works at 320 pixels wide and at 400% zoom. If the five tabs do not fi
 
 ## 4.2 First visit
 
-Not an empty page. There is a graph already there, one line of help ("Type an equation, or drag the curve"), and under the box a plain choice, **GCSE | A-level | Further**, with six examples to tap for that level. Nothing pops up. There is no tour. The choice stays until a curve is changed; after that the level is on its button.
+Not an empty page. There is a graph already there, one line of help ("Type an equation, or drag the curve"), and under the box a plain choice, **GCSE | A-level | Further**, with six examples to tap for that level. Nothing pops up. There is no tour. While the box still holds the first graph or an example just tapped, going into the box selects it all, so typing replaces it. The choice stays until a curve is changed; after that the level is on its button.
 
 The first graph is `y = 2x + 1` at GCSE, `y = x^2 - 4` at A-level and `r = 1 + cos θ` at Further. A-level is chosen until the student changes it.
 
@@ -54,6 +54,8 @@ Curves, in order. Contrast with white is at least 5.9 for each, and the line sty
 | 6 | `#7a5800` brown | short dashes |
 
 Curves are 3 pixels thick. Because dashes also mean asymptote, asymptotes are thin (1.5 pixels), grey `#4a5568` and always labelled. While a tool is in use, the selected curve is solid whatever its number.
+
+The edge of a region is the exception, because in an exam the line style is the answer: solid for `≤` and `≥`, long dashes for `<` and `>`, whatever its number, on the graph, in the list and in print.
 
 | Other things drawn | Look |
 |---|---|
@@ -91,7 +93,7 @@ While a handle is dragged, its value is shown in a bubble above the finger. A ha
 - **X1** Zero axe-core violations in every tool, with the sheet open and closed, at 320 pixels and desktop.
 - **X2** Everything works by keyboard alone, in a sensible order, with a focus ring that can be seen.
 - **X3** The graph is a labelled picture with a text version: "Graph of y equals x squared minus 4. Crosses the x-axis at -2 and 2. Minimum point (0, -4)." With a tool in use, it adds the result: "Area from 0 to 2π: above 2, below 2, integral 0, total area 4." The facts are also in a table that anyone can open.
-- **X4** Changes are announced politely, only once a drag has stopped for half a second.
+- **X4** Changes are announced politely, and briefly ("Graph of y equals sin x. 5 roots, 5 turning points.": the full version is the picture's name), only once a drag has stopped for half a second.
 - **X5** Handles are sliders to a screen reader: name, value, range. "Right limit, 3". Drawn sliders are unreliable with phone screen readers, so every handle also has a labelled number box in the panel: both limits, the point on the curve, h.
 - **X10** Focus goes: box, curves, tabs, tool, graph, view buttons. Remove buttons say what they remove: "Remove y = sin x".
 - **X6** Colour is never the only signal.
