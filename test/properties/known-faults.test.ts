@@ -24,7 +24,7 @@ function hasSymptom(curve: Expr, symptom: KnownFault['symptom']): boolean {
     }
     case 'root-that-is-not-zero': {
       const f = compile(curve, 'x', {});
-      return features.some((feature) => feature.kind === 'root' && Math.abs(f(feature.x)) > 1);
+      return features.some((feature) => feature.kind === 'root' && Math.abs(f(feature.x)) > 0.5);
     }
     case 'gap-filled-beside-a-constant': {
       const atZero = (expr: Expr): number => {
@@ -41,8 +41,8 @@ function hasSymptom(curve: Expr, symptom: KnownFault['symptom']): boolean {
   }
 }
 
-test('there are 9 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
-  assert.equal(KNOWN_FAULTS.length, 9);
+test('there are 10 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
+  assert.equal(KNOWN_FAULTS.length, 10);
   for (const { typed, symptom } of KNOWN_FAULTS) {
     const result = parseStatement(typed);
     assert.ok(result.ok && result.statement.kind === 'cartesian', `${typed} should be understood`);

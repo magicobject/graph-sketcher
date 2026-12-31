@@ -72,6 +72,13 @@ export const KNOWN_FAULTS: readonly KnownFault[] = [
       + 'Found with PROPERTY_SEED=1021.',
   },
   {
+    input: 'tan(log(2, power(divide(cot((-1.5)), asec(x)), 2)))',
+    typed: 'tan(log_2((cot(-1.5)/sec^-1 x)^2))',
+    symptom: 'root-that-is-not-zero',
+    reason: 'The same fault again, beside x = 1: at x = 1.0000000000000002 a root is reported where f is -0.71. '
+      + 'Found with PROPERTY_SEED=40019.',
+  },
+  {
     input: 'divide(pi, subtract(f(acosech(x)), add(x, divide(divide(x, x), subtract(2, 4)))))',
     typed: 'x/x + f(1/x)',
     symptom: 'gap-filled-beside-a-constant',
