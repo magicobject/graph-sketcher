@@ -434,10 +434,11 @@ for (const [width, height] of [[320, 568], [844, 390]] as const) {
       await visit(page);
       await boxOf(page).tap();
       await tapKeys(page, 'x', 'x squared', 'x squared', 'Done');
-      await expectAddress(page, /line=x\^2\^2/);
+      // A power of a power is bracketed, so that it is not read as x to the power of 2 squared.
+      await expectAddress(page, /line=\(x\^2\)\^2/);
       const address = page.url();
       await visit(page, address);
-      await expect(pictureOf(page)).toHaveAccessibleName(/x to the power/);
+      await expect(pictureOf(page)).toHaveAccessibleName(/x squared close bracket squared/);
       await visit(page, `${APP_PATH}#v=1&line=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E&level=%3Cscript%3E&window=1,1,1,1`);
       await expect(graphOf(page)).toBeVisible();
       await expect(page.locator('img[src="x"]')).toHaveCount(0);
@@ -922,5 +923,340 @@ test.describe('round two', () => {
     await box.tap();
     await expect(boxOf(page)).toBeInViewport({ ratio: 1 });
     await expect(key(page, 'Done')).toBeInViewport({ ratio: 0.99 });
+  });
+});
+
+// ---------- The keypad fixes before Release 1 ----------
+
+const overflowRound = (page: Page): Promise<readonly number[]> => page.evaluate(() => {
+  const [panel, pad] = [document.querySelector('.panel'), document.querySelector('.keypad')];
+  return panel === null || pad === null ? [] : [panel.scrollHeight - panel.clientHeight, pad.scrollWidth - pad.clientWidth];
+});
+
+/** Two thumbs: the second lands before the first has lifted, and both then lift. */
+async function twoThumbs(page: Page, first: string, second: string): Promise<void> {
+  const touch = await fingers(page);
+  const [one, two] = [{ ...(await middleOf(key(page, first))), id: 1 }, { ...(await middleOf(key(page, second))), id: 2 }];
+  await touch('touchStart', [one]);
+  await touch('touchStart', [one, two]);
+  await touch('touchEnd', []);
+}
+
+async function typeAt(page: Page): Promise<void> {
+  if (await peekBox(page).isVisible()) await peekBox(page).tap();
+  else await boxOf(page).tap();
+}
+
+test.describe('keypad fixes', () => {
+  test.use({ viewport: { width: 390, height: 844 }, ...PHONE });
+  test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== 'pixel-7', 'one run'));
+
+  const CIRCLE = linkTo(['x^2 + y^2 = 1']);
+
+  test('two thumbs are both heard where the page scrolls', async ({ page }) => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await visit(page, linkTo(['x']));
+    await expect(app(page)).toHaveAttribute('data-layout', 'page');
+    await typeAt(page);
+    await key(page, 'right').tap();
+    await key(page, '1').scrollIntoViewIfNeeded();
+    await twoThumbs(page, '1', '2');
+    await expect(boxOf(page)).toHaveValue('x12');
+    await page.waitForTimeout(300);
+    await expect(boxOf(page)).toHaveValue('x12');
+  });
+
+  test('a scroll that starts on a key scrolls the page and types nothing', async ({ page }) => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await visit(page, linkTo(['x']));
+    await typeAt(page);
+    await key(page, '1').scrollIntoViewIfNeeded();
+    const before = await page.evaluate(() => scrollY);
+    const touch = await fingers(page);
+    const from = { ...(await middleOf(key(page, '1'))), id: 1 };
+    await touch('touchStart', [from]);
+    for (let move = 1; move <= 8; move += 1) await touch('touchMove', [{ ...from, y: from.y + move * 15 }]);
+    await touch('touchEnd', []);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(before);
+    await page.waitForTimeout(300);
+    await expect(boxOf(page)).toHaveValue('x');
+  });
+
+  test('on its side an offer leaves nothing to scroll round the keys, and two thumbs are heard', async ({ page }) => {
+    for (const [width, height] of [[844, 390], [667, 375]] as const) {
+      await page.setViewportSize({ width, height });
+      await visit(page, linkTo(['1/2x']));
+      await boxOf(page).tap();
+      await key(page, 'right').tap();
+      await expect(page.locator('.suggestions button')).toBeVisible();
+      await expect.poll(() => overflowRound(page)).toEqual([0, 0]);
+      // And the offer is not cut off.
+      expect(await page.locator('.entry').evaluate((entry) => entry.scrollHeight - entry.clientHeight)).toBeLessThanOrEqual(0);
+      await twoThumbs(page, '3', '4');
+      await expect(boxOf(page)).toHaveValue('1/2x34');
+    }
+  });
+
+  test('at 320 with large text the keys do not scroll sideways', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    for (const size of ['150%', '200%']) {
+      await visit(page, linkTo(['x']));
+      await page.evaluate((wanted) => (document.documentElement.style.fontSize = wanted), size);
+      await expect(app(page)).toHaveAttribute('data-layout', 'page');
+      await boxOf(page).tap();
+      for (const next of ['functions', 'letters']) {
+        expect((await overflowRound(page))[1], size).toBe(0);
+        await key(page, next).tap();
+      }
+      expect((await overflowRound(page))[1], size).toBe(0);
+    }
+  });
+
+  test('the set-out line is there from 680 pixels high, with fractions full size, and empty for an empty box', async ({ page }) => {
+    const asRead = page.locator('.as-read');
+    await page.setViewportSize({ width: 390, height: 680 });
+    await visit(page, linkTo(['1/x']));
+    await typeAt(page);
+    await expect(asRead).toBeVisible();
+    expect((await boxAround(asRead.locator('mfrac'))).height).toBeGreaterThan(25);
+    await page.setViewportSize({ width: 390, height: 679 });
+    await expect(asRead).toBeHidden();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(asRead).toBeVisible();
+    await key(page, 'right').tap();
+    for (let presses = 0; presses < 3; presses += 1) await key(page, 'delete').tap();
+    await expect(boxOf(page)).toHaveValue('');
+    await expect(asRead.locator('math')).toHaveCount(0);
+  });
+
+  test('a wide tablet, which lists the curve beside the keys, does not set it out a second time', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 1000 });
+    await visit(page, linkTo(['x^2']));
+    await boxOf(page).tap();
+    await expect(keys(page)).toBeVisible();
+    await expect(page.locator('.as-read')).toBeHidden();
+  });
+
+  test('Share from Peek after a drag gives the graph as it is', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
+    await visit(page, CIRCLE);
+    await dragGraph(page);
+    const before = await placeOfCircle(page);
+    await menuButton(page).tap();
+    await page.getByRole('button', { name: 'Share' }).tap();
+    const shared = await page.evaluate(() => navigator.clipboard.readText());
+    await visit(page, shared);
+    expectSamePlace(await placeOfCircle(page), before);
+  });
+
+  test('the address follows a phone turned on its side', async ({ page }) => {
+    await visit(page, CIRCLE);
+    await dragGraph(page);
+    await page.waitForTimeout(800);
+    const upright = page.url();
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(app(page)).toHaveAttribute('data-layout', 'side');
+    const turned = await placeOfCircle(page);
+    await expect.poll(() => page.url()).not.toBe(upright);
+    await reload(page);
+    expectSamePlace(await placeOfCircle(page), turned);
+  });
+
+  test('a new address closes the keypad itself, not only what shows of it', async ({ page }) => {
+    await visit(page, CIRCLE);
+    await peekBox(page).tap();
+    await expect(keys(page)).toBeVisible();
+    await page.evaluate(() => (location.hash = '#v=1&line=x%5E3'));
+    await expect(page.locator('.keypad')).toHaveAttribute('hidden', '');
+    await expect(page.locator('.swap-keyboard')).toHaveAttribute('hidden', '');
+  });
+
+  test('delete held with a mouse repeats, stops when let go, and a click deletes one', async ({ page }) => {
+    await visit(page, linkTo(['x']));
+    await peekBox(page).tap();
+    await key(page, 'right').tap();
+    for (let presses = 0; presses < 20; presses += 1) await key(page, '7').tap();
+    const at = await middleOf(key(page, 'delete'));
+    const length = async (): Promise<number> => (await boxOf(page).inputValue()).length;
+    await page.mouse.click(at.x, at.y);
+    await page.waitForTimeout(600);
+    expect(await length()).toBe(20);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.waitForTimeout(800);
+    await page.mouse.up();
+    const stopped = await length();
+    expect(stopped).toBeLessThan(18);
+    await page.waitForTimeout(400);
+    expect(await length()).toBe(stopped);
+  });
+
+  test('on its side the whole Menu is on the screen', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await visit(page, CIRCLE);
+    await menuButton(page).tap();
+    const list = page.locator('.menu-list');
+    await expect(list).toBeVisible();
+    expect(await list.evaluate((found) => found.scrollHeight - found.clientHeight)).toBe(0);
+    await expect(page.getByRole('button', { name: 'Help' })).toBeInViewport({ ratio: 1 });
+    await expectNoViolations(page);
+  });
+
+  test('Help with a finger names each key\'s page, with at least among them', async ({ page }) => {
+    await visit(page);
+    await menuButton(page).tap();
+    await page.getByRole('button', { name: 'Help' }).tap();
+    const help = page.getByRole('dialog', { name: 'Help' });
+    for (const words of ['/ on the 123 page', 'for, <, >, \u2264 and \u2265 on the abc page']) await expect(help).toContainText(words);
+  });
+});
+
+// ---------- The second round on the keypad fixes ----------
+
+test.describe('keys that stay still, and fingers that are not typing', () => {
+  test.use({ viewport: { width: 390, height: 844 }, ...PHONE });
+  test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== 'pixel-7', 'one run'));
+
+  const placeOf = async (page: Page, name: string): Promise<readonly number[]> => {
+    const { x, y } = await boxAround(key(page, name));
+    return [x, y];
+  };
+
+  for (const [width, height] of [[1024, 768], [1180, 820], [1024, 600], [932, 430], [844, 390], [667, 375]] as const) {
+    test('at ' + width + ' by ' + height + ' the keys and the box do not move for a message or an offer', async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      for (const [link, names, shown] of [[['x'], ['right', 'plus'], '.problem'], [['1/2x'], ['right'], '.suggestions button']] as const) {
+        await visit(page, linkTo(link));
+        await boxOf(page).tap();
+        await expect(keys(page)).toBeVisible();
+        const before = [await boxAround(boxOf(page)), await placeOf(page, 'x'), await placeOf(page, '7')];
+        await tapKeys(page, ...names);
+        await expect(page.locator(shown)).toBeVisible();
+        await expect(page.locator(shown)).toBeInViewport({ ratio: 1 });
+        expect([await boxAround(boxOf(page)), await placeOf(page, 'x'), await placeOf(page, '7')]).toEqual(before);
+        // It covers no key.
+        const [message, pad] = [await boxAround(page.locator(shown)), await boxAround(keys(page))];
+        expect(message.x >= pad.x + pad.width || message.y >= pad.y + pad.height || message.y + message.height <= pad.y).toBe(true);
+        await expectNoViolations(page);
+      }
+    });
+  }
+
+  test('room is made under a new slider, and none is kept while typing', async ({ page }) => {
+    const room = () => page.locator('.panel').evaluate((panel) => {
+      panel.style.setProperty('--tail', '300px');
+      const after = getComputedStyle(panel, '::after');
+      return after.content === 'none' ? 0 : parseFloat(after.height);
+    });
+    for (const [width, height] of [[390, 844], [844, 390]] as const) {
+      await page.setViewportSize({ width, height });
+      await visit(page, linkTo(['x']));
+      expect(await room()).toBe(300);
+      await typeAt(page);
+      await expect(keys(page)).toBeVisible();
+      expect(await room()).toBe(0);
+    }
+  });
+
+  /** A page that scrolls, with the keys up and "x" in the box. */
+  async function typingWherePageScrolls(page: Page): Promise<void> {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await visit(page, linkTo(['x']));
+    await expect(app(page)).toHaveAttribute('data-layout', 'page');
+    await typeAt(page);
+    await key(page, 'right').tap();
+    await key(page, '1').scrollIntoViewIfNeeded();
+  }
+
+  test('of two thumbs where the page scrolls, the one that landed first is typed first', async ({ page }) => {
+    await typingWherePageScrolls(page);
+    const touch = await fingers(page);
+    const [one, two] = [{ ...(await middleOf(key(page, '1'))), id: 1 }, { ...(await middleOf(key(page, '2'))), id: 2 }];
+    await touch('touchStart', [one]);
+    await touch('touchStart', [one, two]);
+    await expect(boxOf(page)).toHaveValue('x');
+    // The second lifts while the first is still down.
+    await touch('touchEnd', [two]);
+    await expect(boxOf(page)).toHaveValue('x12');
+    await touch('touchEnd', []);
+    await page.waitForTimeout(300);
+    await expect(boxOf(page)).toHaveValue('x12');
+  });
+
+  test('when the browser takes one finger, neither is typed', async ({ page }) => {
+    await typingWherePageScrolls(page);
+    await page.evaluate(() => document.addEventListener('pointerdown', (event) => (document.body.dataset.lastFinger = String(event.pointerId)), { capture: true }));
+    const touch = await fingers(page);
+    const [one, two] = [{ ...(await middleOf(key(page, '1'))), id: 1 }, { ...(await middleOf(key(page, '2'))), id: 2 }];
+    await touch('touchStart', [one]);
+    await touch('touchStart', [one, two]);
+    // A browser may say so of one finger before the other: the other was part of the same movement.
+    const second = Number(await page.locator('body').getAttribute('data-last-finger'));
+    await key(page, '2').dispatchEvent('pointercancel', { pointerId: second, bubbles: true });
+    await touch('touchEnd', []);
+    await page.waitForTimeout(300);
+    await expect(boxOf(page)).toHaveValue('x');
+  });
+
+  for (const [doing, firstStep, secondStep] of [['a pinch', -12, 12], ['a two-finger scroll', 15, 15]] as const) {
+    test(doing + ' on the keys types nothing', async ({ page }) => {
+      await typingWherePageScrolls(page);
+      const touch = await fingers(page);
+      const [one, two] = [{ ...(await middleOf(key(page, '1'))), id: 1 }, { ...(await middleOf(key(page, '3'))), id: 2 }];
+      await touch('touchStart', [one]);
+      await touch('touchStart', [one, two]);
+      for (let move = 1; move <= 8; move += 1) {
+        const moved = (finger: typeof one, step: number) => (doing === 'a pinch' ? { ...finger, x: finger.x + move * step } : { ...finger, y: finger.y + move * step });
+        await touch('touchMove', [moved(one, firstStep), moved(two, secondStep)]);
+      }
+      await touch('touchEnd', []);
+      await page.waitForTimeout(300);
+      await expect(boxOf(page)).toHaveValue('x');
+    });
+  }
+
+  for (const [how, far] of [['just over the edge', 6], ['well away sideways', 90]] as const) {
+    test('a finger that slides ' + how + ' of its key types nothing where the page scrolls', async ({ page }) => {
+      await typingWherePageScrolls(page);
+      const around = await boxAround(key(page, '1'));
+      const from = { x: around.x + around.width - 2, y: around.y + around.height / 2, id: 1 };
+      const touch = await fingers(page);
+      await touch('touchStart', [from]);
+      for (let move = 1; move <= 3; move += 1) await touch('touchMove', [{ ...from, x: from.x + (far * move) / 3 }]);
+      await touch('touchEnd', []);
+      await page.waitForTimeout(300);
+      await expect(boxOf(page)).toHaveValue('x');
+    });
+  }
+
+  test('a held delete where the page scrolls repeats, and lifting the finger deletes nothing more', async ({ page }) => {
+    await page.setViewportSize({ width: 568, height: 320 });
+    await visit(page, linkTo(['x+1+2+3+4+5+6+7+8+9+x+1+2+3+4+5+6+7+8+9']));
+    await typeAt(page);
+    await key(page, 'right').tap();
+    const length = (await boxOf(page).inputValue()).length;
+    // Counts what is typed from the moment the finger lifts.
+    await page.evaluate(() => {
+      let isLifted = false;
+      document.addEventListener('pointerup', () => (isLifted = true), { capture: true });
+      document.addEventListener('input', () => {
+        if (isLifted) document.body.dataset.typedAfter = String(Number(document.body.dataset.typedAfter ?? 0) + 1);
+      }, { capture: true });
+    });
+    await key(page, 'delete').scrollIntoViewIfNeeded();
+    const touch = await fingers(page);
+    await touch('touchStart', [{ ...(await middleOf(key(page, 'delete'))), id: 1 }]);
+    await expect.poll(async () => (await boxOf(page).inputValue()).length).toBeLessThan(length - 2);
+    await touch('touchEnd', []);
+    await page.waitForTimeout(300);
+    await expect(page.locator('body')).not.toHaveAttribute('data-typed-after');
+  });
+
+  test('the Help on touch says how sin squared x is typed', async ({ page }) => {
+    await visit(page);
+    await menuButton(page).tap();
+    await page.getByRole('button', { name: 'Help' }).tap();
+    await expect(page.getByRole('dialog')).toContainText('sin, then x');
   });
 });
