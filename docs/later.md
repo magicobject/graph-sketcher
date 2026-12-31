@@ -19,6 +19,7 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **Missing heights of 0 shown as tiny numbers:** `1/tan x` on 0 to π leaves out 3.7e-16, not 0. Write such an end with `recogniseExact`, which gives 0.
 - **`x + 0^(x^2)`** has one odd value, at 0, that nothing looks for, so it is wrongly called one-to-one. Nobody is likely to type it.
 - **Inverses where x is written twice**, such as `e^x/(1 + e^x)`, `x^2/(x^2 + 1)`, `x√x` and `(e^x - e^-x)/2`: a student can find these by hand, and the app says it can't give a formula.
+- **Curves that swing faster and faster towards an edge**, such as `ln(sin(ln x))` near 0 or `cot(ln(6 - x))` near 6, are given a few false features there: turning points with no height, holes called minima, or a root where the curve jumps. Found by the property tests; the exact inputs are in `test/properties/known-faults.ts`. A first step is never to return a feature whose height is not a number.
 - **Curves that say "can't tell" for their values or pieces:** those that creep, such as `1/ln x`, `(x - 1)/ln x`, `e^(1/ln x)`, `log_x 2` and `tan^-1(ln x)` on a range that reaches 0; and, in degrees only, `sec x + tan x`, `cosec x + cot x` and `ln(sec x + tan x)`, which radians does answer.
 - **Quadratics with an awkward completed square**, such as `x^2 + x/7` and `0.3x^2 + 0.7x`, get no inverse formula. The exact fraction (49/120, say) is already worked out and could be written.
 - **Finding the pieces of a curve with many breaks is slow:** about 60 ms for `tan x`.
