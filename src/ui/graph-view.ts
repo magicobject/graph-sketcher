@@ -159,8 +159,11 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
     const words = wanted.join(' ');
     if (notes.getAttribute('data-shown') === words) return false;
     notes.setAttribute('data-shown', words);
+    const hadFocus = notes.contains(document.activeElement);
     notes.replaceChildren(...wanted.map((message) => element('p', { class: 'note' }, message === OUT_OF_VIEW
       ? [`${message} `, button('Fit', fit, { 'aria-label': 'Fit the curve in view' })] : [message])));
+    // The Fit button goes with its note, and the keyboard would be left nowhere.
+    if (hadFocus) root.focus();
     if (words !== '') announce(words);
     return true;
   }

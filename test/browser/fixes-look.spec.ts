@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { boxAround, boxOf, curveList, expect, expectNoViolations, graphOf, linkTo, onGraph, open, test, type Box } from './app.ts';
 
-const NOTE = 'Some points are not labelled. Zoom in, or open Key features.';
+const NOTE = 'Some points are not labelled. Tap a dot to see what it is, or zoom in.';
 
 const doubleText = (page: Page) => page.evaluate(() => {
   document.documentElement.style.fontSize = '200%';
@@ -199,14 +199,15 @@ test('Undo with nothing to undo does not look like a part of the graph', async (
   expect(await undo.evaluate((found) => getComputedStyle(found).borderTopStyle)).toBe('solid');
 });
 
-test('Help starts with how to type maths', async ({ page }) => {
+test('Help starts with how to type maths', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 600 });
   await open(page);
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('button', { name: 'Help' }).click();
   const help = page.getByRole('dialog', { name: 'Help' });
   await expect(help.getByRole('heading', { name: 'Help' })).toBeInViewport();
-  await expect(help.getByRole('table')).toHaveCount(3);
+  // No table of keys where there is only a finger to use.
+  await expect(help.getByRole('table')).toHaveCount(testInfo.project.name === 'desktop' ? 3 : 2);
   await expect(help.getByRole('table').first()).toHaveAccessibleName('Typing maths');
   await expect(help.getByRole('row', { name: 'Fractions 1/(x - 1)' })).toBeInViewport();
   await expect(help.getByRole('row', { name: 'Part of a curve x^2 for 0 <= x < 3' })).toHaveCount(1);

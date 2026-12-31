@@ -19,6 +19,8 @@ export interface LabelRequest {
   readonly mayCoverGuides?: boolean;
   /** True for words that go on top of a place, such as the equation of a region: no gap and no thin line. */
   readonly isCentred?: boolean;
+  /** True for a label that is never left out, such as the coordinates of the dot: with no room it goes on a white plate. */
+  readonly isAlwaysShown?: boolean;
 }
 
 export interface PlacedLabel {
@@ -27,6 +29,8 @@ export interface PlacedLabel {
   readonly rect: Rect;
   /** The thin line back to the point, when the label had to move away. */
   readonly leader: readonly [Place, Place] | null;
+  /** True when it lies over the curves, on a white plate. */
+  readonly hasPlate: boolean;
 }
 
 export interface Obstacles {
@@ -34,7 +38,9 @@ export interface Obstacles {
   readonly curves: Crossings;
   /** Asymptotes: a thin line crosses one only when there is no other room, and a label only where its request allows. */
   readonly asymptotes: Crossings;
-  /** Buttons and dots: not crossed either. */
+  /** Buttons and notes on the graph, which would hide a label. */
+  readonly buttons: readonly Rect[];
+  /** Dots and the letters of a sketch: only a plate may cover them. */
   readonly rects: readonly Rect[];
   /** The numbers on the axes: crossed only when there is nowhere else, and the number then has to go. */
   readonly numbers: readonly Rect[];
@@ -62,7 +68,10 @@ const NARROW_SCREEN_PX = 600;
 const DOT_EDGE_PX = 6;
 /** Clear space kept between a thin line and a label. */
 const LEADER_CLEARANCE_PX = 2;
-const LEVEL_GAP_PX = 5;
+/** From the level of a point to the edge of a label beside it. The last lets one fit between a curve and an axis close by. */
+const LEVEL_GAPS_PX = [5, 0, -3];
+/** From the middle of a point to a white plate above or below it: next to the dot, then further, to be clear of a button. */
+const PLATE_DISTANCES_PX = [14, 28, 42, 56, 70];
 /** A label this near a point that has none may be moved to make room. */
 const MOVABLE_WITHIN_PX = 40;
 /** After the eight sides: above and below, slid along so that this share of the label is to the left. */
@@ -187,7 +196,7 @@ function rectsAround(anchor: Place, side: Side, distance: number, width: number,
   return [
     ...ORDER[side].map((tried) => rectAt(anchor, tried, distance, width, height)),
     // Just above or below the level of the point, clear of an axis it stands on.
-    ...[-1, 1].flatMap((across) => [-1, 1].map((down) => ({ left: anchor.x + across * distance - (across < 0 ? width : 0), top: anchor.y + down * LEVEL_GAP_PX - (down < 0 ? height : 0), width, height }))),
+    ...[-1, 1].flatMap((across) => LEVEL_GAPS_PX.flatMap((gap) => [-1, 1].map((down) => ({ left: anchor.x + across * distance - (across < 0 ? width : 0), top: anchor.y + down * gap - (down < 0 ? height : 0), width, height })))),
     ...SLIDES.map(({ down, share }) => ({ left: anchor.x - width * share, top: anchor.y + down * distance - (down < 0 ? height : 0), width, height })),
   ];
 }
@@ -217,7 +226,7 @@ export function placeLabels(requests: readonly LabelRequest[], obstacles: Obstac
   const isLeaderClear = (anchor: Place, end: Place, lengthPx: number, { solid, leaderCrossesAsymptotes }: Attempt): boolean => {
     const from = { x: anchor.x + ((end.x - anchor.x) * DOT_EDGE_PX) / lengthPx, y: anchor.y + ((end.y - anchor.y) * DOT_EDGE_PX) / lengthPx };
     return !solid.some((other) => !contains(other, anchor) && segmentCrosses(from, end, other))
-      && !placed.some(({ rect, leader }) => segmentCrosses(from, end, grown(rect, LEADER_CLEARANCE_PX))
+      && !placed.some(({ rect, leader }) => contains(rect, anchor) || segmentCrosses(from, end, grown(rect, LEADER_CLEARANCE_PX))
         || (leader !== null && segmentsCross({ from, to: end }, { from: leader[0], to: leader[1] })))
       && !obstacles.curves.withSegment(from, end) && (leaderCrossesAsymptotes || !obstacles.asymptotes.withSegment(from, end));
   };
@@ -229,7 +238,7 @@ export function placeLabels(requests: readonly LabelRequest[], obstacles: Obstac
       for (const { text, width } of widths) {
         for (const anchor of request.anchors) {
           const rect = { left: anchor.x - width / 2, top: anchor.y - size.height / 2, width, height: size.height };
-          if (isFree(rect, attempt)) return { id: request.id, text, rect, leader: null };
+          if (isFree(rect, attempt)) return { id: request.id, text, rect, leader: null, hasPlate: false };
         }
       }
       return null;
@@ -243,8 +252,8 @@ export function placeLabels(requests: readonly LabelRequest[], obstacles: Obstac
               if (!isFree(rect, attempt)) continue;
               const end = nearestOf(rect, anchor);
               const lengthPx = Math.hypot(end.x - anchor.x, end.y - anchor.y);
-              if (lengthPx <= LEADER_AFTER_PX) return { id: request.id, text, rect, leader: null };
-              if (isLeaderClear(anchor, end, lengthPx, attempt)) return { id: request.id, text, rect, leader: [anchor, end] };
+              if (lengthPx <= LEADER_AFTER_PX) return { id: request.id, text, rect, leader: null, hasPlate: false };
+              if (isLeaderClear(anchor, end, lengthPx, attempt)) return { id: request.id, text, rect, leader: [anchor, end], hasPlate: false };
             }
           }
         }
@@ -253,11 +262,12 @@ export function placeLabels(requests: readonly LabelRequest[], obstacles: Obstac
     return null;
   };
 
+  const solidRects = [...obstacles.buttons, ...obstacles.rects];
   const attempts: readonly Attempt[] = [
-    { solid: [...obstacles.rects, ...obstacles.numbers], leaderCrossesAsymptotes: false, coversGuides: false },
-    { solid: obstacles.rects, leaderCrossesAsymptotes: false, coversGuides: false },
-    { solid: obstacles.rects, leaderCrossesAsymptotes: true, coversGuides: false },
-    { solid: obstacles.rects, leaderCrossesAsymptotes: true, coversGuides: true },
+    { solid: [...solidRects, ...obstacles.numbers], leaderCrossesAsymptotes: false, coversGuides: false },
+    { solid: solidRects, leaderCrossesAsymptotes: false, coversGuides: false },
+    { solid: solidRects, leaderCrossesAsymptotes: true, coversGuides: false },
+    { solid: solidRects, leaderCrossesAsymptotes: true, coversGuides: true },
   ];
   const findAny = (request: LabelRequest): PlacedLabel | null => {
     for (const attempt of attempts) {
@@ -265,7 +275,25 @@ export function placeLabels(requests: readonly LabelRequest[], obstacles: Obstac
       const found = find(request, attempt);
       if (found !== null) return found;
     }
-    return null;
+    return request.isAlwaysShown === true ? onPlate(request) : null;
+  };
+
+  /** For the label placed first. Over the curves, with its shortest words: above the point, or below it at the top edge, and never under a button. */
+  const onPlate = (request: LabelRequest): PlacedLabel | null => {
+    const [anchor] = request.anchors;
+    const text = request.texts.at(-1);
+    if (anchor === undefined || text === undefined || !contains({ left: 0, top: 0, width: widthPx, height: heightPx }, anchor)) return null;
+    const width = size.width(text);
+    const { height } = size;
+    const inside = (left: number): number => Math.max(EDGE_PX, Math.min(left, widthPx - EDGE_PX - width));
+    const rects = PLATE_DISTANCES_PX.flatMap((distance) => [anchor.y - distance - height, anchor.y + distance]
+      .flatMap((top) => [0.5, 0.25, 0.75, 0, 1].map((share): Rect => ({ left: inside(anchor.x - width * share), top, width, height }))))
+      .filter(({ top }) => top >= EDGE_PX && top + height <= heightPx - EDGE_PX);
+    const isClearOf = (solid: readonly Rect[]) => (rect: Rect): boolean => !solid.some((other) => rectsOverlap(rect, other));
+    const rect = rects.find(isClearOf([...solidRects, ...obstacles.numbers])) ?? rects.find(isClearOf(solidRects)) ?? rects.find(isClearOf(obstacles.buttons)) ?? rects[0];
+    if (rect === undefined) return null;
+    const end = nearestOf(rect, anchor);
+    return { id: request.id, text, rect, leader: Math.hypot(end.x - anchor.x, end.y - anchor.y) > LEADER_AFTER_PX ? [anchor, end] : null, hasPlate: true };
   };
 
   /** Where one label nearby can go somewhere else and so make room, both are placed. */
@@ -275,7 +303,7 @@ export function placeLabels(requests: readonly LabelRequest[], obstacles: Obstac
     if (anchor === undefined) return null;
     for (const neighbour of before.filter(({ rect }) => contains(grown(rect, MOVABLE_WITHIN_PX), anchor))) {
       const itsRequest = requests.find(({ id }) => id === neighbour.id);
-      if (itsRequest === undefined) continue;
+      if (itsRequest === undefined || itsRequest.isAlwaysShown === true) continue;
       placed = before.filter((label) => label !== neighbour);
       const found = findAny(request);
       if (found !== null) {

@@ -77,6 +77,9 @@ export const NEGATIVE_R_NOTE = 'r is negative here: the point is on the opposite
 /** At least this far apart, so that the numbers on the axes never crowd. */
 const X_MARK_GAP_PX = 64;
 const Y_MARK_GAP_PX = 44;
+const CLOSER_GAP_SHARE = 0.55;
+/** An axis with one number on it has no scale. */
+const LEAST_NUMBERS = 2;
 const POLAR_RING_GAP_PX = 44;
 const RAY_STEP = Math.PI / 6;
 
@@ -134,8 +137,10 @@ interface AxisText {
   /** Its point on the axis; null for the letters x and y. */
   readonly point: Place | null;
   readonly places: readonly TickText[];
-  /** The letters of a sketch are always there; a number with no clear place is left out. */
+  /** The letters of a sketch are always there; a number with no clear place is left out, but for the last two on its axis. */
   readonly isAlwaysShown: boolean;
+  /** The axis it is a number on; null for letters, and for the 0 that both axes share. */
+  readonly axis: 'x' | 'y' | null;
 }
 
 interface AxisParts {
@@ -146,13 +151,28 @@ interface AxisParts {
   readonly lines: readonly Rect[];
 }
 
+/** 0 is written once, where the axes cross. */
+const isNumbered = (tick: Tick): boolean => Math.abs(tick.value) > 1e-12;
+
 function axisParts(input: SceneInput, to: Mapping, isPolar: boolean): AxisParts {
   const { view, fontPx, isSketch } = input;
   const { widthPx, heightPx } = view;
-  const xTicks = isSketch ? [] : axisTicks(view.left, view.right, widthPx, xStyle(input.lines, input.angleUnit, input.parameters), X_MARK_GAP_PX);
-  const yTicks = isSketch ? [] : axisTicks(view.bottom, view.top, heightPx, 'decimal', Y_MARK_GAP_PX);
   const originX = to.x(0);
   const originY = to.y(0);
+  /** Marks at the usual gap, or closer together where the buttons leave room for fewer than two numbers. */
+  const marksWithRoom = (marksAt: (gapPx: number) => readonly Tick[], usualGapPx: number, placeOf: (tick: Tick) => Place): readonly Tick[] => {
+    const hasRoom = (tick: Tick): boolean => {
+      const { x, y } = placeOf(tick);
+      return isNumbered(tick) && x > fontPx && x < widthPx - fontPx && y > fontPx && y < heightPx - fontPx
+        && !input.reserved.some((button) => rectsOverlap(button, { left: x - fontPx, top: y - fontPx, width: 2 * fontPx, height: 2 * fontPx }));
+    };
+    const usual = marksAt(usualGapPx);
+    return usual.filter(hasRoom).length >= LEAST_NUMBERS ? usual : marksAt(usualGapPx * CLOSER_GAP_SHARE);
+  };
+  const xTicks = isSketch ? [] : marksWithRoom((gapPx) => axisTicks(view.left, view.right, widthPx, xStyle(input.lines, input.angleUnit, input.parameters), gapPx), X_MARK_GAP_PX,
+    (tick) => ({ x: to.x(tick.value), y: Math.max(fontPx, Math.min(originY + fontPx, heightPx - fontPx)) }));
+  const yTicks = isSketch ? [] : marksWithRoom((gapPx) => axisTicks(view.bottom, view.top, heightPx, 'decimal', gapPx), Y_MARK_GAP_PX,
+    (tick) => ({ x: Math.max(fontPx, Math.min(originX - fontPx, widthPx - fontPx)), y: to.y(tick.value) }));
   const grid = isPolar ? '' : [
     ...xTicks.map((tick) => segment(to.x(tick.value), 0, to.x(tick.value), heightPx)),
     ...yTicks.map((tick) => segment(0, to.y(tick.value), widthPx, to.y(tick.value))),
@@ -170,22 +190,21 @@ function axisParts(input: SceneInput, to: Mapping, isPolar: boolean): AxisParts 
   const labelY = Math.max(fontPx, Math.min(below, heightPx - 6));
   const isPinnedLeft = originX < 3 * fontPx;
   const labelX = Math.max(6, Math.min(isPinnedLeft ? originX + 7 : originX - 7, widthPx - 6));
-  const isShown = (tick: Tick): boolean => Math.abs(tick.value) > 1e-12;
   const texts: AxisText[] = [
-    ...xTicks.filter(isShown).map((tick): AxisText => {
+    ...xTicks.filter(isNumbered).map((tick): AxisText => {
       const text: TickText = { x: to.x(tick.value), y: labelY, text: inRealMinus(tick.label), anchor: 'middle' };
-      return { point: { x: text.x, y: originY }, places: [text, ...(labelY === below ? [{ ...text, y: above }] : [])], isAlwaysShown: false };
+      return { point: { x: text.x, y: originY }, places: [text, ...(labelY === below ? [{ ...text, y: above }] : [])], isAlwaysShown: false, axis: 'x' };
     }).filter(({ point }) => point !== null && point.x > 12 && point.x < widthPx - 12),
-    ...yTicks.filter(isShown).map((tick): AxisText => {
+    ...yTicks.filter(isNumbered).map((tick): AxisText => {
       const text: TickText = { x: labelX, y: to.y(tick.value) + fontPx * 0.33, text: inRealMinus(tick.label), anchor: isPinnedLeft ? 'start' : 'end' };
       const otherSide = labelX === originX - 7 ? [{ ...text, x: originX + 7, anchor: 'start' as const }] : [];
-      return { point: { x: originX, y: to.y(tick.value) }, places: [text, ...otherSide], isAlwaysShown: false };
+      return { point: { x: originX, y: to.y(tick.value) }, places: [text, ...otherSide], isAlwaysShown: false, axis: 'y' };
     }).filter(({ places }) => places.every((place) => place.y > fontPx && place.y < heightPx - 4)),
   ];
   if (hasXAxis && hasYAxis) {
     const text = isSketch ? 'O' : '0';
     texts.push({
-      point: { x: originX, y: originY }, isAlwaysShown: isSketch,
+      point: { x: originX, y: originY }, isAlwaysShown: isSketch, axis: null,
       places: [
         { x: originX - 7, y: below, text, anchor: 'end' }, { x: originX + 7, y: below, text, anchor: 'start' },
         { x: originX - 7, y: above, text, anchor: 'end' }, { x: originX + 7, y: above, text, anchor: 'start' },
@@ -195,8 +214,8 @@ function axisParts(input: SceneInput, to: Mapping, isPolar: boolean): AxisParts 
   if (isSketch) {
     const nameX = { x: widthPx - 8, y: originY + fontPx + 6, text: 'x', anchor: 'end' as const };
     const nameY = { x: originX + 10, y: fontPx, text: 'y', anchor: 'start' as const };
-    if (hasXAxis) texts.push({ point: null, places: [nameX, { ...nameX, y: originY - 10 }], isAlwaysShown: true });
-    if (hasYAxis) texts.push({ point: null, places: [nameY, { ...nameY, x: originX - 10, anchor: 'end' }], isAlwaysShown: true });
+    if (hasXAxis) texts.push({ point: null, places: [nameX, { ...nameX, y: originY - 10 }], isAlwaysShown: true, axis: null });
+    if (hasYAxis) texts.push({ point: null, places: [nameY, { ...nameY, x: originX - 10, anchor: 'end' }], isAlwaysShown: true, axis: null });
   }
   const axisLines: Rect[] = [];
   if (hasXAxis) axisLines.push({ left: 0, top: originY - 2, width: widthPx, height: 4 });
@@ -461,6 +480,12 @@ function equationRequests(input: SceneInput, to: Mapping, outlines: Scene['outli
 /** Closer than this, a number and a dot are at the same point of the axis. */
 const SAME_POINT_PX = 1.5;
 
+/** A number or letter by an axis, and which of its places it was given. */
+interface ChosenText { readonly from: AxisText; readonly text: TickText }
+
+const numbersOn = (axis: 'x' | 'y', chosen: readonly ChosenText[]): number => chosen.filter(({ from }) => from.axis === axis).length;
+
+
 export function buildScene(input: SceneInput): Scene {
   const { view, lines, selectedLine, fontPx, textWidth, parameters } = input;
   const to = mappingOf(view);
@@ -491,7 +516,7 @@ export function buildScene(input: SceneInput): Scene {
 
   const requests: { request: LabelRequest; line: number | null; kind: SceneLabel['kind'] }[] = [];
   if (trace !== null && reading !== null) {
-    requests.push({ request: { id: 'trace', anchors: [{ x: trace.x, y: trace.y }], texts: reading.labels, side: 'above-right', isImportant: true }, line: selectedLine, kind: 'trace' });
+    requests.push({ request: { id: 'trace', anchors: [{ x: trace.x, y: trace.y }], texts: reading.labels, side: 'above-right', isImportant: true, isAlwaysShown: true }, line: selectedLine, kind: 'trace' });
   }
   requests.push(...marked.requests);
   const negative = drawn.map((curve) => curve.negativeMiddle).find((place) => place !== null) ?? null;
@@ -507,47 +532,70 @@ export function buildScene(input: SceneInput): Scene {
   const dotBoxes = marked.dots.map((dot) => ({ left: dot.x - 5, top: dot.y - 5, width: 10, height: 10 }));
   if (trace !== null) dotBoxes.push({ left: trace.x - 11, top: trace.y - 11, width: 22, height: 22 });
 
-  // A number is left out where a label already gives its point. Otherwise it goes on whichever side of the axis is clear.
   const boxOf = (text: TickText): Rect => tickBox(text, fontPx, textWidth);
-  const chooseTicks = (texts: readonly AxisText[], labels: readonly PlacedLabel[]): readonly TickText[] => {
-    const chosen: TickText[] = [];
-    for (const text of texts) {
-      const isClear = (place: TickText): boolean => {
-        const box = boxOf(place);
-        return !curveCrossings.withRect(box) && !asymptoteCrossings.withRect(box) && ![...input.reserved, ...dotBoxes, ...chosen.map(boxOf)].some((other) => rectsOverlap(box, other))
-          && !labels.some(({ rect, leader }) => rectsOverlap(box, rect) || (leader !== null && segmentCrosses(...leader, box)));
-      };
-      const place = text.places.find(isClear) ?? (text.isAlwaysShown ? text.places[0] : undefined);
-      if (place !== undefined) chosen.push({ ...place, x: round(place.x), y: round(place.y) });
+  const spotRequests = marked.requests.filter(({ kind }) => kind === 'feature').map(({ request }) => request);
+  const [originX, originY] = [to.x(0), to.y(0)];
+  const fromOriginPx = ({ point }: AxisText): number => (point === null ? 0 : Math.hypot(point.x - originX, point.y - originY));
+
+  /**
+   * A number is left out where a label already gives its point. Otherwise it goes on whichever side of the axis is
+   * clear. An axis left with fewer than two is given those nearest to 0, over a curve or beside a label if need be.
+   */
+  const chooseTicks = (labels: readonly PlacedLabel[], labelled: readonly LabelRequest[]): readonly ChosenText[] => {
+    const chosen: ChosenText[] = [];
+    const isClear = (place: TickText): boolean => {
+      const box = boxOf(place);
+      return ![...input.reserved, ...dotBoxes, ...chosen.map(({ text }) => boxOf(text))].some((other) => rectsOverlap(box, other))
+        && !labels.some(({ rect, leader }) => rectsOverlap(box, rect) || (leader !== null && segmentCrosses(...leader, box)));
+    };
+    const isClearOfCurves = (place: TickText): boolean => !curveCrossings.withRect(boxOf(place)) && !asymptoteCrossings.withRect(boxOf(place));
+    const isLabelled = ({ point, isAlwaysShown }: AxisText): boolean => point !== null && !isAlwaysShown
+      && labelled.some(({ anchors }) => anchors.some((anchor) => Math.hypot(anchor.x - point.x, anchor.y - point.y) < SAME_POINT_PX));
+    const add = (from: AxisText, place: TickText | undefined): void => {
+      if (place !== undefined) chosen.push({ from, text: { ...place, x: round(place.x), y: round(place.y) } });
+    };
+    for (const from of axis.texts.filter((text) => !isLabelled(text))) {
+      add(from, from.places.find((place) => isClearOfCurves(place) && isClear(place)) ?? (from.isAlwaysShown ? from.places[0] : undefined));
+    }
+    for (const name of ['x', 'y'] as const) {
+      const others = axis.texts.filter((text) => text.axis === name && !chosen.some(({ from }) => from === text)).sort((first, second) => fromOriginPx(first) - fromOriginPx(second));
+      for (const from of others) {
+        if (numbersOn(name, chosen) < LEAST_NUMBERS) add(from, from.places.find(isClear));
+      }
     }
     return chosen;
   };
-  const spotRequests = marked.requests.filter(({ kind }) => kind === 'feature').map(({ request }) => request);
-  const isLabelled = ({ point, isAlwaysShown }: AxisText, requested: readonly LabelRequest[]): boolean => point !== null && !isAlwaysShown
-    && requested.some(({ anchors }) => anchors.some((anchor) => Math.hypot(anchor.x - point.x, anchor.y - point.y) < SAME_POINT_PX));
-  const axisTexts = chooseTicks(axis.texts.filter((text) => !isLabelled(text, spotRequests)), []);
-  const solid = [...input.reserved, ...dotBoxes];
-  // The names of the axes stay where they are. A number may make way for a label, and so may the O of a sketch.
-  const placeAll = (mayMoveO: boolean): readonly PlacedLabel[] => {
-    const isFixed = ({ text }: TickText): boolean => text === 'x' || text === 'y' || (text === 'O' && !mayMoveO);
+
+  /** The names of the axes stay where they are. A number may make way for a label, and so may the O of a sketch, unless it is kept. */
+  const placeAll = (around: readonly ChosenText[], kept: (text: ChosenText) => boolean): readonly PlacedLabel[] => {
+    const isFixed = (chosen: ChosenText): boolean => chosen.text.text === 'x' || chosen.text.text === 'y' || kept(chosen);
     return placeLabels(
       requests.map(({ request }) => request),
-      { curves: curveCrossings, asymptotes: asymptoteCrossings, rects: [...solid, ...axisTexts.filter(isFixed).map(boxOf)], numbers: axisTexts.filter((text) => !isFixed(text)).map(boxOf), axes: axis.lines },
+      {
+        curves: curveCrossings, asymptotes: asymptoteCrossings, axes: axis.lines, buttons: input.reserved,
+        rects: [...dotBoxes, ...around.filter(isFixed).map(({ text }) => boxOf(text))],
+        numbers: around.filter((text) => !isFixed(text)).map(({ text }) => boxOf(text)),
+      },
       { width: textWidth, height: Math.ceil(fontPx * 1.25) },
       view.widthPx, view.heightPx,
     );
   };
   // Once more round the labels: one may have needed the room, and one that had no room leaves its number showing.
-  const ticksAround = (labels: readonly PlacedLabel[]): readonly TickText[] => {
+  const ticksAround = (labels: readonly PlacedLabel[]): readonly ChosenText[] => {
     const ids = new Set(labels.map((label) => label.id));
-    return chooseTicks(axis.texts.filter((text) => !isLabelled(text, spotRequests.filter(({ id }) => ids.has(id)))), labels);
+    return chooseTicks(labels, spotRequests.filter(({ id }) => ids.has(id)));
   };
-  let placed = placeAll(true);
-  let tickTexts = ticksAround(placed);
-  // O found nowhere to go, so the labels go round it instead.
-  if (tickTexts.some((text) => text.text === 'O' && placed.some(({ rect, leader }) => rectsOverlap(boxOf(text), rect) || (leader !== null && segmentCrosses(...leader, boxOf(text)))))) {
-    placed = placeAll(false);
-    tickTexts = ticksAround(placed);
+  const ticksAlone = chooseTicks([], spotRequests);
+  let placed = placeAll(ticksAlone, () => false);
+  let ticks = ticksAround(placed);
+  const hasLostO = ticks.some(({ text }) => text.text === 'O' && placed.some(({ rect, leader }) => rectsOverlap(boxOf(text), rect) || (leader !== null && segmentCrosses(...leader, boxOf(text)))));
+  const shortAxes = input.isSketch ? [] : (['x', 'y'] as const).filter((name) => numbersOn(name, ticks) < Math.min(LEAST_NUMBERS, numbersOn(name, ticksAlone)));
+  // O, or the last two numbers on an axis, found nowhere to go, so the labels go round them instead.
+  if (hasLostO || shortAxes.length > 0) {
+    const keptNumbers = new Set(shortAxes.flatMap((name) => ticksAlone.filter(({ from }) => from.axis === name)
+      .sort((first, second) => fromOriginPx(first.from) - fromOriginPx(second.from)).slice(0, LEAST_NUMBERS)));
+    placed = placeAll(ticksAlone, (chosen) => (hasLostO && chosen.text.text === 'O') || keptNumbers.has(chosen));
+    ticks = ticksAround(placed);
   }
   const placedIds = new Set(placed.map((label) => label.id));
   const byId = new Map(requests.map((entry) => [entry.request.id, entry]));
@@ -557,7 +605,7 @@ export function buildScene(input: SceneInput): Scene {
     widthPx: view.widthPx, heightPx: view.heightPx,
     grid: input.isSketch ? '' : axis.grid,
     polarGrid: polar?.grid ?? null,
-    axes: axis.axes, arrows: axis.arrows, tickTexts,
+    axes: axis.axes, arrows: axis.arrows, tickTexts: ticks.map(({ text }) => text),
     regions: drawn.flatMap((curve) => curve.regions),
     asymptotes: marked.asymptotes, curves, dots: marked.dots, labels, trace, ray,
     details: marked.details, outlines, notes,
