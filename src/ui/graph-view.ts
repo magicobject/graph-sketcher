@@ -32,11 +32,13 @@ export interface GraphView {
   render(snapshot: Snapshot): void;
   fit(): void;
   zoom(factor: number): void;
+  /** Whether some points had no room for their labels. */
+  hasUnlabelledPoints(): boolean;
   /** The text version of what is on the graph now. */
   words(): string;
 }
 
-function measurer(fontPx: number, family: string): (text: string) => number {
+export function measurer(fontPx: number, family: string): (text: string) => number {
   const context = document.createElement('canvas').getContext('2d');
   if (context === null) return (text) => text.length * fontPx * 0.52 + 6;
   context.font = `600 ${fontPx}px ${family}`;
@@ -76,7 +78,7 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
 
   const reservedRects = (): readonly Rect[] => {
     const origin = root.getBoundingClientRect();
-    return [topLeft, topRight, bottomRight, notes].flatMap((group): readonly Rect[] => {
+    return [topLeft, topRight, bottomRight, notes].flatMap((group) => [...group.children]).flatMap((group): readonly Rect[] => {
       const box = group.getBoundingClientRect();
       return box.width === 0 ? [] : [{ left: box.left - origin.left, top: box.top - origin.top, width: box.width, height: box.height }];
     });
@@ -357,6 +359,6 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
     if (event.target !== picture && !picture.contains(event.target instanceof Node ? event.target : null)) closePopup();
   });
 
-  return { root, topLeft, topRight, bottomRight, render, fit, zoom, words: () => description };
+  return { root, topLeft, topRight, bottomRight, render, fit, zoom, hasUnlabelledPoints: () => scene?.hasUnlabelledPoints ?? false, words: () => description };
 }
 

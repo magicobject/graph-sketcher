@@ -8,7 +8,7 @@ import { createEntry } from './ui/entry.ts';
 import { createFacts } from './ui/facts.ts';
 import { createGraphView } from './ui/graph-view.ts';
 import { createHelp } from './ui/help.ts';
-import { createLevels } from './ui/levels.ts';
+import { createLevels, isChoosingLevel } from './ui/levels.ts';
 import { addressOf, createLinkWriter, openAddress } from './ui/link.ts';
 import { createMenu } from './ui/menu.ts';
 import { Model, type Snapshot } from './ui/model.ts';
@@ -98,7 +98,7 @@ const menu = createMenu([
   { name: 'Share', run: () => void share() },
   { name: 'Print', run: () => printing.print('graph') },
   { name: 'Print blank axes', run: () => printing.print('blank') },
-  { name: 'Keys and commands', run: () => help.open() },
+  { name: 'Help', run: () => help.open() },
 ]);
 
 const zoomOutButton = button('\u2212', () => graph.zoom(1 / ZOOM_STEP), { class: 'wide-only', 'aria-label': 'Zoom out' });
@@ -109,35 +109,59 @@ const sketchSwitch = button('Sketch style', () => {
   session.dispatch({ kind: 'set-sketch-style', isOn: !session.state.sketchStyle });
 }, { role: 'switch', 'aria-checked': 'false' });
 
-graph.topLeft.append(angleSwitch);
-graph.topRight.append(undoButton, redoButton, menu.root);
-graph.bottomRight.append(zoomOutButton, zoomInButton, fitButton, sketchSwitch);
+// Beside the buttons where there is room, and straight under the graph on a narrow screen, where it would hide the curve.
+const unlabelledNote = (className: string): HTMLElement => element('p', { class: `unlabelled ${className}` }, ['Some points are not labelled. Zoom in, or open Key features.']);
+const unlabelledNotes = [unlabelledNote('card wide-only'), unlabelledNote('narrow-only')] as const;
+
+// One row that wraps, so that no button ever covers another (spec 4.6, X8).
+graph.topRight.append(angleSwitch, undoButton, redoButton, menu.root);
+graph.bottomRight.append(unlabelledNotes[0], zoomOutButton, zoomInButton, fitButton, sketchSwitch);
 graph.root.append(toast);
 
 // ---------- The page ----------
 
 const panel = element('div', { class: 'panel' }, [
+  unlabelledNotes[1],
   element('header', { class: 'panel-header' }, [element('h1', { class: 'app-name' }, ['Graph sketcher']), levels.toggle]),
   entry.root,
   curves.root,
+  // WP13: the "Tools" tabs go here, straight under "Add a curve", and the panel of the tool in use after the level
+  // choice. In release 1 only Explore exists, so no tabs.
   levels.root,
   sliders.root,
   point.root,
   polar.root,
-  // WP13: the "Tools" tabs and the panel of the tool in use go here. In release 1 only Explore exists, so no tabs.
   facts.root,
 ]);
 
 // WP14: on a narrow screen the sheet takes the panel's parts and the keypad opens with the box. Mount them here,
 // from ui/sheet.ts and ui/keypad.ts; `entry.box` is the box the keypad types into.
-document.body.append(element('main', { class: 'app' }, [panel, graph.root]), announcer.root, help.root, printing.root);
+const app = element('main', { class: 'app' }, [panel, graph.root]);
+document.body.append(app, announcer.root, help.root, printing.root);
 
 // ---------- Drawing ----------
 
 // The first drawing comes from the size observer below, once the graph's size is known.
 let isFirstRender = true;
+for (const note of unlabelledNotes) note.hidden = true;
+
+/** False while the graph has no size yet. */
+function measureGraph(): boolean {
+  const widthPx = graph.root.clientWidth;
+  const heightPx = graph.root.clientHeight;
+  if (widthPx === 0 || heightPx === 0) return false;
+  model.setSize({ widthPx, heightPx });
+  return true;
+}
 
 function render(): void {
+  // While there are examples to choose from, a narrow screen gives them some of the graph's room. This comes first, so
+  // that a new curve is fitted to the height the graph will have.
+  const isChoosing = isChoosingLevel(session.state);
+  if (app.classList.contains('choosing-level') !== isChoosing) {
+    app.classList.toggle('choosing-level', isChoosing);
+    measureGraph();
+  }
   const snapshot: Snapshot = model.snapshot();
   const { state, drawn, screen } = snapshot;
   const hasTrig = drawn.some((line) => line.status === 'ready' && line.hasSettableTrig);
@@ -153,6 +177,11 @@ function render(): void {
   point.update(snapshot);
   polar.update(snapshot);
   graph.render(snapshot);
+  if (screen.dragging === 'nothing' && unlabelledNotes[0].hidden === graph.hasUnlabelledPoints()) {
+    for (const note of unlabelledNotes) setHidden(note, !graph.hasUnlabelledPoints());
+    // The note takes room on the graph, so the labels are placed again.
+    redraw();
+  }
   facts.update(snapshot);
   if (screen.dragging === 'nothing' && screen.playAngle === null) {
     // Nothing is announced about the graph that was there when the page opened.
@@ -166,13 +195,13 @@ session.subscribe(() => {
   redraw();
 });
 
-new ResizeObserver(() => {
-  const widthPx = graph.root.clientWidth;
-  const heightPx = graph.root.clientHeight;
-  if (widthPx === 0 || heightPx === 0) return;
-  model.setSize({ widthPx, heightPx });
-  redraw();
-}).observe(graph.root);
+// The buttons too: they grow with the text, and the labels must then be measured and placed again.
+const sizes = new ResizeObserver(() => {
+  if (measureGraph()) redraw();
+});
+sizes.observe(graph.root);
+sizes.observe(graph.topRight);
+sizes.observe(graph.bottomRight);
 
 addEventListener('hashchange', () => {
   const next = openAddress(location.hash);

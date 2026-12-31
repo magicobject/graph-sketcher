@@ -17,7 +17,7 @@ test('C1 slash goes to the box from anywhere, and ? lists the commands and keys'
   await expect(boxOf(page)).toHaveValue('y = x^2 - 4');
   await graphOf(page).focus();
   await page.keyboard.press('?');
-  const help = page.getByRole('dialog', { name: 'Keys and commands' });
+  const help = page.getByRole('dialog', { name: 'Help' });
   await expect(help).toBeVisible();
   await expect(help).toContainText('window -5 to 5');
   await expectNoViolations(page);
@@ -30,7 +30,7 @@ test('C1 slash goes to the box from anywhere, and ? lists the commands and keys'
   await expect(help).toBeHidden();
   // The list is still in the menu.
   await page.getByRole('button', { name: 'Menu' }).click();
-  await page.getByRole('button', { name: 'Keys and commands' }).click();
+  await page.getByRole('button', { name: 'Help' }).click();
   await expect(help).toBeVisible();
 });
 
