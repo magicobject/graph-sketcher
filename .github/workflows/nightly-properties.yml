@@ -1,0 +1,53 @@
+# Every night, runs the property tests on expressions they have not met before. It reports and never blocks: about one
+# night in six finds a far-fetched curve (delivered/WP15a.md), so it writes on one issue and does not fail.
+name: nightly properties
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: nightly-properties
+
+jobs:
+  properties:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # No npm ci: these tests need no packages, so no one else's code runs beside the permission to write issues.
+      - name: Choose tonight's expressions
+        run: |
+          ls test/properties/*.test.ts
+          echo "PROPERTY_SEED=$(date -u +%Y%m%d)" >> "$GITHUB_ENV"
+      - name: Run the property tests
+        id: properties
+        continue-on-error: true
+        # A test that hangs is a finding too, so it stops in time to be reported.
+        timeout-minutes: 5
+        run: node --test "test/properties/*.test.ts"
+      - name: Say so on the issue
+        if: steps.properties.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ADDRESS: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: Nightly property tests found something
+        run: |
+          words="The property tests failed with PROPERTY_SEED=$PROPERTY_SEED. See $RUN_ADDRESS. To run it again: PROPERTY_SEED=$PROPERTY_SEED node --test \"test/properties/*.test.ts\". Then list the input in known-faults.ts, cure the fault, or cure the test."
+          number=$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$words"
+          else
+            gh issue create --title "$TITLE" --body "$words"
+          fi
