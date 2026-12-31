@@ -25,12 +25,12 @@ input.equation-box[type="text"] { min-height: 3.25rem; padding: 0.625rem 0.8125r
 .suggestions:empty { display: none; }
 .typed { font-weight: 600; overflow-wrap: anywhere; }
 
-math { font-size: 1.1875rem; }
+math { font-size: 1.1875rem; white-space: nowrap; }
 
 .curves { display: flex; flex-direction: column; gap: 0.5rem; }
 .curve-list { display: flex; flex-direction: column; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 .curve-list:empty { display: none; }
-.curve-row { display: flex; align-items: stretch; background: var(--white); border: 1px solid var(--line); border-left: 5px solid; border-radius: 0.625rem; }
+.curve-row { position: relative; display: flex; align-items: stretch; background: var(--white); border: 1px solid var(--line); border-left: 5px solid; border-radius: 0.625rem; }
 .curve-row.selected { border-top: 2px solid var(--navy); border-right: 2px solid var(--navy); border-bottom: 2px solid var(--navy); border-left-width: 8px; }
 .curve-row.curve-1 { border-left-color: var(--curve-1); }
 .curve-row.curve-2 { border-left-color: var(--curve-2); }
@@ -39,17 +39,20 @@ math { font-size: 1.1875rem; }
 .curve-row.curve-5 { border-left-color: var(--curve-5); }
 .curve-row.curve-6 { border-left-color: var(--curve-6); }
 .curve-row button { border: 0; background: none; color: var(--ink); }
-.curve-row button.choose, .curve-row button.choose[aria-pressed="true"] { flex: 1; display: flex; align-items: center; gap: 0.625rem; min-width: 0; padding: 0.375rem 0.625rem; text-align: left; color: var(--ink); background: none; }
-.curve-row .choose math { min-width: 0; overflow-x: auto; overflow-y: hidden; }
-.curve-row .tick-mark { margin-left: auto; font-weight: 700; color: var(--navy); }
-.curve-row button.remove { flex: none; font-size: 1.375rem; line-height: 1; color: var(--soft); }
-.swatch { flex: none; width: 30px; height: 6px; }
+.curve-row button.choose, .curve-row button.choose[aria-pressed="true"] { flex: 1; min-width: 0; padding: 0.375rem 0.625rem; text-align: left; line-height: 1.75; color: var(--ink); background: none; }
+/* The tick floats at the right, with room beside it for the remove button. Maths that does not fit beside them drops
+   to the next line, where it has the whole width. */
+.curve-row .tick-mark { float: right; width: calc(1.25rem + 44px - 0.625rem); min-height: 1px; margin-left: 0.25rem; font-weight: 700; color: var(--navy); }
+.curve-row .choose math { display: inline math; vertical-align: middle; }
+.curve-row .still-showing { margin-right: 0.375rem; }
+.typed-equation { overflow-wrap: anywhere; }
+.curve-row button.remove { position: absolute; top: 0; right: 0; width: var(--touch); height: 2.875rem; padding: 0; font-size: 1.375rem; line-height: 1; color: var(--soft); }
+.swatch { width: 30px; height: 6px; margin-right: 0.625rem; vertical-align: middle; }
 button.add-curve { align-self: flex-start; padding-inline: 0.25rem; font-weight: 600; color: var(--navy); background: none; border-color: transparent; }
 
-.segmented { display: flex; flex-wrap: wrap; border: 1px solid var(--soft); border-radius: 0.625rem; background: var(--white); }
-.segmented button { flex: 1 1 auto; border: 0; border-radius: 0; }
-.segmented button:first-child { border-radius: 0.5625rem 0 0 0.5625rem; }
-.segmented button:last-child { border-radius: 0 0.5625rem 0.5625rem 0; }
+/* Each choice has its own corners, so they look right when large text wraps them onto two rows. */
+.segmented { display: flex; flex-wrap: wrap; gap: 2px; padding: 1px; border: 1px solid var(--soft); border-radius: 0.625rem; background: var(--white); }
+.segmented button { flex: 1 1 auto; border: 0; border-radius: 0.5rem; }
 
 .levels { display: flex; flex-direction: column; gap: 0.5rem; }
 .examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(8.5rem, 100%), 1fr)); gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
@@ -87,8 +90,8 @@ svg.graph { font-family: "Source Sans 3", "Segoe UI", system-ui, sans-serif; fon
 svg.graph path, svg.graph circle, svg.graph line { vector-effect: non-scaling-stroke; }
 svg.graph .grid { fill: none; stroke: var(--grid); stroke-width: 1; }
 svg.graph .axis, svg.graph .arrow { fill: none; stroke: var(--ink); stroke-width: 1.5; }
-svg.graph .tick { font-size: 0.9375rem; fill: var(--soft); paint-order: stroke; stroke: var(--white); stroke-width: 4px; stroke-linejoin: round; }
-svg.graph.sketch .tick { fill: var(--ink); font-size: 1.0625rem; font-style: italic; }
+svg.graph .tick { font-size: 0.9375em; fill: var(--soft); paint-order: stroke; stroke: var(--white); stroke-width: 4px; stroke-linejoin: round; }
+svg.graph.sketch .tick { fill: var(--ink); font-size: 1.0625em; font-style: italic; }
 svg.graph .asymptote { fill: none; stroke: var(--asymptote); stroke-width: 1.5; stroke-dasharray: 9 6; }
 svg.graph .ray { fill: none; stroke: var(--soft); stroke-width: 1.5; }
 svg.graph .curve, .swatch .curve { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
@@ -102,7 +105,10 @@ svg.graph .curve, .swatch .curve { fill: none; stroke-width: 3; stroke-linejoin:
 .swatch .curve.curve-3 { stroke-dasharray: 9 4 1 4; }
 .swatch .curve.curve-5 { stroke-dasharray: 9 4 1 4 1 4; }
 svg.graph .curve.negative-r { stroke-dasharray: 5 7; }
-svg.graph .curve.boundary-strict { stroke-dasharray: 9 7; }
+/* The edge of a region: its line style is the answer, whatever its number (spec 4.4). */
+.curve.curve.boundary { stroke-dasharray: none; }
+.curve.curve.boundary-strict { stroke-dasharray: 12 7; }
+.swatch .curve.curve.boundary-strict { stroke-dasharray: 9 7; }
 svg.graph .region { fill-opacity: 0.16; stroke: none; }
 .region.curve-1, .dot.curve-1, .trace.curve-1 { fill: var(--curve-1); }
 .region.curve-2, .dot.curve-2, .trace.curve-2 { fill: var(--curve-2); }
@@ -131,8 +137,13 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
 .graph-buttons { position: absolute; display: flex; flex-wrap: wrap; gap: 0.5rem; z-index: 2; }
 .graph-buttons button { box-shadow: 0 2px 6px rgb(15 36 64 / 13%); }
 .graph-buttons.top-left { top: 0.75rem; left: 0.75rem; }
-.graph-buttons.top-right { top: 0.75rem; right: 0.75rem; justify-content: flex-end; z-index: 4; }
-.graph-buttons.bottom-right { bottom: 0.75rem; right: 0.75rem; justify-content: flex-end; max-width: calc(100% - 1.5rem); }
+/* Both rows cross the whole graph and wrap; the graph can still be touched between the buttons. */
+.graph-buttons.top-right { top: 0.75rem; left: 0.75rem; right: 0.75rem; justify-content: flex-end; align-items: flex-start; z-index: 4; pointer-events: none; }
+.graph-buttons.bottom-right { bottom: 0.75rem; left: 0.75rem; right: 0.75rem; justify-content: flex-end; align-items: flex-end; pointer-events: none; }
+.graph-buttons > :not(.unlabelled) { pointer-events: auto; }
+.graph-buttons .angle-switch { margin-right: auto; }
+.unlabelled { font-size: 0.875rem; line-height: 1.3; color: var(--soft); }
+.graph-buttons .unlabelled { flex: 1 1 10rem; max-width: 25rem; width: fit-content; margin-right: auto; }
 .angle-switch button { box-shadow: none; }
 .angle-switch { box-shadow: 0 2px 6px rgb(15 36 64 / 13%); }
 
@@ -142,7 +153,7 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
 .toast { position: absolute; left: 50%; bottom: 4.5rem; transform: translateX(-50%); width: max-content; max-width: calc(100% - 1.5rem); border-color: var(--navy); box-shadow: 0 4px 14px rgb(15 36 64 / 22%); z-index: 3; }
 
 .menu { position: relative; }
-.menu-list { position: absolute; top: calc(100% + 0.25rem); right: 0; display: flex; flex-direction: column; width: max-content; margin: 0; padding: 0.25rem; list-style: none; box-shadow: 0 6px 18px rgb(15 36 64 / 22%); max-height: 70vh; overflow-y: auto; }
+.menu-list { position: absolute; top: calc(100% + 0.25rem); right: 0; display: flex; flex-direction: column; width: max-content; margin: 0; padding: 0.25rem; list-style: none; box-shadow: 0 6px 18px rgb(15 36 64 / 22%); max-height: 70dvh; overflow-y: auto; }
 .menu-list li button { width: 100%; border: 0; box-shadow: none; text-align: left; }
 .menu-list li button:hover { background: var(--dim); }
 
@@ -153,7 +164,7 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
 .help caption { text-align: left; font-weight: 700; color: var(--navy); padding-bottom: 0.25rem; }
 .help th, .help td { padding: 0.25rem 0.5rem 0.25rem 0; text-align: left; vertical-align: top; border-top: 1px solid var(--line); }
 .help th { font-weight: 600; }
-.help kbd { font: inherit; }
+.help kbd { font: inherit; font-weight: 600; }
 
 /* ---------- Wide and narrow ---------- */
 
@@ -163,17 +174,23 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
 
 @media (max-width: 899px) {
   .wide-only { display: none; }
-  .graph-area { flex: none; height: 58dvh; min-height: 18rem; }
-  .graph-buttons.top-left, .graph-buttons.top-right { top: 0.5rem; }
-  .graph-buttons.top-left { left: 0.5rem; }
-  .graph-buttons.top-right { right: 0.5rem; gap: 0.375rem; }
-  .graph-buttons.bottom-right { bottom: 0.5rem; right: 0.5rem; }
+  .app { --graph-height: max(58dvh, 18rem); }
+  /* The examples show under the graph without scrolling, until a curve is changed (spec 4.2). */
+  .app.choosing-level { --graph-height: max(45dvh, 18rem); }
+  .graph-area { flex: none; height: var(--graph-height); }
+  .graph-buttons.top-left { top: 0.5rem; left: 0.5rem; }
+  .graph-buttons.top-right { top: 0.5rem; left: 0.5rem; right: 0.5rem; gap: 0.375rem; }
+  .graph-buttons.bottom-right { bottom: 0.5rem; left: 0.5rem; right: 0.5rem; }
   .graph-buttons button { padding-inline: 0.625rem; }
   .angle-switch button { padding-inline: 0.5rem; font-size: 0.875rem; }
   .graph-notes { left: 0.5rem; }
   .panel { padding: 0.75rem; }
   /* The menu stays inside the graph, which hides what spills out of it. */
-  .menu-list { max-height: calc(58dvh - 5rem); min-height: 11rem; }
+  .menu-list { max-height: calc(var(--graph-height) - 5.5rem); }
+}
+
+@media (min-width: 600px) and (max-width: 899px) {
+  .examples { grid-template-columns: repeat(3, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -187,8 +204,11 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
 @media print {
   @page { margin: 12mm; }
   body > :not(.print-page) { display: none !important; }
-  .print-page { display: block; }
-  .print-equations { font-size: 1.125rem; margin-bottom: 4mm; }
-  .print-page svg.graph { width: 100%; height: auto; max-height: 240mm; }
+  /* Sizes on paper do not follow the text size of the screen. */
+  .print-equations { display: flex; flex-wrap: wrap; gap: 2mm 10mm; font-size: 15pt; margin-bottom: 5mm; }
+  .print-equations .swatch { width: 14mm; height: 2.8mm; margin-right: 3mm; }
+  .print-page { height: 100vh; display: flex; flex-direction: column; }
+  .print-picture { flex: 1 1 0; min-height: 0; }
+  .print-page svg.graph { display: block; max-width: 100%; max-height: 100%; margin: 0 auto; font-size: 21px; }
   .print-page * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

@@ -7,6 +7,7 @@ import { NO_FEATURES, searchForFeatures, type FeatureSearch, type FeatureSet } f
 import { fittedView, resized, viewOfWindow, type Size } from '../draw/fit.ts';
 import { prepareLines, type PreparedLine } from '../draw/prepare.ts';
 import { scan } from '../draw/scan.ts';
+import { fittedClearOfButtons } from '../draw/strips.ts';
 import type { ScreenState, Session } from './session.ts';
 
 /** Features may follow the curve by up to 100 milliseconds (spec 4.8). */
@@ -113,7 +114,7 @@ export class Model {
       const view = viewOfWindow(chosen, drawn, size);
       return size.widthPx === this.#size.widthPx && size.heightPx === this.#size.heightPx ? view : resized(view, this.#size);
     }
-    if (this.#fit?.key !== curvesKey) this.#fit = { key: curvesKey, view: fittedView(drawn, parameters, angleUnit, this.#size) };
+    if (this.#fit?.key !== curvesKey) this.#fit = { key: curvesKey, view: fittedClearOfButtons(this.#size, (clear) => fittedView(drawn, parameters, angleUnit, clear)) };
     const { view } = this.#fit;
     if (view.widthPx === this.#size.widthPx && view.heightPx === this.#size.heightPx) return view;
     this.#fit = { key: curvesKey, view: resized(view, this.#size) };

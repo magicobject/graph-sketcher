@@ -170,12 +170,11 @@ test('E9 Fit shows every feature, and polar curves and circles get equal scales'
   await expect(onGraph(page, '(\u22126, 0)')).toBeVisible();
   await expect(onGraph(page, 'min (0, \u22129)')).toBeVisible();
   await boxOf(page).fill('x^2 + y^2 = 9');
-  const size = await graphOf(page).evaluate((graph) => {
+  // Asked again until the circle has taken the place of the parabola.
+  await expect.poll(() => graphOf(page).evaluate((graph) => {
     const curve = graph.querySelector('svg path.curve');
-    return curve instanceof SVGGraphicsElement ? { width: curve.getBBox().width, height: curve.getBBox().height } : null;
-  });
-  expect(size).not.toBeNull();
-  expect(Math.abs((size?.width ?? 0) - (size?.height ?? 1))).toBeLessThan(2);
+    return curve instanceof SVGGraphicsElement ? Math.abs(curve.getBBox().width - curve.getBBox().height) : null;
+  })).toBeLessThan(2);
 });
 
 test('E10 a trig function brings a Degrees | Radians switch on the graph', async ({ page }) => {
@@ -207,8 +206,8 @@ test('a region, a circle, a point and a half-line are drawn with their words and
 });
 
 test('f and g can be used in later lines, and a missing one is explained', async ({ page }) => {
-  await open(page, linkTo(['f(x) = x^2', 'y = f(x - 3)'], WINDOW));
-  await expect(onGraph(page, '(3, 0)')).toBeVisible();
+  await open(page, linkTo(['f(x) = x^2', 'y = f(x - 3)'], `${WINDOW}&selected=1`));
+  await expect(onGraph(page, /^(min )?\(3, 0\)$/)).toBeVisible();
   await boxOf(page).fill('y = g(x)');
   await boxOf(page).press('Enter');
   await expect(page.getByRole('paragraph').filter({ hasText: "You haven't said what g is yet. Add a line g(x) = ..." })).toBeVisible();

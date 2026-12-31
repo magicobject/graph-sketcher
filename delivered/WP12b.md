@@ -71,3 +71,24 @@ What changed after the first review of the interface, and how it works now. The 
 `parameterWords(lines, parameters)` in `src/draw/words.ts` gives the slider values ("a = 3"), for print to use too.
 
 Known limit: working out where a very hard curve goes is done by the core (`src/core/sample.ts`) in one piece, about a third of a second for each. Six of them still hold the page up for two or three seconds when it opens, and moving a slider on them is slow.
+
+## Fixes: looks
+
+What changed after the first reviews of the screens, in the drawing code, the styles and print.
+
+- **Labels** (`labels.ts`, `scene.ts`). Placed in the order turning points, y-intercepts, roots, asymptotes, other features, meetings, then the equations of circles, regions and the like. A thin line crosses no curve, label or other thin line (an asymptote only when there is no other room), and is at most 30 pixels long on a graph under 600 wide (66 on a wide one). A number on an axis makes way for a label that has nowhere else to go. Only a turning point or the name of a region may lie over an axis or an asymptote, and only when there is no other room.
+- **One dot and one label for one place**, whichever curves it belongs to. Tapping it says everything that happens there. A label that is dropped leaves its dot, and `Scene.hasUnlabelledPoints` puts a note beside the buttons, or straight under the graph on a narrow screen, where it would hide the curve.
+- **Sketch style** labels every curve, not only the chosen one: K2 lists what an exam sketch must show. It has holes and corners now.
+- **Axis numbers** go to the other side of their axis when something is drawn through them, and go when both sides are taken or a label gives the point. sin(πx) has decimal marks.
+- **Region edges** have looks of their own, `boundary` and `boundary-strict`, on the graph, in the list and in print.
+- **Print** is drawn for a page of A4 held upright: 800 by 1090, scaled to the paper. It finds its own features.
+- **Fit** stays clear of the buttons through `draw/strips.ts`, which wraps the fit in `model.ts`.
+- **The buttons on the graph** are two rows that wrap. All of them are in `topRight` and `bottomRight`; `topLeft` is empty.
+- **A long equation** in the list drops to a line of its own, is written up to a quarter smaller, and after that as words that wrap.
+- **On a narrow screen** `--graph-height` in `explore.css` sets the height of the graph and of the menu. It is 45dvh while there are examples to choose from.
+
+For WP13: the tool tabs go in `main.ts` at the comment straight after `curves.root`, and the sliders, point box, polar controls and Key features come after them.
+
+Three existing tests changed. In `explore.spec.ts` the test of f and g now selects y = f(x - 3), because only the chosen curve is labelled, and the test of Fit waits for the circle to be drawn before it measures it. One in `scene.test.ts` looked for 180 and π among the axis numbers of sin x. Those are roots with labels, so their numbers are now left out, and it looks for 90 and π/2.
+
+Not done: the room Fit leaves for the buttons is for text of the usual size. At twice the text size on a phone, where the top row wraps, a high point can still be near the second row.

@@ -2,12 +2,14 @@
 // so it is tested in node. render.ts puts a scene on the screen.
 import { sampleCartesian, sampleImplicit, sampleParametric, samplePolar, sampleRegion, sampleSideways } from '../core/sample.ts';
 import { axisTicks, type Tick } from '../core/view.ts';
-import type { AngleUnit, CurvePiece, ParameterValues, Point, Viewport } from '../core/types.ts';
+import { compile, compileInXAndY } from '../core/evaluate.ts';
+import type { AngleUnit, CurvePiece, Expr, ParameterValues, Point, Relation, Viewport } from '../core/types.ts';
 import type { AsymptoteLine, FeatureSet, Spot } from './features.ts';
-import { placeLabels, rectsOverlap, type LabelRequest, type Place, type PlacedLabel, type Rect, type Side } from './labels.ts';
-import { hasWaves, type PreparedLine } from './prepare.ts';
+import { crossingsOf, placeLabels, rectsOverlap, segmentCrosses, type LabelRequest, type Place, type PlacedLabel, type Rect, type Side } from './labels.ts';
+import { hasWaves, visit, type PreparedLine } from './prepare.ts';
 import { createMemory } from './remember.ts';
 import { traceReading } from './trace.ts';
+import { equationOf } from './words.ts';
 
 export interface SceneInput {
   /** What to draw: for a line with a mistake in it, the last good reading of it. */
@@ -30,13 +32,17 @@ export interface SceneInput {
   readonly reserved: readonly Rect[];
 }
 
+/** In an exam the line style is the answer (spec 4.4): solid for \u2264 and \u2265, long dashes for < and >. */
+export type RegionEdge = 'boundary' | 'boundary-strict';
+export const edgeOf = (relation: Relation): RegionEdge => (relation === 'less' || relation === 'greater' ? 'boundary-strict' : 'boundary');
+
 export interface TickText { readonly x: number; readonly y: number; readonly text: string; readonly anchor: 'start' | 'middle' | 'end' }
-export interface CurvePath { readonly line: number; readonly d: string; readonly look: 'curve' | 'negative-r' | 'boundary-strict' }
+export interface CurvePath { readonly line: number; readonly d: string; readonly look: 'curve' | 'negative-r' | RegionEdge }
 export interface Dot { readonly x: number; readonly y: number; readonly line: number; readonly hollow: boolean; readonly id: string }
 
 export interface SceneLabel extends PlacedLabel {
   readonly line: number | null;
-  readonly kind: 'feature' | 'asymptote' | 'trace' | 'note' | 'axis';
+  readonly kind: 'feature' | 'asymptote' | 'trace' | 'equation' | 'note' | 'axis';
 }
 
 export interface TraceMark { readonly x: number; readonly y: number; readonly line: number; readonly at: number; readonly words: string }
@@ -62,6 +68,8 @@ export interface Scene {
   readonly outlines: readonly { readonly line: number; readonly points: readonly Place[] }[];
   /** Said beside the graph, such as that r is negative on part of a curve. */
   readonly notes: readonly string[];
+  /** True when a label had no room: the page says so (spec 3, K3). */
+  readonly hasUnlabelledPoints: boolean;
 }
 
 export const NEGATIVE_R_NOTE = 'r is negative here: the point is on the opposite side';
@@ -98,26 +106,50 @@ function pathThrough(points: readonly Place[]): string {
 
 const segment = (x1: number, y1: number, x2: number, y2: number): string => `M${round(x1)} ${round(y1)}L${round(x2)} ${round(y2)}`;
 
+/** True for sin(\u03c0x) and the like, which reach 0 at whole numbers or simple fractions of one, not at multiples of \u03c0. */
+function hasWholeRoots(expr: Expr, parameters: ParameterValues): boolean {
+  let isWhole = true;
+  visit(expr, (part) => {
+    // The wave itself, not something with a wave inside it.
+    if (part.kind !== 'call' || !hasWaves(part) || hasWaves(part.argument)) return;
+    const angle = compile(part.argument, 'x', parameters);
+    const twelfthTurns = ((angle(1) - angle(0)) / Math.PI) * 12;
+    isWhole &&= Math.abs(twelfthTurns) >= 1 && Math.abs(twelfthTurns - Math.round(twelfthTurns)) < 1e-9;
+  });
+  return isWhole;
+}
+
 /** The marks along x: multiples of \u03c0 or of 90 degrees when there are waves to mark. */
-function xStyle(lines: readonly PreparedLine[], unit: AngleUnit): 'decimal' | 'pi' | 'degrees' {
-  const isWavy = lines.some((line) => line.status === 'ready' && line.drawable.kind === 'cartesian' && hasWaves(line.drawable.expr));
-  return !isWavy ? 'decimal' : unit === 'degrees' ? 'degrees' : 'pi';
+function xStyle(lines: readonly PreparedLine[], unit: AngleUnit, parameters: ParameterValues): 'decimal' | 'pi' | 'degrees' {
+  const waves = lines.flatMap((line) => (line.status === 'ready' && line.drawable.kind === 'cartesian' && hasWaves(line.drawable.expr) ? [line.drawable.expr] : []));
+  if (waves.length === 0) return 'decimal';
+  if (unit === 'degrees') return 'degrees';
+  return waves.every((wave) => hasWholeRoots(wave, parameters)) ? 'decimal' : 'pi';
 }
 
 const inRealMinus = (label: string): string => label.replace('-', '\u2212');
+
+/** A number or letter by an axis, with the places it may go, best first. */
+interface AxisText {
+  /** Its point on the axis; null for the letters x and y. */
+  readonly point: Place | null;
+  readonly places: readonly TickText[];
+  /** The letters of a sketch are always there; a number with no clear place is left out. */
+  readonly isAlwaysShown: boolean;
+}
 
 interface AxisParts {
   readonly grid: string;
   readonly axes: string;
   readonly arrows: string;
-  readonly tickTexts: readonly TickText[];
-  readonly soft: readonly Rect[];
+  readonly texts: readonly AxisText[];
+  readonly lines: readonly Rect[];
 }
 
 function axisParts(input: SceneInput, to: Mapping, isPolar: boolean): AxisParts {
-  const { view, fontPx, isSketch, textWidth } = input;
+  const { view, fontPx, isSketch } = input;
   const { widthPx, heightPx } = view;
-  const xTicks = isSketch ? [] : axisTicks(view.left, view.right, widthPx, xStyle(input.lines, input.angleUnit), X_MARK_GAP_PX);
+  const xTicks = isSketch ? [] : axisTicks(view.left, view.right, widthPx, xStyle(input.lines, input.angleUnit, input.parameters), X_MARK_GAP_PX);
   const yTicks = isSketch ? [] : axisTicks(view.bottom, view.top, heightPx, 'decimal', Y_MARK_GAP_PX);
   const originX = to.x(0);
   const originY = to.y(0);
@@ -133,27 +165,43 @@ function axisParts(input: SceneInput, to: Mapping, isPolar: boolean): AxisParts 
     + (hasYAxis ? `M${round(originX - 5)} 10L${round(originX)} 0L${round(originX + 5)} 10` : '');
 
   // Numbers stay on screen when their axis has gone off it.
-  const labelY = Math.max(fontPx, Math.min(originY + fontPx + 3, heightPx - 6));
+  const below = originY + fontPx + 3;
+  const above = originY - 7;
+  const labelY = Math.max(fontPx, Math.min(below, heightPx - 6));
   const isPinnedLeft = originX < 3 * fontPx;
   const labelX = Math.max(6, Math.min(isPinnedLeft ? originX + 7 : originX - 7, widthPx - 6));
   const isShown = (tick: Tick): boolean => Math.abs(tick.value) > 1e-12;
-  const tickTexts: TickText[] = [
-    ...xTicks.filter(isShown).map((tick): TickText => ({ x: to.x(tick.value), y: labelY, text: inRealMinus(tick.label), anchor: 'middle' }))
-      .filter((text) => text.x > 12 && text.x < widthPx - 12),
-    ...yTicks.filter(isShown).map((tick): TickText => ({ x: labelX, y: to.y(tick.value) + fontPx * 0.33, text: inRealMinus(tick.label), anchor: isPinnedLeft ? 'start' : 'end' }))
-      .filter((text) => text.y > fontPx && text.y < heightPx - 4),
+  const texts: AxisText[] = [
+    ...xTicks.filter(isShown).map((tick): AxisText => {
+      const text: TickText = { x: to.x(tick.value), y: labelY, text: inRealMinus(tick.label), anchor: 'middle' };
+      return { point: { x: text.x, y: originY }, places: [text, ...(labelY === below ? [{ ...text, y: above }] : [])], isAlwaysShown: false };
+    }).filter(({ point }) => point !== null && point.x > 12 && point.x < widthPx - 12),
+    ...yTicks.filter(isShown).map((tick): AxisText => {
+      const text: TickText = { x: labelX, y: to.y(tick.value) + fontPx * 0.33, text: inRealMinus(tick.label), anchor: isPinnedLeft ? 'start' : 'end' };
+      const otherSide = labelX === originX - 7 ? [{ ...text, x: originX + 7, anchor: 'start' as const }] : [];
+      return { point: { x: originX, y: to.y(tick.value) }, places: [text, ...otherSide], isAlwaysShown: false };
+    }).filter(({ places }) => places.every((place) => place.y > fontPx && place.y < heightPx - 4)),
   ];
   if (hasXAxis && hasYAxis) {
-    tickTexts.push({ x: originX - 7, y: originY + fontPx + 3, text: isSketch ? 'O' : '0', anchor: 'end' });
+    const text = isSketch ? 'O' : '0';
+    texts.push({
+      point: { x: originX, y: originY }, isAlwaysShown: isSketch,
+      places: [
+        { x: originX - 7, y: below, text, anchor: 'end' }, { x: originX + 7, y: below, text, anchor: 'start' },
+        { x: originX - 7, y: above, text, anchor: 'end' }, { x: originX + 7, y: above, text, anchor: 'start' },
+      ],
+    });
   }
   if (isSketch) {
-    if (hasXAxis) tickTexts.push({ x: widthPx - 8, y: originY + fontPx + 6, text: 'x', anchor: 'end' });
-    if (hasYAxis) tickTexts.push({ x: originX + 10, y: fontPx, text: 'y', anchor: 'start' });
+    const nameX = { x: widthPx - 8, y: originY + fontPx + 6, text: 'x', anchor: 'end' as const };
+    const nameY = { x: originX + 10, y: fontPx, text: 'y', anchor: 'start' as const };
+    if (hasXAxis) texts.push({ point: null, places: [nameX, { ...nameX, y: originY - 10 }], isAlwaysShown: true });
+    if (hasYAxis) texts.push({ point: null, places: [nameY, { ...nameY, x: originX - 10, anchor: 'end' }], isAlwaysShown: true });
   }
-  const soft: Rect[] = [];
-  if (hasXAxis) soft.push({ left: 0, top: originY - 2, width: widthPx, height: 4 });
-  if (hasYAxis) soft.push({ left: originX - 2, top: 0, width: 4, height: heightPx });
-  return { grid, axes, arrows, tickTexts: tickTexts.map((text) => ({ ...text, x: round(text.x), y: round(text.y) })), soft };
+  const axisLines: Rect[] = [];
+  if (hasXAxis) axisLines.push({ left: 0, top: originY - 2, width: widthPx, height: 4 });
+  if (hasYAxis) axisLines.push({ left: originX - 2, top: 0, width: 4, height: heightPx });
+  return { grid, axes, arrows, texts, lines: axisLines };
 }
 
 function tickBox({ x, y, text, anchor }: TickText, fontPx: number, textWidth: (text: string) => number): Rect {
@@ -220,10 +268,9 @@ function drawLine(prepared: PreparedLine, line: number, input: SceneInput, to: M
     case 'implicit': return fromPieces(sampleImplicit(drawable.left, drawable.right, parameters, view));
     case 'region': {
       const { inside, boundary } = sampleRegion(drawable.left, drawable.relation, drawable.right, parameters, view);
-      const isStrict = drawable.relation === 'less' || drawable.relation === 'greater';
       // All the polygons go in one path, or the edges between them would show.
       const d = inside.map((polygon) => `${pathThrough(onScreen(polygon))}Z`).join('');
-      return { ...fromPieces(boundary, isStrict ? 'boundary-strict' : 'curve'), regions: d === '' ? [] : [{ line, d }] };
+      return { ...fromPieces(boundary, edgeOf(drawable.relation)), regions: d === '' ? [] : [{ line, d }] };
     }
     case 'point': return nothing;
     default: {
@@ -259,7 +306,15 @@ const sideFor = (spot: Spot): Side => {
   return 'above-right';
 };
 
-const SKETCH_KINDS = new Set(['root', 'y-intercept', 'turning-point']);
+const SKETCH_KINDS = new Set(['root', 'y-intercept', 'turning-point', 'corner', 'hole']);
+/** Labels are placed in this order (spec 3, K3), those of the chosen curve before those of the others. */
+const RANKS = { turningPoint: 0, yIntercept: 1, root: 2, asymptote: 3, otherFeature: 4, meeting: 5 } as const;
+const OTHER_CURVES_RANK = 10;
+
+interface MarkedSpot { readonly spot: Spot; readonly id: string; readonly isMeeting: boolean }
+
+const isSamePlace = (first: Point, second: Point): boolean =>
+  Math.abs(first.x - second.x) <= 1e-9 * Math.max(1, Math.abs(first.x)) && Math.abs(first.y - second.y) <= 1e-9 * Math.max(1, Math.abs(first.y));
 
 interface Marked {
   readonly dots: readonly Dot[];
@@ -278,16 +333,32 @@ function marks(input: SceneInput, to: Mapping): Marked {
   let asymptotes = '';
   const isOnScreen = (place: Place): boolean => place.x >= -1 && place.x <= view.widthPx + 1 && place.y >= -1 && place.y <= view.heightPx + 1;
 
-  const addSpot = (spot: Spot, id: string, isSelected: boolean): void => {
-    if (isSketch && !spot.kinds.some((kind) => SKETCH_KINDS.has(kind))) return;
+  /** Everything marked, one group for each place: a place that belongs to two curves has one dot and one label. */
+  const groups: MarkedSpot[][] = [];
+  const addSpot = (marked: MarkedSpot): void => {
+    if (isSketch && !marked.spot.kinds.some((kind) => SKETCH_KINDS.has(kind))) return;
+    if (!isOnScreen({ x: to.x(marked.spot.x), y: to.y(marked.spot.y) })) return;
+    const group = groups.find(([first]) => first !== undefined && isSamePlace(first.spot, marked.spot));
+    if (group === undefined) groups.push([marked]);
+    else group.push(marked);
+  };
+  const markGroup = (group: readonly MarkedSpot[]): void => {
+    const main = group.find(({ spot }) => spot.line === selectedLine && spot.kinds.length > 0) ?? group.find(({ isMeeting }) => isMeeting) ?? group[0];
+    if (main === undefined) return;
+    const { spot, id } = main;
     const place = { x: to.x(spot.x), y: to.y(spot.y) };
-    if (!isOnScreen(place)) return;
     dots.push({ ...place, line: spot.line, hollow: spot.hollow, id });
-    details.set(id, spot.full);
-    // An exam sketch gives coordinates alone, without "max" or "min" (spec 3, K2).
-    const texts = isSketch ? [spot.where] : isSelected && spot.short !== spot.where ? [spot.short, spot.where] : [spot.where];
-    const importance = spot.kinds.includes('turning-point') ? 0 : spot.kinds.includes('root') ? 1 : 2;
-    requests.push({ request: { id, anchors: [place], texts, side: sideFor(spot), isImportant: isSketch || isSelected }, line: spot.line, kind: 'feature', rank: (isSelected ? 0 : 10) + importance });
+    details.set(id, [...new Set(group.map((member) => member.spot.full))].join('. '));
+    const isSelected = spot.line === selectedLine && !main.isMeeting;
+    // The other curves have dots alone, except where they meet another (spec 3, E6). An exam sketch gives them all (K2).
+    if (!isSketch && !isSelected && !main.isMeeting) return;
+    const where = group.map((member) => member.spot.where).find((words) => !words.includes('\u2248')) ?? spot.where;
+    // Coordinates alone in a sketch, without "max" or "min".
+    const texts = isSelected && !isSketch && spot.short !== spot.where ? [spot.short, where] : [where];
+    const kinds = new Set(group.flatMap((member) => member.spot.kinds));
+    const rank = kinds.has('turning-point') ? RANKS.turningPoint : kinds.has('y-intercept') ? RANKS.yIntercept : kinds.has('root') ? RANKS.root
+      : main.isMeeting ? RANKS.meeting : RANKS.otherFeature;
+    requests.push({ request: { id, anchors: [place], texts, side: sideFor(spot), isImportant: true, mayCoverGuides: kinds.has('turning-point') }, line: spot.line, kind: 'feature', rank: rank + (isSelected || main.isMeeting ? 0 : OTHER_CURVES_RANK) });
   };
 
   features.byLine.forEach((found, line) => {
@@ -302,12 +373,12 @@ function marks(input: SceneInput, to: Mapping): Marked {
       details.set(id, asymptote.full);
       const isUpright = asymptote.shape.kind === 'upright';
       const anchors = asymptoteAnchors(ends, view, isUpright);
-      requests.push({ request: { id, anchors, texts: [asymptote.equation], side: isUpright ? 'right' : 'above', isImportant: true }, line, kind: 'asymptote', rank: isSelected ? 3 : 13 });
+      requests.push({ request: { id, anchors, texts: [asymptote.equation], side: isUpright ? 'right' : 'above', isImportant: true }, line, kind: 'asymptote', rank: RANKS.asymptote + (isSelected ? 0 : OTHER_CURVES_RANK) });
     });
-    found.spots.forEach((spot, index) => addSpot(spot, `spot-${line}-${index}`, isSelected));
+    found.spots.forEach((spot, index) => addSpot({ spot, id: `spot-${line}-${index}`, isMeeting: false }));
   });
-  const isDotted = (spot: Spot): boolean => dots.some((dot) => Math.hypot(dot.x - to.x(spot.x), dot.y - to.y(spot.y)) < 0.01);
-  if (!isSketch) features.meetings.forEach((spot, index) => isDotted(spot) || addSpot(spot, `meeting-${index}`, false));
+  if (!isSketch) features.meetings.forEach((spot, index) => addSpot({ spot, id: `meeting-${index}`, isMeeting: true }));
+  groups.forEach(markGroup);
 
   input.lines.forEach((prepared, line) => {
     if (prepared.status !== 'ready' || prepared.drawable.kind !== 'point') return;
@@ -319,7 +390,7 @@ function marks(input: SceneInput, to: Mapping): Marked {
     const id = `point-${line}`;
     dots.push({ ...place, line, hollow: false, id });
     details.set(id, `Point ${reading.where}`);
-    requests.push({ request: { id, anchors: [place], texts: [reading.where], side: 'above-right', isImportant: true }, line, kind: 'feature', rank: 1 });
+    requests.push({ request: { id, anchors: [place], texts: [reading.where], side: 'above-right', isImportant: true }, line, kind: 'feature', rank: RANKS.root });
   });
 
   requests.sort((first, second) => first.rank - second.rank);
@@ -327,6 +398,68 @@ function marks(input: SceneInput, to: Mapping): Marked {
 }
 
 const drawnBefore = createMemory<Drawn>();
+const SUPERSCRIPTS = '\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079';
+/** "x^2 + y^2 = 9" with its powers raised, where they are whole numbers, and a real minus sign. */
+const asWritten = (text: string): string =>
+  text.replaceAll('-', '\u2212').replace(/\^(\d+)(?![\d./])/g, (_, digits: string) => [...digits].map((digit) => SUPERSCRIPTS.charAt(Number(digit))).join(''));
+
+/** How finely the graph is searched for a place to write the equation of a region. */
+const REGION_COLUMNS = 20;
+const REGION_ROWS = 16;
+/** An equation this far inside the edge of its region reads as belonging to it. */
+const REGION_LABEL_DEPTH_PX = 45;
+/** Towards the middle is better than against an edge or a button, by this much for each pixel. */
+const OFF_CENTRE_COST = 0.2;
+const CURVE_LABEL_PLACES = 24;
+
+/** Places inside a region for its equation: in as few other regions as possible, then near its own edge. */
+function regionAnchors(line: number, input: SceneInput, to: Mapping, edge: readonly Place[]): readonly Place[] {
+  const { view, lines, parameters } = input;
+  const insideTests = lines.map((prepared) => {
+    if (prepared.status !== 'ready' || prepared.drawable.kind !== 'region') return null;
+    const { left, relation, right } = prepared.drawable;
+    const [leftSide, rightSide] = [compileInXAndY(left, parameters), compileInXAndY(right, parameters)];
+    const wantsMore = relation === 'greater' || relation === 'greaterOrEqual';
+    return (x: number, y: number): boolean => {
+      const difference = leftSide(x, y) - rightSide(x, y);
+      return wantsMore ? difference > 0 : difference < 0;
+    };
+  });
+  const places: { readonly place: Place; readonly score: number }[] = [];
+  for (let row = 1; row < REGION_ROWS; row += 1) {
+    for (let column = 1; column < REGION_COLUMNS; column += 1) {
+      const place = { x: (view.widthPx * column) / REGION_COLUMNS, y: (view.heightPx * row) / REGION_ROWS };
+      const [x, y] = [to.plotX(place.x), to.plotY(place.y)];
+      if (insideTests[line]?.(x, y) !== true) continue;
+      const others = insideTests.filter((test, other) => other !== line && test?.(x, y) === true).length;
+      const depthPx = edge.reduce((least, point) => Math.min(least, Math.hypot(point.x - place.x, point.y - place.y)), view.widthPx);
+      places.push({ place, score: others * 10_000 + Math.abs(depthPx - REGION_LABEL_DEPTH_PX) + OFF_CENTRE_COST * Math.hypot(place.x - view.widthPx / 2, place.y - view.heightPx / 2) });
+    }
+  }
+  return places.sort((first, second) => first.score - second.score).map(({ place }) => place);
+}
+
+/** The equations written on the graph: of circles, regions and the other kinds that have no key features (spec 3). */
+function equationRequests(input: SceneInput, to: Mapping, outlines: Scene['outlines']): readonly { readonly request: LabelRequest; readonly line: number }[] {
+  const { view } = input;
+  return input.lines.flatMap((prepared, line) => {
+    if (prepared.status !== 'ready' || !['implicit', 'region', 'sideways', 'parametric', 'polar-line'].includes(prepared.drawable.kind)) return [];
+    const isRegion = prepared.drawable.kind === 'region';
+    const points = outlines.filter((outline) => outline.line === line).flatMap((outline) => outline.points)
+      .filter(({ x, y }) => x > 0 && x < view.widthPx && y > 0 && y < view.heightPx);
+    const every = Math.max(1, Math.floor(points.length / CURVE_LABEL_PLACES));
+    // Towards the top right, where a curve usually has its name.
+    const alongCurve = points.filter((_, index) => index % every === 0).sort((first, second) => (second.x - second.y) - (first.x - first.y));
+    const request: LabelRequest = {
+      id: `equation-${line}`, anchors: isRegion ? regionAnchors(line, input, to, points) : alongCurve,
+      texts: [asWritten(equationOf(prepared.statement).plain)], side: 'above-right', isImportant: false, isCentred: isRegion, mayCoverGuides: isRegion,
+    };
+    return [{ request, line }];
+  });
+}
+
+/** Closer than this, a number and a dot are at the same point of the axis. */
+const SAME_POINT_PX = 1.5;
 
 export function buildScene(input: SceneInput): Scene {
   const { view, lines, selectedLine, fontPx, textWidth, parameters } = input;
@@ -366,23 +499,59 @@ export function buildScene(input: SceneInput): Scene {
     notes.push(`Dashed: ${NEGATIVE_R_NOTE}.`);
     requests.push({ request: { id: 'negative-r', anchors: [negative], texts: [NEGATIVE_R_NOTE, 'r < 0'], side: 'above-right', isImportant: false }, line: selectedLine, kind: 'note' });
   }
+  for (const { request, line } of equationRequests(input, to, outlines)) requests.push({ request, line, kind: 'equation' });
   for (const request of polar?.labels ?? []) requests.push({ request, line: null, kind: 'axis' });
 
+  const curveCrossings = crossingsOf(outlines.map((outline) => outline.points), view.widthPx, view.heightPx);
+  const asymptoteCrossings = crossingsOf(marked.asymptoteOutlines, view.widthPx, view.heightPx);
   const dotBoxes = marked.dots.map((dot) => ({ left: dot.x - 5, top: dot.y - 5, width: 10, height: 10 }));
-  // An axis number under a dot is left out: the dot's own label says where it is.
-  const tickTexts = axis.tickTexts.filter((text) => text.text === 'O' || text.text === 'x' || text.text === 'y'
-    || !dotBoxes.some((dot) => rectsOverlap(dot, tickBox(text, fontPx, textWidth))));
-  const tickRects = tickTexts.map((text) => tickBox(text, fontPx, textWidth));
-  const placed = placeLabels(
-    requests.map(({ request }) => request),
-    { lines: [...outlines.map((outline) => outline.points), ...marked.asymptoteOutlines], rects: [...input.reserved, ...dotBoxes, ...tickRects], soft: axis.soft },
-    { width: textWidth, height: Math.ceil(fontPx * 1.25) },
-    view.widthPx, view.heightPx,
-  );
+  if (trace !== null) dotBoxes.push({ left: trace.x - 11, top: trace.y - 11, width: 22, height: 22 });
+
+  // A number is left out where a label already gives its point. Otherwise it goes on whichever side of the axis is clear.
+  const boxOf = (text: TickText): Rect => tickBox(text, fontPx, textWidth);
+  const chooseTicks = (texts: readonly AxisText[], labels: readonly PlacedLabel[]): readonly TickText[] => {
+    const chosen: TickText[] = [];
+    for (const text of texts) {
+      const isClear = (place: TickText): boolean => {
+        const box = boxOf(place);
+        return !curveCrossings.withRect(box) && !asymptoteCrossings.withRect(box) && ![...input.reserved, ...dotBoxes, ...chosen.map(boxOf)].some((other) => rectsOverlap(box, other))
+          && !labels.some(({ rect, leader }) => rectsOverlap(box, rect) || (leader !== null && segmentCrosses(...leader, box)));
+      };
+      const place = text.places.find(isClear) ?? (text.isAlwaysShown ? text.places[0] : undefined);
+      if (place !== undefined) chosen.push({ ...place, x: round(place.x), y: round(place.y) });
+    }
+    return chosen;
+  };
+  const spotRequests = marked.requests.filter(({ kind }) => kind === 'feature').map(({ request }) => request);
+  const isLabelled = ({ point, isAlwaysShown }: AxisText, requested: readonly LabelRequest[]): boolean => point !== null && !isAlwaysShown
+    && requested.some(({ anchors }) => anchors.some((anchor) => Math.hypot(anchor.x - point.x, anchor.y - point.y) < SAME_POINT_PX));
+  const axisTexts = chooseTicks(axis.texts.filter((text) => !isLabelled(text, spotRequests)), []);
+  const solid = [...input.reserved, ...dotBoxes];
+  // The names of the axes stay where they are. A number may make way for a label, and so may the O of a sketch.
+  const placeAll = (mayMoveO: boolean): readonly PlacedLabel[] => {
+    const isFixed = ({ text }: TickText): boolean => text === 'x' || text === 'y' || (text === 'O' && !mayMoveO);
+    return placeLabels(
+      requests.map(({ request }) => request),
+      { curves: curveCrossings, asymptotes: asymptoteCrossings, rects: [...solid, ...axisTexts.filter(isFixed).map(boxOf)], numbers: axisTexts.filter((text) => !isFixed(text)).map(boxOf), axes: axis.lines },
+      { width: textWidth, height: Math.ceil(fontPx * 1.25) },
+      view.widthPx, view.heightPx,
+    );
+  };
+  // Once more round the labels: one may have needed the room, and one that had no room leaves its number showing.
+  const ticksAround = (labels: readonly PlacedLabel[]): readonly TickText[] => {
+    const ids = new Set(labels.map((label) => label.id));
+    return chooseTicks(axis.texts.filter((text) => !isLabelled(text, spotRequests.filter(({ id }) => ids.has(id)))), labels);
+  };
+  let placed = placeAll(true);
+  let tickTexts = ticksAround(placed);
+  // O found nowhere to go, so the labels go round it instead.
+  if (tickTexts.some((text) => text.text === 'O' && placed.some(({ rect, leader }) => rectsOverlap(boxOf(text), rect) || (leader !== null && segmentCrosses(...leader, boxOf(text)))))) {
+    placed = placeAll(false);
+    tickTexts = ticksAround(placed);
+  }
+  const placedIds = new Set(placed.map((label) => label.id));
   const byId = new Map(requests.map((entry) => [entry.request.id, entry]));
   const labels = placed.map((label): SceneLabel => ({ ...label, line: byId.get(label.id)?.line ?? null, kind: byId.get(label.id)?.kind ?? 'note' }));
-  // A sketch keeps only the dots that have their coordinates written.
-  const dots = input.isSketch ? marked.dots.filter((dot) => labels.some((label) => label.id === dot.id)) : marked.dots;
 
   return {
     widthPx: view.widthPx, heightPx: view.heightPx,
@@ -390,7 +559,8 @@ export function buildScene(input: SceneInput): Scene {
     polarGrid: polar?.grid ?? null,
     axes: axis.axes, arrows: axis.arrows, tickTexts,
     regions: drawn.flatMap((curve) => curve.regions),
-    asymptotes: marked.asymptotes, curves, dots, labels, trace, ray,
+    asymptotes: marked.asymptotes, curves, dots: marked.dots, labels, trace, ray,
     details: marked.details, outlines, notes,
+    hasUnlabelledPoints: marked.requests.some(({ request }) => !placedIds.has(request.id)),
   };
 }

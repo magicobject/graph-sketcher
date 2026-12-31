@@ -7,6 +7,7 @@ import { mathOfEquation } from '../draw/math.ts';
 import { prepareLines } from '../draw/prepare.ts';
 import { equationOf } from '../draw/words.ts';
 import { button, replaceKeepingFocus, setHidden, setText } from './dom.ts';
+import type { AppState } from '../core/types.ts';
 import type { Snapshot } from './model.ts';
 import type { Session } from './session.ts';
 
@@ -18,6 +19,9 @@ export interface Levels {
   open(): void;
   update(snapshot: Snapshot): void;
 }
+
+/** True at a first visit, until a curve is changed, and again once everything has been cleared (spec 4.2). */
+export const isChoosingLevel = (state: AppState): boolean => isFirstGraph(state) || state.lines.length === 0;
 
 export function createLevels(session: Session, afterExample: () => void): Levels {
   let isOpen = false;
@@ -51,11 +55,11 @@ export function createLevels(session: Session, afterExample: () => void): Levels
   function update(next: Snapshot): void {
     snapshot = next;
     const { level, angleUnit } = next.state;
-    const isFirst = isFirstGraph(next.state);
-    setHidden(toggle, isFirst);
+    const isChoosing = isChoosingLevel(next.state);
+    setHidden(toggle, isChoosing);
     setText(toggle, `Level: ${LEVEL_NAMES[level]}`);
     toggle.setAttribute('aria-expanded', String(isOpen));
-    setHidden(root, !isFirst && !isOpen);
+    setHidden(root, !isChoosing && !isOpen);
     for (const choice of choices) choice.setAttribute('aria-pressed', String(choice.getAttribute('data-level') === level));
     const signature = `${level} ${angleUnit}`;
     if (examples.getAttribute('data-shown') === signature) return;

@@ -1,5 +1,5 @@
-// Where the labels go (spec 3, K3): never on each other, never on a curve. A label that has to move away from its
-// point is joined to it by a thin line.
+// Where the labels go (spec 3, K3): never on each other, an axis or a curve. A label that has to move away from its
+// point is joined to it by a thin line, which crosses no other label, no other thin line and no curve.
 
 export interface Rect { readonly left: number; readonly top: number; readonly width: number; readonly height: number }
 export interface Place { readonly x: number; readonly y: number }
@@ -15,6 +15,10 @@ export interface LabelRequest {
   readonly side: Side;
   /** A label that must be shown goes further to find room. */
   readonly isImportant: boolean;
+  /** True where a label over an axis or an asymptote is better than none: a turning point that is not written misleads. */
+  readonly mayCoverGuides?: boolean;
+  /** True for words that go on top of a place, such as the equation of a region: no gap and no thin line. */
+  readonly isCentred?: boolean;
 }
 
 export interface PlacedLabel {
@@ -26,12 +30,16 @@ export interface PlacedLabel {
 }
 
 export interface Obstacles {
-  /** Curves: a label never covers them. */
-  readonly lines: readonly (readonly Place[])[];
-  /** Buttons, axis numbers and the like. */
+  /** Neither a label nor its thin line ever crosses a curve. */
+  readonly curves: Crossings;
+  /** Asymptotes: a thin line crosses one only when there is no other room, and a label only where its request allows. */
+  readonly asymptotes: Crossings;
+  /** Buttons and dots: not crossed either. */
   readonly rects: readonly Rect[];
-  /** Axes: covered only when there is nowhere else. */
-  readonly soft: readonly Rect[];
+  /** The numbers on the axes: crossed only when there is nowhere else, and the number then has to go. */
+  readonly numbers: readonly Rect[];
+  /** The axes: a thin line may cross them, and a label only where its request allows. */
+  readonly axes: readonly Rect[];
 }
 
 export interface LabelSize {
@@ -45,9 +53,20 @@ const EDGE_PX = 3;
 const CURVE_CLEARANCE_PX = 2.5;
 const NEAR_PX = [7, 14];
 const LEADER_AFTER_PX = 18;
-const FAR_PX = [30, 48];
-// No further than this: a longer line crosses other curves and says less than a tap on the dot does.
+const FAR_PX = [22, 28];
+/** Only on a wide screen: on a phone a longer line says less than a tap on the dot does. */
+const FURTHER_PX = [38, 48];
 const FURTHEST_PX = [66];
+const NARROW_SCREEN_PX = 600;
+/** A thin line starts at the edge of its dot, so what it crosses is looked for from here. */
+const DOT_EDGE_PX = 6;
+/** Clear space kept between a thin line and a label. */
+const LEADER_CLEARANCE_PX = 2;
+const LEVEL_GAP_PX = 5;
+/** A label this near a point that has none may be moved to make room. */
+const MOVABLE_WITHIN_PX = 40;
+/** After the eight sides: above and below, slid along so that this share of the label is to the left. */
+const SLIDES = [0.4, 0.6, 0.25, 0.75, 0.1, 0.9].flatMap((share) => [{ down: -1, share }, { down: 1, share }]);
 
 const DIRECTIONS: Readonly<Record<Side, readonly [number, number]>> = {
   above: [0, -1], below: [0, 1], left: [-1, 0], right: [1, 0],
@@ -89,8 +108,23 @@ export function segmentCrosses(from: Place, to: Place, rect: Rect): boolean {
 
 interface Segment { readonly from: Place; readonly to: Place }
 
+function segmentsCross(first: Segment, second: Segment): boolean {
+  const turn = (a: Place, b: Place, c: Place): number => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  return turn(first.from, first.to, second.from) * turn(first.from, first.to, second.to) <= 0
+    && turn(second.from, second.to, first.from) * turn(second.from, second.to, first.to) <= 0;
+}
+
+export const grown = ({ left, top, width, height }: Rect, byPx: number): Rect => ({ left: left - byPx, top: top - byPx, width: width + 2 * byPx, height: height + 2 * byPx });
+
+/** Asks whether a box or a straight line touches any of the curves. */
+export interface Crossings {
+  readonly withRect: (rect: Rect) => boolean;
+  readonly withSegment: (from: Place, to: Place) => boolean;
+}
+
 /** The segments of the curves, filed by where they are, so that each label looks only at those nearby. */
-function segmentIndex(lines: readonly (readonly Place[])[], bounds: Rect): (rect: Rect) => boolean {
+export function crossingsOf(lines: readonly (readonly Place[])[], widthPx: number, heightPx: number): Crossings {
+  const bounds: Rect = { left: 0, top: 0, width: widthPx, height: heightPx };
   const cells = new Map<string, Segment[]>();
   const cellRange = (low: number, high: number): readonly [number, number] => [Math.floor(low / CELL_PX), Math.floor(high / CELL_PX)];
   for (const points of lines) {
@@ -112,16 +146,25 @@ function segmentIndex(lines: readonly (readonly Place[])[], bounds: Rect): (rect
       }
     }
   }
-  return (rect) => {
-    const wide = { left: rect.left - CURVE_CLEARANCE_PX, top: rect.top - CURVE_CLEARANCE_PX, width: rect.width + 2 * CURVE_CLEARANCE_PX, height: rect.height + 2 * CURVE_CLEARANCE_PX };
-    const [firstColumn, lastColumn] = cellRange(wide.left, wide.left + wide.width);
-    const [firstRow, lastRow] = cellRange(wide.top, wide.top + wide.height);
+  const isAnyNear = (rect: Rect, test: (segment: Segment) => boolean): boolean => {
+    const [firstColumn, lastColumn] = cellRange(rect.left, rect.left + rect.width);
+    const [firstRow, lastRow] = cellRange(rect.top, rect.top + rect.height);
     for (let column = firstColumn; column <= lastColumn; column += 1) {
       for (let row = firstRow; row <= lastRow; row += 1) {
-        if (cells.get(`${column},${row}`)?.some(({ from, to }) => segmentCrosses(from, to, wide))) return true;
+        if (cells.get(`${column},${row}`)?.some(test)) return true;
       }
     }
     return false;
+  };
+  return {
+    withRect(rect) {
+      const wide = grown(rect, CURVE_CLEARANCE_PX);
+      return isAnyNear(wide, (segment) => segmentCrosses(segment.from, segment.to, wide));
+    },
+    withSegment(from, to) {
+      const box = { left: Math.min(from.x, to.x), top: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) };
+      return isAnyNear(box, (segment) => segmentsCross(segment, { from, to }));
+    },
   };
 }
 
@@ -139,33 +182,69 @@ function nearestOf(rect: Rect, anchor: Place): Place {
   return { x: Math.max(rect.left, Math.min(anchor.x, rect.left + rect.width)), y: Math.max(rect.top, Math.min(anchor.y, rect.top + rect.height)) };
 }
 
+/** Every box to try at one distance from an anchor, best first. */
+function rectsAround(anchor: Place, side: Side, distance: number, width: number, height: number): readonly Rect[] {
+  return [
+    ...ORDER[side].map((tried) => rectAt(anchor, tried, distance, width, height)),
+    // Just above or below the level of the point, clear of an axis it stands on.
+    ...[-1, 1].flatMap((across) => [-1, 1].map((down) => ({ left: anchor.x + across * distance - (across < 0 ? width : 0), top: anchor.y + down * LEVEL_GAP_PX - (down < 0 ? height : 0), width, height }))),
+    ...SLIDES.map(({ down, share }) => ({ left: anchor.x - width * share, top: anchor.y + down * distance - (down < 0 ? height : 0), width, height })),
+  ];
+}
+
+/** What a label must keep off on one try. Each try asks for less than the one before. */
+interface Attempt {
+  readonly solid: readonly Rect[];
+  /** The thin line may cross an asymptote, though the label may not. */
+  readonly leaderCrossesAsymptotes: boolean;
+  /** The label itself may lie over an axis or an asymptote. */
+  readonly coversGuides: boolean;
+}
+
+const contains = (rect: Rect, place: Place): boolean =>
+  place.x >= rect.left && place.x <= rect.left + rect.width && place.y >= rect.top && place.y <= rect.top + rect.height;
+
 /** Places the labels in the order given, so put the ones that matter most first. One with no room anywhere is left out. */
 export function placeLabels(requests: readonly LabelRequest[], obstacles: Obstacles, size: LabelSize, widthPx: number, heightPx: number): readonly PlacedLabel[] {
-  const bounds: Rect = { left: 0, top: 0, width: widthPx, height: heightPx };
-  const crossesCurve = segmentIndex(obstacles.lines, bounds);
-  const placed: PlacedLabel[] = [];
-  const isFree = (rect: Rect, avoidsSoft: boolean): boolean =>
+  let placed: readonly PlacedLabel[] = [];
+  const isFree = (rect: Rect, { solid, coversGuides }: Attempt): boolean =>
     rect.left >= EDGE_PX && rect.top >= EDGE_PX && rect.left + rect.width <= widthPx - EDGE_PX && rect.top + rect.height <= heightPx - EDGE_PX
-    && !obstacles.rects.some((other) => rectsOverlap(rect, other))
-    && !placed.some((other) => rectsOverlap(rect, other.rect))
-    && !(avoidsSoft && obstacles.soft.some((other) => rectsOverlap(rect, other)))
-    && !crossesCurve(rect);
+    && !solid.some((other) => rectsOverlap(rect, other))
+    && (coversGuides || !(obstacles.axes.some((other) => rectsOverlap(rect, other)) || obstacles.asymptotes.withRect(rect)))
+    && !placed.some(({ rect: other, leader }) => rectsOverlap(rect, other) || (leader !== null && segmentCrosses(...leader, grown(rect, LEADER_CLEARANCE_PX))))
+    && !obstacles.curves.withRect(rect);
 
-  const find = (request: LabelRequest): PlacedLabel | null => {
-    const passes: readonly (readonly number[])[] = [NEAR_PX, FAR_PX, ...(request.isImportant ? [FURTHEST_PX] : [])];
+  const isLeaderClear = (anchor: Place, end: Place, lengthPx: number, { solid, leaderCrossesAsymptotes }: Attempt): boolean => {
+    const from = { x: anchor.x + ((end.x - anchor.x) * DOT_EDGE_PX) / lengthPx, y: anchor.y + ((end.y - anchor.y) * DOT_EDGE_PX) / lengthPx };
+    return !solid.some((other) => !contains(other, anchor) && segmentCrosses(from, end, other))
+      && !placed.some(({ rect, leader }) => segmentCrosses(from, end, grown(rect, LEADER_CLEARANCE_PX))
+        || (leader !== null && segmentsCross({ from, to: end }, { from: leader[0], to: leader[1] })))
+      && !obstacles.curves.withSegment(from, end) && (leaderCrossesAsymptotes || !obstacles.asymptotes.withSegment(from, end));
+  };
+
+  const isWide = widthPx >= NARROW_SCREEN_PX;
+  const find = (request: LabelRequest, attempt: Attempt): PlacedLabel | null => {
+    const widths = request.texts.map((text) => ({ text, width: size.width(text) }));
+    if (request.isCentred === true) {
+      for (const { text, width } of widths) {
+        for (const anchor of request.anchors) {
+          const rect = { left: anchor.x - width / 2, top: anchor.y - size.height / 2, width, height: size.height };
+          if (isFree(rect, attempt)) return { id: request.id, text, rect, leader: null };
+        }
+      }
+      return null;
+    }
+    const passes: readonly (readonly number[])[] = [NEAR_PX, FAR_PX, ...(isWide ? [FURTHER_PX] : []), ...(isWide && request.isImportant ? [FURTHEST_PX] : [])];
     for (const distances of passes) {
-      for (const text of request.texts) {
-        const width = size.width(text);
-        for (const avoidsSoft of [true, false]) {
-          for (const distance of distances) {
-            for (const anchor of request.anchors) {
-              for (const side of ORDER[request.side]) {
-                const rect = rectAt(anchor, side, distance, width, size.height);
-                if (!isFree(rect, avoidsSoft)) continue;
-                const end = nearestOf(rect, anchor);
-                const isAway = Math.hypot(end.x - anchor.x, end.y - anchor.y) > LEADER_AFTER_PX;
-                return { id: request.id, text, rect, leader: isAway ? [anchor, end] : null };
-              }
+      for (const { text, width } of widths) {
+        for (const distance of distances) {
+          for (const anchor of request.anchors) {
+            for (const rect of rectsAround(anchor, request.side, distance, width, size.height)) {
+              if (!isFree(rect, attempt)) continue;
+              const end = nearestOf(rect, anchor);
+              const lengthPx = Math.hypot(end.x - anchor.x, end.y - anchor.y);
+              if (lengthPx <= LEADER_AFTER_PX) return { id: request.id, text, rect, leader: null };
+              if (isLeaderClear(anchor, end, lengthPx, attempt)) return { id: request.id, text, rect, leader: [anchor, end] };
             }
           }
         }
@@ -174,9 +253,45 @@ export function placeLabels(requests: readonly LabelRequest[], obstacles: Obstac
     return null;
   };
 
+  const attempts: readonly Attempt[] = [
+    { solid: [...obstacles.rects, ...obstacles.numbers], leaderCrossesAsymptotes: false, coversGuides: false },
+    { solid: obstacles.rects, leaderCrossesAsymptotes: false, coversGuides: false },
+    { solid: obstacles.rects, leaderCrossesAsymptotes: true, coversGuides: false },
+    { solid: obstacles.rects, leaderCrossesAsymptotes: true, coversGuides: true },
+  ];
+  const findAny = (request: LabelRequest): PlacedLabel | null => {
+    for (const attempt of attempts) {
+      if (attempt.coversGuides && request.mayCoverGuides !== true) continue;
+      const found = find(request, attempt);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+
+  /** Where one label nearby can go somewhere else and so make room, both are placed. */
+  const placeByMovingOne = (request: LabelRequest): readonly PlacedLabel[] | null => {
+    const before = placed;
+    const [anchor] = request.anchors;
+    if (anchor === undefined) return null;
+    for (const neighbour of before.filter(({ rect }) => contains(grown(rect, MOVABLE_WITHIN_PX), anchor))) {
+      const itsRequest = requests.find(({ id }) => id === neighbour.id);
+      if (itsRequest === undefined) continue;
+      placed = before.filter((label) => label !== neighbour);
+      const found = findAny(request);
+      if (found !== null) {
+        placed = [...placed, found];
+        const moved = findAny(itsRequest);
+        if (moved !== null) return [...placed, moved];
+      }
+    }
+    placed = before;
+    return null;
+  };
+
   for (const request of requests) {
-    const found = find(request);
-    if (found !== null) placed.push(found);
+    const found = findAny(request);
+    if (found !== null) placed = [...placed, found];
+    else if (request.isImportant) placed = placeByMovingOne(request) ?? placed;
   }
   return placed;
 }

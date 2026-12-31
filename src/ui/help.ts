@@ -1,4 +1,4 @@
-// The list of commands and keys (spec 3, C1), opened with "?" or from the menu.
+// How to type maths, the keys and the commands (spec 3, C1), opened with "?" or from the menu.
 import { element } from '../draw/element.ts';
 import { button } from './dom.ts';
 
@@ -8,6 +8,15 @@ export interface Help {
   readonly usesSingleKeys: boolean;
 }
 
+const MATHS: readonly (readonly [string, string])[] = [
+  ['Powers', 'x^2'],
+  ['Fractions', '1/(x - 1)'],
+  ['Roots', 'sqrt(x)'],
+  ['\u03c0 and \u03b8', 'pi, theta'],
+  ['Modulus', '|x|'],
+  ['Part of a curve', 'x^2 for 0 <= x < 3'],
+  ['Slider', 'y = ax + b'],
+];
 const COMMANDS: readonly (readonly [string, string])[] = [
   ['window -5 to 5', 'Show this part of the x-axis'],
   ['fit', 'Fit the graph to the curves'],
@@ -24,22 +33,25 @@ const KEYS: readonly (readonly [string, string])[] = [
   ['Arrows, on the point', 'Move along the curve. Shift for bigger steps'],
 ];
 
-function table(title: string, heading: string, rows: readonly (readonly [string, string])[]): HTMLTableElement {
+function table(title: string, headings: readonly [string, string], rows: readonly (readonly [string, string])[], typed: 'first' | 'second' = 'first'): HTMLTableElement {
+  const cell = (words: string, isTyped: boolean): HTMLElement | string => (isTyped ? element('kbd', {}, [words]) : words);
   return element('table', {}, [
     element('caption', {}, [title]),
-    element('thead', { class: 'visually-hidden' }, [element('tr', {}, [element('th', { scope: 'col' }, [heading]), element('th', { scope: 'col' }, ['What it does'])])]),
-    element('tbody', {}, rows.map(([what, does]) => element('tr', {}, [element('th', { scope: 'row' }, [element('kbd', {}, [what])]), element('td', {}, [does])]))),
+    element('thead', { class: 'visually-hidden' }, [element('tr', {}, headings.map((heading) => element('th', { scope: 'col' }, [heading])))]),
+    element('tbody', {}, rows.map(([what, does]) => element('tr', {}, [element('th', { scope: 'row' }, [cell(what, typed === 'first')]), element('td', {}, [cell(does, typed === 'second')])]))),
   ]);
 }
 
 export function createHelp(): Help {
   const singleKeys = element('input', { type: 'checkbox' });
   singleKeys.checked = true;
-  const root = element('dialog', { class: 'help', 'aria-label': 'Keys and commands' });
+  const root = element('dialog', { class: 'help', 'aria-label': 'Help' });
   root.append(
-    element('h2', {}, ['Keys and commands']),
-    table('Type a command in the equation box and press Enter', 'Command', COMMANDS),
-    table('Keys', 'Key', KEYS),
+    // It takes the focus, or the dialog would open scrolled down to its first control.
+    element('h2', { tabindex: -1, autofocus: '' }, ['Help']),
+    table('Typing maths', ['Maths', 'What to type'], MATHS, 'second'),
+    table('Keys', ['Key', 'What it does'], KEYS),
+    table('Commands: type one in the equation box and press Enter', ['Command', 'What it does'], COMMANDS),
     element('label', {}, [singleKeys, 'Single-key shortcuts ( / and ? )']),
     button('Close', () => root.close(), { class: 'primary' }),
   );
