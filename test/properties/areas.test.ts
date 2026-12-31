@@ -108,11 +108,11 @@ type Area = Extract<AreaResult, { ok: true }>;
 const PARTS = ['integral', 'above', 'below', 'totalArea'] as const;
 
 /** What is wrong with one area taken by itself, or null. */
-function faultInOneArea(area: Area): string | null {
+function faultInOneArea(area: Area, direction: 1 | -1): string | null {
   const slack = 1e-12 * area.totalArea;
   const sizeOf = (side: 'above' | 'below'): number => area.regions.filter((region) => region.side === side).reduce((total, region) => total + region.size, 0);
   if (area.above < 0 || area.below < 0) return `above ${area.above} or below ${area.below} is negative`;
-  if (Math.abs(area.integral - (area.above - area.below)) > slack) return `integral ${area.integral} is not above ${area.above} less below ${area.below}`;
+  if (Math.abs(area.integral - direction * (area.above - area.below)) > slack) return `integral ${area.integral} is not above ${area.above} less below ${area.below}`;
   if (Math.abs(area.totalArea - (area.above + area.below)) > slack) return `total ${area.totalArea} is not above plus below`;
   if (Math.abs(sizeOf('above') - area.above) > slack || Math.abs(sizeOf('below') - area.below) > slack) return 'regions do not add to above and below';
   return null;
@@ -120,12 +120,15 @@ function faultInOneArea(area: Area): string | null {
 
 const agrees = (first: number, second: number, scale: number, tolerance: number): boolean => Math.abs(first - second) <= tolerance * scale + LEAST_DIFFERENCE;
 
-/** Three limits in order: whole numbers and simple fractions as a student types them, or any numbers. */
+/**
+ * Three limits in order, up or (every 4th case taken) down: whole numbers and simple fractions as a student types them, or
+ * any numbers.
+ */
 function limitsFor(index: number): readonly [number, number, number] {
   const random = randomFor('limits', index);
   const limit = (): number => (random.chance(0.5) ? (random.below(17) - 8) / 2 : random.between(-5, 5));
   const [first = 0, second = 0, third = 0] = [limit(), limit(), limit()].sort((a, b) => a - b);
-  return [first, second, third];
+  return index % 20 === 0 ? [third, second, first] : [first, second, third];
 }
 
 test('property 6: areas add up and integral = above - below (400 of the 2,000)', (context) => {
@@ -134,10 +137,14 @@ test('property 6: areas add up and integral = above - below (400 of the 2,000)',
   let comparedCount = 0;
   let totalsCount = 0;
   let refusedCount = 0;
+  let backwardsCount = 0;
   for (const one of corpus().filter((each) => each.index % 5 === 0)) {
     const curve = expanded(one);
     if (curve === null || one.variable !== 'x') continue;
     const [a, b, c] = limitsFor(one.index);
+    // Backwards limits change the sign of the integral and of nothing else.
+    const direction = a <= c ? 1 : -1;
+    if (direction === -1) backwardsCount += 1;
     const f = compile(curve, 'x', one.parameters);
     const fail = (what: string): void => {
       failures.push({ input: show(one.expr), message: describeFailure(one, `from ${a} by ${b} to ${c}: ${what}`) });
@@ -146,7 +153,7 @@ test('property 6: areas add up and integral = above - below (400 of the 2,000)',
     const right = areaUnderCurve(curve, one.parameters, b, c);
     const whole = areaUnderCurve(curve, one.parameters, a, c);
     for (const area of [left, right, whole]) {
-      const fault = area.ok ? faultInOneArea(area) : null;
+      const fault = area.ok ? faultInOneArea(area, direction) : null;
       if (fault !== null) fail(fault);
     }
     if (!whole.ok) {
@@ -156,7 +163,7 @@ test('property 6: areas add up and integral = above - below (400 of the 2,000)',
       continue;
     }
     for (const half of [left, right]) if (!half.ok && half.reason !== 'not-accurate-enough') fail(`a half is refused as ${half.reason} though the whole has an area`);
-    if (left.ok && right.ok && a < b && b < c) {
+    if (left.ok && right.ok && a !== b && b !== c) {
       addedCount += 1;
       for (const part of PARTS) {
         if (!agrees(left[part] + right[part], whole[part], whole.totalArea, ADDITIVE_TOLERANCE)) fail(`${part}: ${left[part]} + ${right[part]} is not ${whole[part]}`);
@@ -166,12 +173,14 @@ test('property 6: areas add up and integral = above - below (400 of the 2,000)',
     // A curve that is nothing but rounding, as root(sin pi) is, gives a quadrature of its values nothing true to add up.
     const isAllRounding = [0.1, 0.3, 0.5, 0.7, 0.9].every((share) => couldBe(0, spreadAt(curve, 'x', a + (c - a) * share, one.parameters), 0));
     if (isAllRounding) continue;
-    const separate = separateAreas(f, a, c);
+    const separate = separateAreas(f, Math.min(a, c), Math.max(a, c));
     if (separate === null) continue;
     comparedCount += 1;
     for (const part of ['above', 'below'] as const) {
       if (!agrees(whole[part], separate[part], whole.totalArea, QUADRATURE_TOLERANCE)) fail(`${part} is ${whole[part]}, by the separate quadrature ${separate[part]}`);
     }
+    const signed = direction * (separate.above - separate.below);
+    if (!agrees(whole.integral, signed, whole.totalArea, QUADRATURE_TOLERANCE)) fail(`integral is ${whole.integral}, by the separate quadrature ${signed}`);
     // The running total at 20 places, against the same quadrature taken a step at a time.
     const totals = runningTotal(curve, one.parameters, a, c, 20);
     if (totals === null) {
@@ -181,10 +190,10 @@ test('property 6: areas add up and integral = above - below (400 of the 2,000)',
     let expected = 0;
     let from = a;
     for (const { x, y } of totals) {
-      if (x > from) {
-        const step = separateAreas(f, from, x);
+      if (x !== from) {
+        const step = separateAreas(f, Math.min(from, x), Math.max(from, x));
         if (step === null) break;
-        expected += step.above - step.below;
+        expected += direction * (step.above - step.below);
         from = x;
       }
       totalsCount += 1;
@@ -194,8 +203,9 @@ test('property 6: areas add up and integral = above - below (400 of the 2,000)',
       }
     }
   }
-  context.diagnostic(`added up ${addedCount}, against quadrature ${comparedCount}, running totals ${totalsCount}, whole range refused ${refusedCount}`);
+  context.diagnostic(`added up ${addedCount}, against quadrature ${comparedCount}, running totals ${totalsCount}, whole range refused ${refusedCount}, limits backwards ${backwardsCount}`);
   assertOnlyKnownFaults(failures);
+  assert.ok(backwardsCount >= 80, `only ${backwardsCount} with limits backwards`);
   assert.ok(addedCount >= 180, `only ${addedCount} areas added up`);
   assert.ok(comparedCount >= 160, `only ${comparedCount} compared with the separate quadrature`);
   assert.ok(totalsCount >= 3000, `only ${totalsCount} running totals checked`);

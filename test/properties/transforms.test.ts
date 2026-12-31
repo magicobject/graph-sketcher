@@ -90,29 +90,33 @@ function isLostToReciprocal(height: number, steps: readonly TransformStep[], shi
 
 interface Outcome { readonly problem: { readonly point: number; readonly what: string } | null; readonly judged: number; readonly excused: number }
 
-function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair[], steps: readonly TransformStep[]): Outcome {
+function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair[], steps: readonly TransformStep[], isRoundTrip: boolean): Outcome {
   const before: RealFunction = compile(original, one.variable, one.parameters);
   const after = compile(returned, one.variable, one.parameters);
   const stepped = byHand(before, steps);
+  // After the steps and their opposites the curve should be the original; after a step alone, what byHand makes of it.
+  const target = isRoundTrip ? before : stepped;
   const upSize = sizeOfShift(pairs, 'up');
   const rightSize = sizeOfShift(pairs, 'right');
   let judged = 0;
   let excused = 0;
   for (const point of one.points) {
-    const expected = before(point);
+    const expected = target(point);
     const got = after(point);
     // Adding a large number and taking it away again loses that many figures.
     const isMatch = (first: number): boolean =>
       Number.isNaN(first) ? Number.isNaN(got) : Math.abs(got - first) <= TOLERANCE * Math.max(1, Math.abs(first), upSize);
-    if (isMatch(expected) || (Number.isNaN(got) && isLostToReciprocal(expected, steps, upSize))) {
+    if (isMatch(expected) || (isRoundTrip && Number.isNaN(got) && isLostToReciprocal(expected, steps, upSize))) {
       judged += 1;
       continue;
     }
     // Shifting x and shifting it back moves it by rounding, which matters at the end of a domain: sqrt x at 0.
     const nudge = 4 * Number.EPSILON * (Math.abs(point) + rightSize);
     const spread = spreadAt(original, one.variable, point, one.parameters);
-    const isRounding = isMatch(stepped(point)) || [point - nudge, point + nudge].some((near) => isMatch(before(near)) || isMatch(stepped(near)))
-      || couldBe(got, spread, TOLERANCE) || ((Number.isNaN(got) || Number.isNaN(expected)) && spread.overflows);
+    const isRounding = isMatch(stepped(point)) || [point - nudge, point + nudge].some((near) => isMatch(target(near)) || isMatch(stepped(near)))
+      || (isRoundTrip && couldBe(got, spread, TOLERANCE)) || ((Number.isNaN(got) || Number.isNaN(expected)) && spread.overflows)
+      // A step alone: how far rounding moves what was written, carried through the same steps.
+      || (!isRoundTrip && couldBe(got, spreadAt(returned, one.variable, point, one.parameters), TOLERANCE));
     if (isRounding) excused += 1;
     else return { problem: { point, what: `was ${expected}, came back as ${got}` }, judged, excused };
   }
@@ -125,6 +129,7 @@ test('property 8: a step, or three, followed by the opposite gives the original 
   let judgedPoints = 0;
   let excusedPoints = 0;
   let movedCount = 0;
+  let singleCount = 0;
   for (const one of corpus()) {
     if (one.variable !== 'x') continue;
     const original = expanded(one);
@@ -137,7 +142,17 @@ test('property 8: a step, or three, followed by the opposite gives the original 
     const changed = one.index % 3 === 0 ? steps.reduce((expr, step) => applySteps(expr, [step]), one.expr) : applySteps(one.expr, steps);
     const returned = expanded(one, changed);
     if (returned === null) continue;
-    const { problem, judged, excused } = compare(one, original, returned, pairs, steps);
+    let { problem, judged, excused } = compare(one, original, returned, pairs, steps, true);
+    // A step and its opposite would both be wrong in the same way, so the first step is also checked by itself.
+    const [first] = pairs;
+    assert.ok(first !== undefined);
+    const alone = expanded(one, applySteps(one.expr, [first.step]));
+    if (problem === null && alone !== null) {
+      const single = compare(one, original, alone, [first], [first.step], false);
+      if (single.problem !== null) problem = { point: single.problem.point, what: `after ${JSON.stringify(first.step)} alone, by hand ${single.problem.what}` };
+      singleCount += single.judged;
+      excused += single.excused;
+    }
     checkedCount += 1;
     judgedPoints += judged;
     excusedPoints += excused;
@@ -157,15 +172,26 @@ test('property 8: a step, or three, followed by the opposite gives the original 
       const scale = TOLERANCE * Math.max(1, Math.abs(start.x), Math.abs(start.y), sizeOfShift(pairs, 'right'), sizeOfShift(pairs, 'up'));
       const hand = movedByHand(start, steps);
       const isNear = (to: { x: number; y: number }): boolean => Math.abs(end.x - to.x) <= scale && Math.abs(end.y - to.y) <= scale;
+      const [firstStep] = steps;
+      const movedOnce = firstStep === undefined ? null : movePoint(start, firstStep);
+      if (firstStep !== undefined && movedOnce !== null) {
+        const once = movedByHand(start, [firstStep]);
+        const slack = TOLERANCE * Math.max(1, Math.abs(once.x), Math.abs(once.y));
+        if (!(Math.abs(movedOnce.x - once.x) <= slack && Math.abs(movedOnce.y - once.y) <= slack)) {
+          failures.push({ input: show(one.expr), message: describeFailure(one, `movePoint by ${JSON.stringify(firstStep)} takes (${start.x}, ${start.y}) to (${movedOnce.x}, ${movedOnce.y})`, x) });
+          break;
+        }
+      }
       if (isNear(start) || isNear(hand)) continue;
       failures.push({ input: show(one.expr), message: describeFailure(one, `movePoint by ${JSON.stringify(steps)} takes (${start.x}, ${start.y}) to (${end.x}, ${end.y})`, x) });
       break;
     }
   }
-  context.diagnostic(`checked ${checkedCount} expressions at ${judgedPoints} points, ${movedCount} points moved, ${excusedPoints} points excused as rounding`);
+  context.diagnostic(`checked ${checkedCount} expressions at ${judgedPoints} points, ${movedCount} points moved, ${singleCount} points after one step alone, ${excusedPoints} points excused as rounding`);
   assertOnlyKnownFaults(failures);
   assert.ok(checkedCount >= 0.9 * CASE_COUNT, `only ${checkedCount} checked`);
   assert.ok(judgedPoints >= 18 * 0.9 * CASE_COUNT, `only ${judgedPoints} points judged`);
   assert.ok(movedCount >= 10 * CASE_COUNT, `only ${movedCount} points moved`);
+  assert.ok(singleCount >= 18 * 0.9 * CASE_COUNT, `only ${singleCount} points after one step`);
   assert.ok(excusedPoints <= 0.01 * judgedPoints, `${excusedPoints} points put down to rounding`);
 });
