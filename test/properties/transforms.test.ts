@@ -116,7 +116,7 @@ function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair
     const isRounding = isMatch(stepped(point)) || [point - nudge, point + nudge].some((near) => isMatch(target(near)) || isMatch(stepped(near)))
       || (isRoundTrip && couldBe(got, spread, TOLERANCE)) || ((Number.isNaN(got) || Number.isNaN(expected)) && spread.overflows)
       // A step alone: how far rounding moves what was written, carried through the same steps.
-      || (!isRoundTrip && couldBe(got, spreadAt(returned, one.variable, point, one.parameters), TOLERANCE));
+      || (!isRoundTrip && couldBe(expected, spreadAt(returned, one.variable, point, one.parameters), TOLERANCE));
     if (isRounding) excused += 1;
     else return { problem: { point, what: `was ${expected}, came back as ${got}` }, judged, excused };
   }
