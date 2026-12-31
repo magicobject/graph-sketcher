@@ -6,6 +6,7 @@ import { findFeatures } from '../../src/core/analyse.ts';
 import { compile } from '../../src/core/evaluate.ts';
 import type { Feature, Interval, RealFunction } from '../../src/core/types.ts';
 import { corpus } from './generator.ts';
+import { KNOWN_FAULTS } from './known-faults.ts';
 import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, show, spreadAt, type Failure } from './support.ts';
 
 const RANGE: Interval = { from: -10, to: 10, includesFrom: true, includesTo: true };
@@ -111,7 +112,7 @@ test('property 5: roots give f close to 0 and turning points have gradient close
     if (judged > 0) checkedCount += 1;
   }
   context.diagnostic(`checked ${checkedCount} expressions: ${rootCount} roots, ${turningCount} turning points, ${excusedCount} roots put down to rounding`);
-  assertOnlyKnownFaults(failures);
+  assertOnlyKnownFaults(failures, KNOWN_FAULTS);
   assert.ok(checkedCount >= 150, `only ${checkedCount} expressions had a root or turning point`);
   assert.ok(rootCount >= 200, `only ${rootCount} roots`);
   assert.ok(turningCount >= 150, `only ${turningCount} turning points`);

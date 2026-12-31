@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { findFeatures, findIntersections, findZeros } from '../../src/core/analyse.ts';
 import { findTroubleSpots, stretchesWithValues } from '../../src/core/trouble-spots.ts';
 import { corpus } from './generator.ts';
+import { KNOWN_FAULTS } from './known-faults.ts';
 import { rangeFor, Robustness } from './never-fails.ts';
 import { assertOnlyKnownFaults, expanded } from './support.ts';
 
@@ -22,6 +23,6 @@ test('property 4: searching for features never throws, hangs or gives an infinit
     robustness.call(one, 'findIntersections', () => findIntersections(curve, one.definitions.g, parameters, range));
   }
   context.diagnostic(robustness.summary());
-  assertOnlyKnownFaults(robustness.failures);
+  assertOnlyKnownFaults(robustness.failures, KNOWN_FAULTS);
   assert.ok(robustness.fewestCalls() >= 195, `a part was called only ${robustness.fewestCalls()} times`);
 });

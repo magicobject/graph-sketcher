@@ -4,6 +4,7 @@ import { expandReferences } from '../../src/core/references.ts';
 import { toPlainText } from '../../src/core/format.ts';
 import type { Expr, FunctionName, Interval, ParameterValues, VariableName } from '../../src/core/types.ts';
 import type { Case } from './generator.ts';
+import type { KnownFault } from './known-faults.ts';
 import { randomFor, SEED } from './random.ts';
 
 /** The tree written out in full, domains and all, by the test itself. Known faults are matched on this. */
@@ -42,8 +43,6 @@ export function describeFailure(one: Case, what: string, point: number | null = 
   ].join('\n');
 }
 
-/** A fault found in the app, kept in sight. input is the whole tree, as show() writes it. */
-export interface KnownFault { readonly input: string; readonly reason: string }
 
 export interface Failure { readonly input: string; readonly message: string }
 
