@@ -1,0 +1,162 @@
+// Test plan section 3, property 8: a step followed by its opposite gives the original curve. |f(x)| and f(|x|) lose half
+// the curve and have no opposite, so they are not part of this.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { compile } from '../../src/core/evaluate.ts';
+import { applySteps, movePoint } from '../../src/core/transform.ts';
+import type { Expr, RealFunction, TransformStep } from '../../src/core/types.ts';
+import { CASE_COUNT, corpus, type Case } from './generator.ts';
+import { randomFor, type Random } from './random.ts';
+import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, show, spreadAt, type Failure } from './support.ts';
+
+const TOLERANCE = 1e-9;
+
+/** Shifts as typed or dragged: whole, simple decimals, multiples of pi, and anything. */
+function distance(random: Random): number {
+  return random.pick([0, 1, -2, 3, 0.1, -0.7, 2.5, Math.PI / 6, -Math.PI, Math.E, 100, random.between(-5, 5)]);
+}
+
+const factor = (random: Random): number => random.pick([2, 0.5, -1, -3, 3, 1 / 3, 0.37, 1.5, 1000, 0.001]);
+
+interface Pair { readonly step: TransformStep; readonly opposite: TransformStep }
+
+function randomPair(random: Random): Pair {
+  switch (random.below(6)) {
+    case 0: {
+      const [right, up] = [distance(random), distance(random)];
+      return { step: { kind: 'translate', right, up }, opposite: { kind: 'translate', right: -right, up: -up } };
+    }
+    case 1: {
+      const by = factor(random);
+      return { step: { kind: 'stretch-x', factor: by }, opposite: { kind: 'stretch-x', factor: 1 / by } };
+    }
+    case 2: {
+      const by = factor(random);
+      return { step: { kind: 'stretch-y', factor: by }, opposite: { kind: 'stretch-y', factor: 1 / by } };
+    }
+    case 3: return { step: { kind: 'reflect-in-x-axis' }, opposite: { kind: 'reflect-in-x-axis' } };
+    case 4: return { step: { kind: 'reflect-in-y-axis' }, opposite: { kind: 'reflect-in-y-axis' } };
+    default: return { step: { kind: 'reciprocal' }, opposite: { kind: 'reciprocal' } };
+  }
+}
+
+/** How far, and how large, the numbers in the steps are: rounding grows with them. */
+const sizeOfShift = (pairs: readonly Pair[], side: 'right' | 'up'): number =>
+  pairs.reduce((total, { step }) => total + (step.kind === 'translate' ? Math.abs(step[side]) : 0), 0);
+
+/**
+ * The steps done one after another in the test's own arithmetic. It should come back to the original, and where it does
+ * not, that is what the computer's numbers do with these steps and no fault of the app: (1/y - 3) + 3 loses six figures
+ * of a y in the thousand millions, and 1/(1/y) has no value at y = 0.
+ */
+function byHand(f: RealFunction, steps: readonly TransformStep[]): RealFunction {
+  return steps.reduce<RealFunction>((current, step) => {
+    switch (step.kind) {
+      case 'translate': return (x) => current(x - step.right) + step.up;
+      case 'stretch-x': return (x) => current(x / step.factor);
+      case 'stretch-y': return (x) => step.factor * current(x);
+      case 'reflect-in-x-axis': return (x) => -current(x);
+      case 'reflect-in-y-axis': return (x) => current(-x);
+      case 'reciprocal': return (x) => {
+        const value = 1 / current(x);
+        return Number.isFinite(value) ? value : NaN;
+      };
+      case 'modulus-of-output':
+      case 'modulus-of-input': throw new Error('these have no opposite');
+      default: {
+        const unreachable: never = step;
+        return unreachable;
+      }
+    }
+  }, f);
+}
+
+/** The same for one point, as the tool moves it. */
+function movedByHand(start: { x: number; y: number }, steps: readonly TransformStep[]): { x: number; y: number } {
+  return steps.reduce(({ x, y }, step) => ({
+    x: step.kind === 'translate' ? x + step.right : step.kind === 'stretch-x' ? x * step.factor : step.kind === 'reflect-in-y-axis' ? -x : x,
+    y: step.kind === 'translate' ? y + step.up : step.kind === 'stretch-y' ? y * step.factor : step.kind === 'reflect-in-x-axis' ? -y : step.kind === 'reciprocal' ? 1 / y : y,
+  }), start);
+}
+
+interface Outcome { readonly problem: { readonly point: number; readonly what: string } | null; readonly judged: number; readonly excused: number }
+
+function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair[], steps: readonly TransformStep[]): Outcome {
+  const before: RealFunction = compile(original, one.variable, one.parameters);
+  const after = compile(returned, one.variable, one.parameters);
+  const stepped = byHand(before, steps);
+  const upSize = sizeOfShift(pairs, 'up');
+  const rightSize = sizeOfShift(pairs, 'right');
+  let judged = 0;
+  let excused = 0;
+  for (const point of one.points) {
+    const expected = before(point);
+    const got = after(point);
+    // Adding a large number and taking it away again loses that many figures.
+    const isMatch = (first: number): boolean =>
+      Number.isNaN(first) ? Number.isNaN(got) : Math.abs(got - first) <= TOLERANCE * Math.max(1, Math.abs(first), upSize);
+    if (isMatch(expected)) {
+      judged += 1;
+      continue;
+    }
+    // Shifting x and shifting it back moves it by rounding, which matters at the end of a domain: sqrt x at 0.
+    const nudge = 4 * Number.EPSILON * (Math.abs(point) + rightSize);
+    const spread = spreadAt(original, one.variable, point, one.parameters);
+    const isRounding = isMatch(stepped(point)) || [point - nudge, point + nudge].some((near) => isMatch(before(near)) || isMatch(stepped(near)))
+      || couldBe(got, spread, TOLERANCE) || ((Number.isNaN(got) || Number.isNaN(expected)) && spread.overflows);
+    if (isRounding) excused += 1;
+    else return { problem: { point, what: `was ${expected}, came back as ${got}` }, judged, excused };
+  }
+  return { problem: null, judged, excused };
+}
+
+test('property 8: a step, or three, followed by the opposite gives the original curve (all 2,000)', (context) => {
+  const failures: Failure[] = [];
+  let checkedCount = 0;
+  let judgedPoints = 0;
+  let excusedPoints = 0;
+  let movedCount = 0;
+  for (const one of corpus()) {
+    if (one.variable !== 'x') continue;
+    const original = expanded(one);
+    if (original === null) continue;
+    const random = randomFor('steps', one.index);
+    // Mostly one step at a time, as the property says; every 4th time three, undone in reverse order.
+    const pairs = Array.from({ length: one.index % 4 === 0 ? 3 : 1 }, () => randomPair(random));
+    const steps = [...pairs.map(({ step }) => step), ...pairs.map(({ opposite }) => opposite).reverse()];
+    // All in one list (as a link holds them) or one applySteps after another.
+    const changed = one.index % 3 === 0 ? steps.reduce((expr, step) => applySteps(expr, [step]), one.expr) : applySteps(one.expr, steps);
+    const returned = expanded(one, changed);
+    if (returned === null) continue;
+    const { problem, judged, excused } = compare(one, original, returned, pairs, steps);
+    checkedCount += 1;
+    judgedPoints += judged;
+    excusedPoints += excused;
+    if (problem !== null) {
+      const what = `after ${JSON.stringify(steps)} it is ${show(changed)}, which ${problem.what}`;
+      failures.push({ input: show(one.expr), message: describeFailure(one, what, problem.point) });
+    }
+    // The same for the points the tool moves about.
+    const f = compile(original, 'x', one.parameters);
+    for (const x of one.points) {
+      const start = { x, y: f(x) };
+      if (Number.isNaN(start.y)) continue;
+      const end = steps.reduce<ReturnType<typeof movePoint>>((point, step) => (point === null ? null : movePoint(point, step)), start);
+      // A root has no image under the reciprocal.
+      if (end === null) continue;
+      movedCount += 1;
+      const scale = TOLERANCE * Math.max(1, Math.abs(start.x), Math.abs(start.y), sizeOfShift(pairs, 'right'), sizeOfShift(pairs, 'up'));
+      const hand = movedByHand(start, steps);
+      const isNear = (to: { x: number; y: number }): boolean => Math.abs(end.x - to.x) <= scale && Math.abs(end.y - to.y) <= scale;
+      if (isNear(start) || isNear(hand)) continue;
+      failures.push({ input: show(one.expr), message: describeFailure(one, `movePoint by ${JSON.stringify(steps)} takes (${start.x}, ${start.y}) to (${end.x}, ${end.y})`, x) });
+      break;
+    }
+  }
+  context.diagnostic(`checked ${checkedCount} expressions at ${judgedPoints} points, ${movedCount} points moved, ${excusedPoints} points excused as rounding`);
+  assert.ok(checkedCount >= 0.9 * CASE_COUNT, `only ${checkedCount} checked`);
+  assert.ok(judgedPoints >= 18 * 0.9 * CASE_COUNT, `only ${judgedPoints} points judged`);
+  assert.ok(movedCount >= 10 * CASE_COUNT, `only ${movedCount} points moved`);
+  assert.ok(excusedPoints <= 0.01 * judgedPoints, `${excusedPoints} points put down to rounding`);
+  assertOnlyKnownFaults(failures);
+});
