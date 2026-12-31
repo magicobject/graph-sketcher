@@ -46,7 +46,8 @@ const CURVE_CLEARANCE_PX = 2.5;
 const NEAR_PX = [7, 14];
 const LEADER_AFTER_PX = 18;
 const FAR_PX = [30, 48];
-const FURTHEST_PX = [70, 96, 130, 170];
+// No further than this: a longer line crosses other curves and says less than a tap on the dot does.
+const FURTHEST_PX = [66];
 
 const DIRECTIONS: Readonly<Record<Side, readonly [number, number]>> = {
   above: [0, -1], below: [0, 1], left: [-1, 0], right: [1, 0],
