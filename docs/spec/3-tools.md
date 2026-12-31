@@ -31,7 +31,7 @@ In release 1 only Explore exists. The other tabs are not shown, and the commands
 
 - **K1** One switch. The grid, scales and unlabelled dots go. The axes stay, with arrows, x, y and O.
 - **K2** What stays: the curve, dashed asymptotes with their equations, and exact coordinates of roots, the y-intercept, turning points, corners and holes (an open circle). Coordinates only, without "max" or "min", as in an exam.
-- **K3** Labels never cover each other or the curve. If there is no room, the label moves away with a thin line to its point, which never crosses another label. If there is still no room, the label goes but the dot stays, and the app says "Some points are not labelled. Zoom in, or open Key features." Turning points are labelled first, then roots and intercepts, then the rest.
+- **K3** Labels never cover each other or the curve. If there is no room, the label moves away with a thin line to its point, which never crosses another label. If there is still no room, the label goes but the dot stays, and the app says "Some points are not labelled. Tap a dot to see what it is, or zoom in." The coordinates of the point being traced are placed first and never dropped: with no room, they go on a white plate over the curve. In accurate style each axis in view keeps at least two numbers. Turning points are labelled first, then roots and intercepts, then the rest.
 - **K4** Print gives one clean page: the sketch, its equation (with the value of any slider), nothing else. It has the x and y ranges of the screen, each stretched to the page, unless equal scales are needed. A second choice prints blank axes to sketch on.
 
 ## 3. Transform (T)
