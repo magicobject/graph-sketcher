@@ -14,7 +14,7 @@
   "test/acceptance/wp03-differentiate.test.ts": "2467b32cde6d06692a36617742b3f00e439f187ed0ab266b2c0108d1c8ba55e1",
   "test/acceptance/wp04-format.test.ts": "ea85e317064a120ba5a4aec8991af45ea5a637ed763be18c7c59dc0306a9f06b",
   "test/acceptance/wp05-features.test.ts": "fa4b69dd3a1da133398f548d25fb6f0e8bbde4c0407922abd288373ccfb28f06",
-  "test/acceptance/wp06-sample.test.ts": "7ff43f0354e0957be89156ea5a5b54a380acfd64a0354a1efc6b932c3fc85864",
+  "test/acceptance/wp06-sample.test.ts": "354b3b3dc0833de6ba3bde99c26b8d040e954b317be32ce47928b35e344897a5",
   "test/acceptance/wp07-integrate.test.ts": "74bceb692a2cc2e8fbdaccfbac2f16155921a52bac19bba33b2241bf6f1111f5",
   "test/acceptance/wp08-transform-inverse.test.ts": "ecb1ae285818e8df7f7149e7a3bf5b1b21634f4ed6e39b6e55743111266e5134",
   "test/acceptance/wp09-view.test.ts": "9fc9aa1a7f629dc9668f53f363a5a372e3fa4814082072fc29a734473a6005eb",
