@@ -33,9 +33,6 @@ test('the page has no inline script or style, and only relative addresses', () =
 test('a changed file gets a new name: the hashes are in the page', () => {
   const page = readFileSync(join(DIST, 'index.html'), 'utf8');
   for (const name of readdirSync(DIST).filter((file) => /\.(css|js)$/.test(file))) expect(page).toContain(`"./${name}"`);
-  // A rough guard on spec 4.8: at most 120 KB compressed, fonts apart, so well under this uncompressed.
-  const bytes = readdirSync(DIST).filter((name) => /\.(css|js|html)$/.test(name)).reduce((total, name) => total + readFileSync(join(DIST, name)).length, 0);
-  expect(bytes).toBeLessThan(120_000);
 });
 
 test('opens from a file: address, script and fonts included', async ({ page }) => {

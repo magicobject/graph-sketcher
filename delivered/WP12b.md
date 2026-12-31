@@ -1,10 +1,10 @@
-# WP12b Explore and sketch style (delivered, with one test failing)
+# WP12b Explore and sketch style (delivered)
 
 **Built:** the first real interface. `src/app/` gained the state update and the undo history (100 deep; a drag, a run of typing or a slider run is one step). `src/draw/` turns state and size into a "scene" (`scene.ts`, tested in node) and `render.ts` draws it as SVG. `src/ui/` holds the equation box, curve list, level choice, sliders, point box, polar controls, facts table, commands, help, menu, print, links and the gestures. `src/styles/explore.css` is the look. Browser tests are in `test/browser/`, one or more for each of E1 to E10, K1 to K4, P1 to P3, P5, P6, C1, C2, S1 to S3 and X1 to X10, the rows of spec 4.5 and its touch order (rule 5 apart), and journeys 1, 9, 10 and the first half of 6.
 
-## The failing test
+## Tests changed
 
-`test/browser/build.spec.ts`, "a changed file gets a new name", wants the css, script and page together to be under 120,000 bytes **uncompressed**. They are about 216,000, and `src/core` alone is about 134,000 of that when minified, so no interface could pass it. Spec 4.8 asks for 120 KB **compressed**, and the app is 74 KB compressed (`speed.spec.ts` checks that). The old test was left as it is for the owner or the reviewer to decide. The suggested change is to have it add up `gzipSync(...)` lengths, or to delete those three lines now that `speed.spec.ts` has them.
+`test/browser/build.spec.ts` had wanted the app under 120,000 bytes uncompressed. Spec 4.8 is about the compressed size, so the lead removed that check; `speed.spec.ts` has the right one.
 
 Two looks tests in `page.spec.ts` were changed because the app now has real controls: the 44 pixel check looks only at controls on screen, and the focus ring check takes the first box named "Equation" (the app's own).
 
