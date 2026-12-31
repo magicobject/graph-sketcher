@@ -131,7 +131,7 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
 .graph-buttons { position: absolute; display: flex; flex-wrap: wrap; gap: 0.5rem; z-index: 2; }
 .graph-buttons button { box-shadow: 0 2px 6px rgb(15 36 64 / 13%); }
 .graph-buttons.top-left { top: 0.75rem; left: 0.75rem; }
-.graph-buttons.top-right { top: 0.75rem; right: 0.75rem; justify-content: flex-end; }
+.graph-buttons.top-right { top: 0.75rem; right: 0.75rem; justify-content: flex-end; z-index: 4; }
 .graph-buttons.bottom-right { bottom: 0.75rem; right: 0.75rem; justify-content: flex-end; max-width: calc(100% - 1.5rem); }
 .angle-switch button { box-shadow: none; }
 .angle-switch { box-shadow: 0 2px 6px rgb(15 36 64 / 13%); }
@@ -172,6 +172,8 @@ svg.graph .labels.fresh { animation: appear 0.15s ease-out; }
   .angle-switch button { padding-inline: 0.5rem; font-size: 0.875rem; }
   .graph-notes { left: 0.5rem; }
   .panel { padding: 0.75rem; }
+  /* The menu stays inside the graph, which hides what spills out of it. */
+  .menu-list { max-height: calc(58dvh - 5rem); min-height: 11rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

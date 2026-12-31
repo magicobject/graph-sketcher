@@ -7,7 +7,7 @@ import { rectsOverlap, segmentCrosses, type Rect } from '../../src/draw/labels.t
 import { writeValue, shown } from '../../src/draw/numbers.ts';
 import { prepareLines } from '../../src/draw/prepare.ts';
 import { buildScene, type Scene, type SceneInput } from '../../src/draw/scene.ts';
-import { snapToStep, traceMove } from '../../src/draw/trace.ts';
+import { snapToStep, traceMove, traceReading } from '../../src/draw/trace.ts';
 import type { AngleUnit, ParameterValues } from '../../src/core/types.ts';
 
 interface Options { readonly unit?: AngleUnit; readonly isSketch?: boolean; readonly widthPx?: number; readonly heightPx?: number; readonly parameters?: ParameterValues; readonly traceAt?: number }
@@ -133,4 +133,11 @@ test('the dot stops at a feature on the way, and snaps to short numbers', () => 
   // Held at a stop, a twitch of the finger does not leave it.
   assert.equal(traceMove(2, 2.05, [2], 0.1), 2);
   assert.equal(snapToStep(0.123456, 0.05), 0.1);
+});
+
+test('a part of a polar point that should be nothing reads as 0, not as the computer\u2019s remainder', () => {
+  const [line] = prepareLines(['r = 1 + 2cos \u03b8'], 'radians', {});
+  assert.equal(line?.status, 'ready');
+  if (line?.status !== 'ready') return;
+  assert.equal(traceReading(line, {}, Math.PI / 2)?.where, '(0, 1)');
 });

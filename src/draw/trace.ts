@@ -37,6 +37,9 @@ export function traceLetter(prepared: PreparedLine): 'x' | 'y' | '\u03b8' | 't' 
   }
 }
 
+/** cos(pi/2) comes out as 6 x 10^-17: a part that small beside the radius is the computer's 0, not a number to show. */
+const withoutNoise = (part: number, radius: number): number => (Math.abs(part) <= Math.abs(radius) * 1e-12 ? 0 : part);
+
 export function traceReading(prepared: Ready, parameters: ParameterValues, at: number, asymptotes: readonly AsymptoteLine[] = []): TraceReading | null {
   const { drawable } = prepared;
   const reading = (x: number, y: number, writtenX = writeValue(x), writtenY = writeValue(y), lead = ''): TraceReading | null => {
@@ -54,7 +57,7 @@ export function traceReading(prepared: Ready, parameters: ParameterValues, at: n
     case 'polar': {
       const r = compile(drawable.expr, 'theta', parameters)(at);
       const lead = `(r, \u03b8) = (${shown(writeValue(r))}, ${shown(writeValue(at))})`;
-      return Number.isFinite(r) ? reading(r * Math.cos(at), r * Math.sin(at), undefined, undefined, lead) : null;
+      return Number.isFinite(r) ? reading(withoutNoise(r * Math.cos(at), r), withoutNoise(r * Math.sin(at), r), undefined, undefined, lead) : null;
     }
     case 'parametric': {
       const x = compile(drawable.x, 't', parameters)(at);
