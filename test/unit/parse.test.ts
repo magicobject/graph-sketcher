@@ -119,6 +119,8 @@ const SUGGESTIONS: readonly (readonly [string, readonly string[]])[] = [
   ['sin x2', ['sin x^2']], ['x10', ['x^10']], ['x99', ['x^99']], ['y = x2y', ['y = x^2y']], ['1/x2', ['1/x^2']], ['f(x)2', ['f(x)^2']], ['x2 + x3', ['x^2 + x3']], ['1/2x2', ['1/(2x2)', '1/2x^2']],
   ['x2.5', []], ['x2.', []], ['x 2', []], ['x*2', []], ['x^22', []], ['e^x2', []], ['x^(x2)', []], ['x^-x2', []], ['x^(2x)2', []], ['x2^3', []], ['x2\u00b2', []], ['x\u00b22', []],
   ['2x', []], ['x1', []], ['x0', []], ['x02', []], ['x100', []], ['|x|2', []], ['a2', []], ['\u03c02', []], ['[x + 1]2', []], ['log_x2', []], ['log_(x)2x', []],
+  // A bracket of numbers has no power to lose.
+  ['(3/4)2x', []], ['10(2)5', []], ['(2\u03c0)2', []], ['f(2)3 + x', []], ['(a + 1)2', ['(a + 1)^2']], ['((x) + 1)2', ['((x) + 1)^2']],
 ];
 for (const [typed, replacements] of SUGGESTIONS) {
   test(`"${typed}" offers ${JSON.stringify(replacements)}`, () => {

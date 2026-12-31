@@ -178,6 +178,8 @@ export function findSuggestions(text: string, tokens: readonly Token[], notes: R
     if (base === undefined || (base.kind !== 'variable' && !isClosingBracket)) return null;
     if (power?.kind !== 'number' || power.start !== base.end || !LOST_POWER.test(source(index + 1, index + 1))) return null;
     const from = isClosingBracket ? partnerIndex(tokens, index, -1) : index;
+    // (3/4)2x is three quarters of 2x: a bracket of numbers has no power to lose.
+    if (isClosingBracket && !tokens.slice(from, index).some(isUnknownLetter)) return null;
     // After "_" it is the base of a log, and a number with its own power is left as it is.
     if (isSymbol(tokens[from - 1], '_') || isSymbol(after, '^') || isInPower(index)) return null;
     return { fromIndex: from, toIndex: index + 1, replacement: `${text.slice(0, power.start)}^${text.slice(power.start)}` };

@@ -3,11 +3,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findAllFeatures } from '../../src/draw/features.ts';
+import { decodeState, defaultState, encodeState } from '../../src/core/link.ts';
 import { quadraticOf } from '../../src/core/inverse-formula.ts';
 import { parseStatement } from '../../src/core/parse.ts';
+import { zoomAbout } from '../../src/core/view.ts';
 import { fittedView } from '../../src/draw/fit.ts';
 import { prepareLines } from '../../src/draw/prepare.ts';
-import { buildScene } from '../../src/draw/scene.ts';
+import { buildScene, type Scene } from '../../src/draw/scene.ts';
 import type { AngleUnit, ParameterValues, Point, Viewport } from '../../src/core/types.ts';
 
 const DESKTOP = { widthPx: 940, heightPx: 800 };
@@ -100,12 +102,71 @@ test('E9 on a narrow graph in radians, meetings beyond -\u03c0 to \u03c0 do not 
   assertHolds(windowOf(['x^2', '2x + 35'], { size: PHONE }), [at(-5, 25), at(7, 49)], 'a parabola and a line');
 });
 
-test('E9 tan x with x opens with its labels on a phone', () => {
-  const lines = prepareLines(['tan x', 'x'], 'radians', {});
-  const view = fittedView(lines, {}, 'radians', PHONE);
+function sceneOf(texts: readonly string[], size: typeof DESKTOP): { readonly view: Viewport; readonly scene: Scene } {
+  const lines = prepareLines(texts, 'radians', {});
+  const view = fittedView(lines, {}, 'radians', size);
   const scene = buildScene({
     lines, selectedLine: 0, parameters: {}, view, features: findAllFeatures(lines, {}, view), angleUnit: 'radians', isSketch: false,
     hidesNegativeR: false, traceAt: null, playAngle: null, fontPx: 16, textWidth: (text) => text.length * 7 + 6, reserved: [],
   });
-  assert.ok(scene.labels.length > 0, 'no labels');
+  return { view, scene };
+}
+
+test('E9 tan x with x opens with its labels on a phone', () => {
+  assert.ok(sceneOf(['tan x', 'x'], PHONE).scene.labels.length > 0, 'no labels');
+});
+
+test('E9 on a narrow graph, a wave that meets another curve only further out shows the nearest meeting, with a margin', () => {
+  /** Each pair with its meeting nearest to 0. */
+  const PAIRS: readonly (readonly [readonly string[], Point])[] = [
+    [['sin x + 2', '\u221ax - 1.5'], at(9.813, 1.63)],
+    [['sin x + 2', 'x/3 - 1'], at(9.29, 2.1)],
+    [['5sin(x/2)', 'ln x'], at(5.62, 1.73)],
+  ];
+  for (const [texts, meeting] of PAIRS) {
+    const view = windowOf(texts, { size: PHONE });
+    const about = texts.join(' and ');
+    assertHolds(view, [meeting], about);
+    assert.ok(view.right - meeting.x > 0.5, `${about}: the meeting is at the edge, ${view.right}`);
+    assert.ok(view.right < 12, `${about}: only the nearest meeting, not ${view.right}`);
+  }
+  // With a meeting between -\u03c0 and \u03c0, the far ones still do not count.
+  assert.ok(windowOf(['sin x', '0.5'], { size: PHONE }).right < 7);
+});
+
+test('E9 in degrees a narrow graph keeps the far meetings of a wave with a line', () => {
+  // cosec x and x - 1 meet on both sides of 0, at about -7.1 and 8.1: a turn in degrees starts at 0.
+  const view = windowOf(['cosec x', 'x - 1'], { unit: 'degrees', size: PHONE });
+  assertHolds(view, [at(-7.09, -8.09), at(8.09, 7.09)], 'cosec x and x - 1');
+});
+
+test('E9 a window that already holds a quadratic is left exactly alone', () => {
+  // Its turning point, (-1/14, ...), is not a place the quick look lands on, so adding it again would move an edge.
+  const { left, right, bottom, top } = windowOf(['x^2 + x/7 - 3']);
+  assert.deepEqual([left, right, bottom, top], [-5.071428571428571, 4.928571428571429, -6.502549913194445, 3.497450086805556]);
+});
+
+test('E9 a turning point far out is shown when it can be, and the graph, its numbers and its link still work', () => {
+  for (const [typed, turningAt] of [['x(2400 - x)', at(1200, 1440000)], ['x(3400 - x)', at(1700, 2890000)]] as const) {
+    for (const size of [DESKTOP, PHONE]) {
+      const { view, scene } = sceneOf([typed], size);
+      assertHolds(view, [turningAt, at(2 * turningAt.x, 0)], typed);
+      assert.ok(scene.outlines.some(({ points }) => points.length > 20), `${typed}: not drawn`);
+      const written = scene.labels.map((label) => label.text).join(' ');
+      assert.ok(written.includes(`(${turningAt.x}, ${turningAt.y})`), `${typed}: ${written}`);
+      const numbers = scene.tickTexts.map(({ text }) => Number(text.replace('\u2212', '-')));
+      assert.ok(numbers.some((value) => value >= 500000) && numbers.every(Number.isFinite), `${typed}: ${numbers.join(' ')}`);
+      const { left, right, bottom, top } = view;
+      const window = { left, right, bottom, top };
+      assert.deepEqual(decodeState(`#${encodeState({ ...defaultState(), lines: [typed], window })}`).window, window);
+      assert.ok(zoomAbout(view, 0.8, turningAt).top > view.top, `${typed}: cannot zoom out`);
+    }
+  }
+});
+
+test('E9 a turning point too far out to show leaves the window as for any curve, with none of the quadratic added', () => {
+  for (const typed of ['x(3500 - x)', 'x(10000 - x)', 'x^2 - 200000x']) {
+    const { left, right, bottom, top } = windowOf([typed]);
+    assert.deepEqual([left, right, bottom, top], [-5, 5, -5, 5], typed);
+  }
 });

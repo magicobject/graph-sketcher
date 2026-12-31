@@ -24,6 +24,11 @@ const FLAT_SHARE = 0.25;
 const NEAR_ORIGIN = 1.5;
 /** Nothing further from 0 than this is worth a window (spec 2.10). */
 const FAR = 1e6;
+/**
+ * A quadratic's roots and turning point are shown up to this far out, so that x(2400 - x) has its maximum. With a margin,
+ * -3e6 to 3e6 is still a window the zoom can show, which stops at 1e7 across (spec 2.10).
+ */
+const QUADRATIC_FAR = 3e6;
 /** A curve given by an angle or by t runs off without end if it goes this far, and this many times further than usual for it. */
 const RUNS_OFF = 200;
 const RUNS_OFF_TIMES = 20;
@@ -68,8 +73,8 @@ function widenedTo({ low, high }: Span, leastSpan: number): Span {
 const padded = ({ low, high }: Span, share = MARGIN_SHARE): Span => ({ low: low - (high - low) * share, high: high + (high - low) * share });
 
 /** The span of these values with its margin, at least leastSpan across, and with 0 in it when 0 is not far away. */
-function spanOf(values: readonly number[], leastSpan: number): Span | null {
-  const usable = values.filter((value) => Math.abs(value) <= FAR);
+function spanOf(values: readonly number[], leastSpan: number, furthest = FAR): Span | null {
+  const usable = values.filter((value) => Math.abs(value) <= furthest);
   if (usable.length === 0) return null;
   const [low, high] = [lowestOf(usable), highestOf(usable)];
   const reach = NEAR_ORIGIN * Math.max(high - low, leastSpan);
@@ -118,13 +123,20 @@ function riseClearOfAxis({ lowest, highest, poles }: Scan): readonly number[] {
 
 interface AlongAndAcross { readonly along: Span; readonly across: Span }
 
-/**
- * The window for a height given at each x, or for an x given at each y. With `holdsAxes` 0 is always in it, both ways.
- * `alsoShown` are places it must hold as well as the ones it finds.
- */
-function spansOfCurve(curve: RealFunction, domain: Interval | null, wave: Span | null, unit: AngleUnit, holdsAxes: boolean, alsoShown: readonly Point[]): AlongAndAcross | null {
+/** A curve as first looked at, before its window is chosen. */
+interface Look {
+  readonly curve: RealFunction;
+  readonly domain: Interval | null;
+  readonly isWave: boolean;
+  readonly search: Span;
+  readonly found: Scan;
+  readonly places: readonly Point[];
+  readonly poles: readonly number[];
+}
+
+/** `wave` is the part of a wave that is shown, or null for no wave. */
+function lookAlong(curve: RealFunction, domain: Interval | null, wave: Span | null, unit: AngleUnit): Look {
   const isWave = wave !== null;
-  const axis = holdsAxes ? [0] : [];
   const search = searchSpan(domain, curve, wave, unit);
   const found = scan(curve, search.low, search.high);
   const isPlaced = ({ roots, poles }: Scan): boolean => roots.length > 0 || poles.length > 0;
@@ -140,33 +152,44 @@ function spansOfCurve(curve: RealFunction, domain: Interval | null, wave: Span |
     }
   }
   const intercept = search.low <= 0 && search.high >= 0 && Number.isFinite(curve(0)) ? [{ x: 0, y: curve(0) }] : [];
-  places = [...places, ...intercept, ...alsoShown].filter(({ x, y }) => Math.abs(x) <= FAR && Math.abs(y) <= FAR);
+  return { curve, domain, isWave, search, found, places: [...places, ...intercept], poles };
+}
+
+/**
+ * The window for a height given at each x, or for an x given at each y. With `holdsAxes` 0 is always in it, both ways.
+ * `alsoShown` are places it must hold as well as the ones found, and nothing further than `furthest` from 0 is worth it.
+ */
+function spansOfCurve(look: Look, holdsAxes: boolean, alsoShown: readonly Point[], furthest: number): AlongAndAcross | null {
+  const { curve, domain, isWave, search, found, poles } = look;
+  const axis = holdsAxes ? [0] : [];
+  const places = [...look.places, ...alsoShown].filter(({ x, y }) => Math.abs(x) <= furthest && Math.abs(y) <= furthest);
   const placeHeights = places.map(({ y }) => y);
+  const spanAround = (values: readonly number[], leastSpan: number): Span | null => spanOf(values, leastSpan, furthest);
 
   if (domain !== null || isWave) {
     if (!found.hasValues && places.length === 0) return null;
     // A typed range keeps its own x range, but reaches as far as what must be shown where it is open-ended.
-    const reached = domain === null ? spanOf(places.map(({ x }) => x), 0) : alsoShown.length > 0 ? boxOf(alsoShown).x : null;
+    const reached = domain === null ? spanAround(places.map(({ x }) => x), 0) : alsoShown.length > 0 ? boxOf(alsoShown).x : null;
     const along = padded(union(search, reached ?? search));
     // Its own height, unless it shoots off, when there is no such thing.
-    if (poles.length === 0) return { along, across: spanOf([...axis, found.lowest, found.highest, ...placeHeights], 0) ?? reaching(LEAST_SPAN / 2) };
-    return { along, across: spanOf([0, ...placeHeights], LEAST_SPAN) ?? reaching(LEAST_SPAN / 2) };
+    if (poles.length === 0) return { along, across: spanAround([...axis, found.lowest, found.highest, ...placeHeights], 0) ?? reaching(LEAST_SPAN / 2) };
+    return { along, across: spanAround([0, ...placeHeights], LEAST_SPAN) ?? reaching(LEAST_SPAN / 2) };
   }
 
   const levels = levelsFarOut(curve);
   if (places.length + poles.length === 0) return null;
-  const along = spanOf([...axis, ...places.map(({ x }) => x), ...poles], LEAST_SPAN);
+  const along = spanAround([...axis, ...places.map(({ x }) => x), ...poles], LEAST_SPAN);
   if (along === null) return null;
   const inWindow = scan(curve, along.low, along.high);
-  const across = spanOf([...axis, ...placeHeights, ...levels, ...(holdsAxes ? riseClearOfAxis(inWindow) : [])], LEAST_SPAN) ?? reaching(LEAST_SPAN / 2);
+  const across = spanAround([...axis, ...placeHeights, ...levels, ...(holdsAxes ? riseClearOfAxis(inWindow) : [])], LEAST_SPAN) ?? reaching(LEAST_SPAN / 2);
   const height = inWindow.highest - inWindow.lowest;
   // sin^-1 x is only 2 across, and as high as 180 in degrees: it is shown at its own size.
   const ends = found.places.filter(({ x }) => Number.isFinite(curve(x))).map(({ x }) => x);
   const isNarrow = ends.length > 1 && !Number.isFinite(curve(lowestOf(ends) - 1e-3)) && !Number.isFinite(curve(highestOf(ends) + 1e-3))
     && highestOf(ends) - lowestOf(ends) < FLAT_SHARE * (along.high - along.low);
-  if (isNarrow) return { along: spanOf([...axis, ...ends], 0) ?? along, across: spanOf([...axis, found.lowest, found.highest], 0) ?? across };
+  if (isNarrow) return { along: spanAround([...axis, ...ends], 0) ?? along, across: spanAround([...axis, found.lowest, found.highest], 0) ?? across };
   const isFlat = inWindow.poles.length === 0 && height > 0 && height < FLAT_SHARE * (across.high - across.low);
-  const ownHeight = isFlat ? spanOf([...axis, inWindow.lowest, inWindow.highest, ...placeHeights], 0) : null;
+  const ownHeight = isFlat ? spanAround([...axis, inWindow.lowest, inWindow.highest, ...placeHeights], 0) : null;
   return { along, across: ownHeight !== null && ownHeight.high - ownHeight.low < across.high - across.low ? ownHeight : across };
 }
 
@@ -185,15 +208,16 @@ function quadraticPlaces(expr: Expr, curve: RealFunction, parameters: ParameterV
 
 /**
  * The window for one curve, holding a quadratic's roots and turning point as far as a typed domain allows. It is left
- * exactly as it was when it holds them already.
+ * exactly as it was when it holds them already, or when any of them is too far out: then none of them is added.
  */
-function spansShowingQuadratic(expr: Expr, curve: RealFunction, parameters: ParameterValues, domain: Interval | null, wave: Span | null, unit: AngleUnit, holdsAxes: boolean): AlongAndAcross | null {
-  const usual = spansOfCurve(curve, domain, wave, unit, holdsAxes, []);
-  const wanted = quadraticPlaces(expr, curve, parameters)
-    .filter(({ x, y }) => Math.abs(x) <= FAR && Math.abs(y) <= FAR && (domain === null || (x >= domain.from && x <= domain.to)));
+function spansShowingQuadratic(expr: Expr, look: Look, parameters: ParameterValues, holdsAxes: boolean): AlongAndAcross | null {
+  const usual = spansOfCurve(look, holdsAxes, [], FAR);
+  const { curve, domain } = look;
+  const wanted = quadraticPlaces(expr, curve, parameters).filter(({ x }) => domain === null || (x >= domain.from && x <= domain.to));
   const isInside = (value: number, { low, high }: Span): boolean => value > low && value < high;
   const isHeld = wanted.every(({ x, y }) => usual !== null && isInside(x, usual.along) && isInside(y, usual.across));
-  return isHeld ? usual : spansOfCurve(curve, domain, wave, unit, holdsAxes, wanted);
+  const isTooFar = wanted.some(({ x, y }) => Math.abs(x) > QUADRATIC_FAR || Math.abs(y) > QUADRATIC_FAR);
+  return isHeld || isTooFar ? usual : spansOfCurve(look, holdsAxes, wanted, QUADRATIC_FAR);
 }
 
 const boxOf = (points: readonly Point[]): Frame => ({
@@ -266,14 +290,16 @@ function frameOf(prepared: Extract<PreparedLine, { status: 'ready' }>, parameter
     case 'cartesian': {
       const domain = statement.kind === 'cartesian' ? statement.domain : null;
       const wave = hasWaves(drawable.expr) ? waveRange(unit, isNarrow) : null;
-      const spans = spansShowingQuadratic(drawable.expr, explicitCurve(drawable.expr, 'x', parameters), parameters, domain, wave, unit, true);
+      const look = lookAlong(explicitCurve(drawable.expr, 'x', parameters), domain, wave, unit);
+      const spans = spansShowingQuadratic(drawable.expr, look, parameters, true);
       return spans === null ? null : { x: spans.along, y: spans.across };
     }
     case 'sideways': {
       const isWave = hasWaves(drawable.expr);
       // Its wave runs up the graph, so a narrow graph has room for all of it.
       const wave = isWave ? waveRange(unit, false) : null;
-      const spans = spansShowingQuadratic(drawable.expr, explicitCurve(drawable.expr, 'y', parameters), parameters, drawable.domain, wave, unit, false);
+      const look = lookAlong(explicitCurve(drawable.expr, 'y', parameters), drawable.domain, wave, unit);
+      const spans = spansShowingQuadratic(drawable.expr, look, parameters, false);
       if (spans === null) return null;
       // These have no features (spec 3), so they get the whole of -10 to 10 unless they need more, or are flat in it.
       const isUsual = drawable.domain === null && !isWave && spans.across.high - spans.across.low >= LEAST_SPAN;
@@ -305,8 +331,8 @@ function frameOf(prepared: Extract<PreparedLine, { status: 'ready' }>, parameter
 }
 
 /**
- * Where y = ... curves meet between -10 and 10 (E9). On a narrow graph in radians a wave meets another curve far out, and
- * only the meetings between -pi and pi count.
+ * Where y = ... curves meet between -10 and 10 (E9). On a narrow graph in radians a wave meets another curve again and
+ * again, so only the meetings between -pi and pi count, or the nearest one to 0 when there is none there.
  */
 function frameOfMeetings(lines: readonly PreparedLine[], parameters: ParameterValues, unit: AngleUnit, isNarrow: boolean): Frame | null {
   const looks = lines.flatMap((line) => (line.status === 'ready' && line.drawable.kind === 'cartesian'
@@ -314,8 +340,14 @@ function frameOfMeetings(lines: readonly PreparedLine[], parameters: ParameterVa
   const { low, high } = waveRange(unit, isNarrow);
   const places = looks.flatMap((first, index) => looks.slice(index + 1).flatMap((second) => {
     const isOneTurn = isNarrow && unit === 'radians' && (first.isWave || second.isWave);
-    return meetingPlaces(first.found, second.found, -USUAL_REACH, USUAL_REACH).filter(({ x }) => !isOneTurn || (x >= low && x <= high));
-  })).filter(({ y }) => Math.abs(y) <= FAR);
+    const meetings = meetingPlaces(first.found, second.found, -USUAL_REACH, USUAL_REACH).filter(({ y }) => Math.abs(y) <= FAR);
+    if (!isOneTurn) return meetings;
+    const inTurn = meetings.filter(({ x }) => x >= low && x <= high);
+    if (inTurn.length > 0) return inTurn;
+    const [nearest] = [...meetings].sort((one, other) => Math.abs(one.x) - Math.abs(other.x));
+    // Counted from the origin, which is in the window anyway, so that a meeting on its own still gets a margin.
+    return nearest === undefined ? [] : [nearest, { x: 0, y: 0 }];
+  }));
   if (places.length === 0) return null;
   const { x, y } = boxOf(places);
   return { x: padded(x), y: padded(y) };
