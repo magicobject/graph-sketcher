@@ -10,7 +10,7 @@ PROPERTY_SEED=8 node --test "test/properties/*.test.ts"
 
 **Nightly run** (the workflow file is the lead's to write): the command above with a new seed each night, for example `PROPERTY_SEED=$(date +%Y%m%d) node --test "test/properties/*.test.ts"`. It needs Node 24 and `npm ci`.
 
-**Known faults.** `known-faults.ts` lists the faults found in the app and not yet fixed, by exact input; `known-faults.test.ts` says how many there are and checks that each still happens. A new seed that meets the same fault through another expression will fail, on purpose: add the input, or fix the app.
+**Known faults.** `known-faults.ts` lists the faults found in the app and not yet fixed: five exact inputs and one narrow kind. `known-faults.test.ts` says so and checks that each input still happens. All are on curves that oscillate without end near the edge of their domain, such as `ln(sin(ln x))`: turning points or inflections with no height where there is no curve, and holes labelled as minima. The kind excuses only a feature with no height on such a curve, at most 3 in one test; the same fault met in any other way fails, on purpose: add the input, or fix the app.
 
 **Shares.** The quick properties take all 2,000. The slow ones take a stated share, which is in each test's name: searching, drawing and inverses 200, areas without a throw 500, roots and turning points 400, inverse formulas 500, area sums 600. On 31 December 2026 the shares were also widened to all 2,000 (seeds: default, 1, 2 and 3), which is how two of the known faults were found.
 

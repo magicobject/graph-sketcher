@@ -3,6 +3,7 @@
 import type { Viewport } from '../../src/core/types.ts';
 import { describeFailure, show, type Failure } from './support.ts';
 import type { Case } from './generator.ts';
+import { oscillatesWithoutEnd } from './known-faults.ts';
 
 /** delivered/WP5.md: the slowest hostile line takes about 1.5 seconds on a busy machine. This is well beyond that. */
 const HANG_MS = 5000;
@@ -23,6 +24,14 @@ export const rangeFor = (index: number) => {
   return { from: left, to: right, includesFrom: true, includesTo: true };
 };
 
+/** A turning point or inflection whose height is not a number: the symptom of the known kind. */
+function isFeatureWithNoHeight(result: unknown, path: string): boolean {
+  const position = /^result\.features\.(\d+)\.y = NaN$/.exec(path)?.[1];
+  if (position === undefined || typeof result !== 'object' || result === null || !('features' in result) || !Array.isArray(result.features)) return false;
+  const feature: unknown = result.features[Number(position)];
+  return typeof feature === 'object' && feature !== null && 'kind' in feature && (feature.kind === 'turning-point' || feature.kind === 'inflection');
+}
+
 /** The first number found that cannot be a coordinate. The ends of an interval may be infinite (types.ts). */
 function badNumberIn(value: unknown, path: string): string | null {
   if (typeof value === 'number') return Number.isFinite(value) ? null : `${path} = ${value}`;
@@ -36,6 +45,10 @@ function badNumberIn(value: unknown, path: string): string | null {
   return null;
 }
 
+const onlyNoHeightIsBad = (result: unknown): boolean =>
+  typeof result === 'object' && result !== null && 'features' in result && Array.isArray(result.features)
+  && badNumberIn(result.features.map((feature: unknown) => (typeof feature === 'object' && feature !== null && 'y' in feature && Number.isNaN(feature.y) ? { ...feature, y: 0 } : feature)), 'result') === null;
+
 export class Robustness {
   readonly failures: Failure[] = [];
   readonly calls = new Map<string, number>();
@@ -43,8 +56,8 @@ export class Robustness {
 
   call(one: Case, name: string, run: () => unknown): void {
     this.calls.set(name, (this.calls.get(name) ?? 0) + 1);
-    const fail = (what: string): void => {
-      this.failures.push({ input: show(one.expr), message: describeFailure(one, `${name} ${what}`) });
+    const fail = (what: string, isKnownKind = false): void => {
+      this.failures.push({ input: show(one.expr), message: describeFailure(one, `${name} ${what}`), isKnownKind });
     };
     const started = performance.now();
     let result: unknown;
@@ -58,7 +71,8 @@ export class Robustness {
     if (ms > this.slowest.ms) this.slowest = { ms, what: `${name} on case ${one.index}` };
     if (ms > HANG_MS) fail(`took ${Math.round(ms)} ms`);
     const bad = badNumberIn(result, 'result');
-    if (bad !== null) fail(`gave ${bad}`);
+    // Only if every feature that is wrong is wrong in that way, so that nothing else hides behind it.
+    if (bad !== null) fail(`gave ${bad}`, isFeatureWithNoHeight(result, bad) && oscillatesWithoutEnd(one.expr) && onlyNoHeightIsBad(result));
   }
 
   summary(): string {

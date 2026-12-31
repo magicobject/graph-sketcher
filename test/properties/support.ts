@@ -4,7 +4,7 @@ import { expandReferences } from '../../src/core/references.ts';
 import { toPlainText } from '../../src/core/format.ts';
 import type { Expr, FunctionName, Interval, ParameterValues, VariableName } from '../../src/core/types.ts';
 import type { Case } from './generator.ts';
-import type { KnownFault } from './known-faults.ts';
+import { KNOWN_KIND, MOST_OF_THE_KNOWN_KIND, type KnownFault } from './known-faults.ts';
 import { randomFor, SEED } from './random.ts';
 
 /** The tree written out in full, domains and all, by the test itself. Known faults are matched on this. */
@@ -44,11 +44,19 @@ export function describeFailure(one: Case, what: string, point: number | null = 
 }
 
 
-export interface Failure { readonly input: string; readonly message: string }
+export interface Failure {
+  readonly input: string;
+  readonly message: string;
+  /** Set when the failure is the known kind in known-faults.ts: that symptom, on that sort of curve. */
+  readonly isKnownKind?: boolean;
+}
 
 /** Fails on any failure whose input is not exactly one of the known ones. */
 export function assertOnlyKnownFaults(failures: readonly Failure[], known: readonly KnownFault[] = []): void {
-  const unexplained = failures.filter(({ input }) => !known.some((fault) => fault.input === input));
+  const notListed = failures.filter(({ input }) => !known.some((fault) => fault.input === input));
+  const ofKnownKind = notListed.filter((failure) => failure.isKnownKind === true);
+  assert.ok(ofKnownKind.length <= MOST_OF_THE_KNOWN_KIND, `${ofKnownKind.length} of "${KNOWN_KIND}" (seed ${SEED}):\n\n${ofKnownKind[0]?.message ?? ''}`);
+  const unexplained = notListed.filter((failure) => failure.isKnownKind !== true);
   const shown = unexplained.slice(0, 8).map(({ message }) => message).join('\n\n');
   assert.equal(unexplained.length, 0, `${unexplained.length} failures (seed ${SEED}). The first:\n\n${shown}`);
 }

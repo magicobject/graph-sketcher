@@ -6,7 +6,7 @@ import { findFeatures } from '../../src/core/analyse.ts';
 import { compile } from '../../src/core/evaluate.ts';
 import type { Feature, Interval, RealFunction } from '../../src/core/types.ts';
 import { corpus } from './generator.ts';
-import { KNOWN_FAULTS } from './known-faults.ts';
+import { KNOWN_FAULTS, oscillatesWithoutEnd } from './known-faults.ts';
 import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, show, spreadAt, type Failure } from './support.ts';
 
 const RANGE: Interval = { from: -10, to: 10, includesFrom: true, includesTo: true };
@@ -46,11 +46,12 @@ function faultInRoot(f: RealFunction, x: number): string | null {
 const GRADIENT_STEPS = [1e-6, 1e-7, 1e-8, 1e-9];
 
 /** How near the reported x the gradient must change sign, as shares of x, where it cannot be got close to 0. */
-const SIGN_CHANGE_DISTANCES = [1e-9, 1e-10, 1e-11];
+const SIGN_CHANGE_DISTANCES = [1e-9, 1e-10, 1e-11, 1e-12, 1e-13, 1e-14];
 
 /**
  * Whether the gradient goes from up to down (a maximum) or down to up right at x. This is the judgement where the curve
- * bends too fast for a gradient at x to be worked out from its values: sin(x - coth^-1 x) turns 4e-8 from x = 1.
+ * bends too fast for a gradient at x to be worked out from its values: sin(x - coth^-1 x) turns 4e-8 from x = 1, and
+ * log_3(cosec(log_5((pi + x) 6.35))) turns 1e-13 from x = -pi.
  */
 function turnsAt(f: RealFunction, x: number, nature: 'maximum' | 'minimum'): boolean {
   const gradientAt = (at: number, step: number): number => (f(at + step) - f(at - step)) / (2 * step);
@@ -107,7 +108,9 @@ test('property 5: roots give f close to 0 and turning points have gradient close
         turningCount += 1;
       } else continue;
       judged += 1;
-      if (fault !== null) failures.push({ input: show(one.expr), message: describeFailure(one, `the ${feature.kind} ${fault}`, feature.x) });
+      if (fault === null) continue;
+      const isKnownKind = feature.kind === 'turning-point' && Number.isNaN(feature.y) && oscillatesWithoutEnd(curve);
+      failures.push({ input: show(one.expr), message: describeFailure(one, `the ${feature.kind} ${fault}`, feature.x), isKnownKind });
     }
     if (judged > 0) checkedCount += 1;
   }

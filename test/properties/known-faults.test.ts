@@ -5,7 +5,7 @@ import { findFeatures } from '../../src/core/analyse.ts';
 import { compile } from '../../src/core/evaluate.ts';
 import { parseStatement } from '../../src/core/parse.ts';
 import type { Expr } from '../../src/core/types.ts';
-import { KNOWN_FAULTS, type KnownFault } from './known-faults.ts';
+import { KNOWN_FAULTS, oscillatesWithoutEnd, type KnownFault } from './known-faults.ts';
 
 /** A minimum of exactly 0 that the curve only ever gets close to: there is no true zero of sin(...) a computer can hold. */
 const HOLE_HEIGHT = 1e-12;
@@ -27,11 +27,21 @@ function hasSymptom(curve: Expr, symptom: KnownFault['symptom']): boolean {
   }
 }
 
-test('there are 5 known faults in the app, and each still happens', () => {
+test('there are 5 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
   assert.equal(KNOWN_FAULTS.length, 5);
   for (const { typed, symptom } of KNOWN_FAULTS) {
     const result = parseStatement(typed);
     assert.ok(result.ok && result.statement.kind === 'cartesian', `${typed} should be understood`);
     assert.ok(hasSymptom(result.statement.body, symptom), `${typed} no longer has this fault: take it out of known-faults.ts`);
   }
+});
+
+test('the known kind is narrow: only curves that oscillate without end', () => {
+  const isOfTheKind = (typed: string): boolean => {
+    const result = parseStatement(typed);
+    assert.ok(result.ok && result.statement.kind === 'cartesian', `${typed} should be understood`);
+    return oscillatesWithoutEnd(result.statement.body);
+  };
+  for (const typed of ['sin(ln x)', 'ln(cosec(log_5 x))', 'tan(tanh^-1 x)']) assert.ok(isOfTheKind(typed), typed);
+  for (const typed of ['x^2', 'sin x', 'ln x', 'ln(sin x)', 'sin x + ln x', 'sin(1/x)', 'e^(sin x) log x']) assert.ok(!isOfTheKind(typed), typed);
 });
