@@ -4,6 +4,7 @@ import { toPlainText } from './format.ts';
 import { exactUnlessLost, writtenNumber } from './exact-number.ts';
 import { amountOf, difference, isZero, minus, over, sum, times, valueOf, type Amount } from './inverse-fractions.ts';
 import { writtenFractionOf } from './differentiate.ts';
+import { withParts } from './references.ts';
 import { innerParts } from './trouble-spots-reading.ts';
 import type { AngleUnit, BinaryOperator, Expr, FunctionName, MachineStep, ParameterValues } from './types.ts';
 
@@ -314,6 +315,23 @@ function polynomialOf(expr: Expr, parameters: ParameterValues): Polynomial | nul
     }
     default: return null;
   }
+}
+
+/** ax^2 + bx + c, with a not 0. */
+export interface Quadratic { readonly squareCoefficient: number; readonly linearCoefficient: number; readonly constantTerm: number }
+
+const inX = (expr: Expr): Expr => (expr.kind === 'variable' ? X : withParts(expr, inX));
+
+/**
+ * The expression as a quadratic in its one variable, worked out exactly from the way it is written, with sliders at their
+ * values. null for anything else, such as |x^2 - 9|, x^2 + sin x or x^2 - x^2 + x.
+ */
+export function quadraticOf(expr: Expr, parameters: ParameterValues): Quadratic | null {
+  const polynomial = polynomialOf(inX(expr), parameters);
+  if (polynomial === null || degreeOf(polynomial) !== 2) return null;
+  const [constantTerm, linearCoefficient, squareCoefficient] = [valueOf(polynomial[0]), valueOf(polynomial[1]), valueOf(polynomial[2])];
+  const isFinite = [squareCoefficient, linearCoefficient, constantTerm].every(Number.isFinite);
+  return isFinite ? { squareCoefficient, linearCoefficient, constantTerm } : null;
 }
 
 /** A ratio with a number added to it, taken from it, or multiplied or divided on. */
