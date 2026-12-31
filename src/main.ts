@@ -1,13 +1,14 @@
 // Puts the page together. The panel comes first in the page so that focus runs from the controls to the graph
-// (spec 4.6, X10): box, curves, then (from WP13) the tool tabs and the tool, the graph and its view buttons.
+// (spec 4.6, X10): box (and its keys), curves, then (from WP13) the tool tabs and the tool, the graph and its view buttons.
 import { element } from './draw/element.ts';
 import { createAnnouncer } from './ui/announce.ts';
 import { createCurves } from './ui/curves.ts';
 import { button, setHidden } from './ui/dom.ts';
-import { createEntry } from './ui/entry.ts';
+import { createEntry, MOST_CHARACTERS } from './ui/entry.ts';
 import { createFacts } from './ui/facts.ts';
 import { createGraphView } from './ui/graph-view.ts';
 import { createHelp } from './ui/help.ts';
+import { createKeypad } from './ui/keypad.ts';
 import { createLevels, isChoosingLevel } from './ui/levels.ts';
 import { addressOf, createLinkWriter, openAddress } from './ui/link.ts';
 import { createMenu } from './ui/menu.ts';
@@ -16,6 +17,7 @@ import { createPointBox } from './ui/point.ts';
 import { createPolarControls } from './ui/polar.ts';
 import { createPrinting } from './ui/print.ts';
 import { Session } from './ui/session.ts';
+import { createSheet, isTouchScreen, type Sheet } from './ui/sheet.ts';
 import { createSliders } from './ui/sliders.ts';
 
 const ZOOM_STEP = 1.25;
@@ -42,9 +44,25 @@ const help = createHelp();
 const printing = createPrinting(() => model.snapshot());
 const context = { session, model, fit: () => graph.fit() };
 const entry = createEntry(context, (words) => announcer.say(words));
-const focusBox = (): void => entry.box.focus();
-const curves = createCurves(session, focusBox);
-const levels = createLevels(session, focusBox);
+// The sheet is made last, when the page it arranges is there.
+let sheet: Sheet | null = null;
+const curves = createCurves(session, () => sheet?.focusBox(), () => sheet?.typeInBox());
+const levels = createLevels(session, () => {
+  // An example has been tapped: show its graph.
+  sheet?.showGraph();
+  // On a touch screen the box is left alone: the graph is what was asked for.
+  if (!isTouchScreen()) sheet?.focusBox();
+});
+const keypad = createKeypad({
+  box: entry.box, boxRow: entry.boxRow, isOwnEquation: () => entry.isOwnEquation(), onDone: () => sheet?.done(),
+  mostCharacters: MOST_CHARACTERS, onTooLong: () => entry.sayTooLong(),
+  onSwap: () => {
+    sheet?.arrange();
+    // Focused afresh, so that the phone shows or hides its own keyboard.
+    entry.box.blur();
+    entry.box.focus();
+  },
+});
 const sliders = createSliders(session);
 const point = createPointBox(session);
 const polar = createPolarControls(session);
@@ -63,7 +81,7 @@ const redoButton = button('Redo', () => session.redo(), { class: 'wide-only' });
 
 const share = async (): Promise<void> => {
   linkWriter.flush();
-  const address = addressOf(session.state);
+  const address = addressOf(model.forLink(session.state));
   try {
     if (matchMedia('(pointer: coarse)').matches && typeof navigator.share === 'function') {
       await navigator.share({ title: 'Graph sketcher', url: address });
@@ -94,7 +112,14 @@ const menu = createMenu([
   { name: 'Redo', run: () => session.redo(), isNarrowOnly: true },
   { name: 'Zoom in', run: () => graph.zoom(ZOOM_STEP), isNarrowOnly: true },
   { name: 'Zoom out', run: () => graph.zoom(1 / ZOOM_STEP), isNarrowOnly: true },
-  { name: 'Level', run: () => levels.open(), isNarrowOnly: true },
+  {
+    name: 'Level',
+    run: () => {
+      sheet?.raise();
+      levels.open();
+    },
+    isNarrowOnly: true,
+  },
   { name: 'Share', run: () => void share() },
   { name: 'Print', run: () => printing.print('graph') },
   { name: 'Print blank axes', run: () => printing.print('blank') },
@@ -123,6 +148,7 @@ graph.root.append(toast);
 const panel = element('div', { class: 'panel' }, [
   element('header', { class: 'panel-header' }, [element('h1', { class: 'app-name' }, ['Graph sketcher']), levels.toggle]),
   entry.root,
+  keypad.root,
   curves.root,
   // WP13: the "Tools" tabs go here, straight under "Add a curve", and the panel of the tool in use after the level
   // choice. In release 1 only Explore exists, so no tabs.
@@ -134,10 +160,12 @@ const panel = element('div', { class: 'panel' }, [
   facts.root,
 ]);
 
-// WP14: on a narrow screen the sheet takes the panel's parts and the keypad opens with the box. Mount them here,
-// from ui/sheet.ts and ui/keypad.ts; `entry.box` is the box the keypad types into.
 const app = element('main', { class: 'app' }, [panel, graph.root]);
 document.body.append(app, announcer.root, help.root, printing.root);
+sheet = createSheet({
+  session, app, panel, entry, keypad, topButtons: graph.topRight, announce: (words) => announcer.say(words), redraw,
+  forgetFit: () => model.forgetFit(),
+});
 
 // ---------- Drawing ----------
 
@@ -150,18 +178,16 @@ function measureGraph(): boolean {
   const widthPx = graph.root.clientWidth;
   const heightPx = graph.root.clientHeight;
   if (widthPx === 0 || heightPx === 0) return false;
-  model.setSize({ widthPx, heightPx });
+  model.setSize({ widthPx, heightPx }, sheet?.graphHeightAtHalfPx() ?? heightPx, sheet === null ? null : sheet.linkHeightPx(heightPx));
   return true;
 }
 
 function render(): void {
-  // While there are examples to choose from, a narrow screen gives them some of the graph's room. This comes first, so
-  // that a new curve is fitted to the height the graph will have.
-  const isChoosing = isChoosingLevel(session.state);
-  if (app.classList.contains('choosing-level') !== isChoosing) {
-    app.classList.toggle('choosing-level', isChoosing);
-    measureGraph();
-  }
+  // While there are examples to choose from, a narrow screen gives them some of the graph's room. The arrangement
+  // comes first, so that a new curve is fitted to the height the graph will have.
+  app.classList.toggle('choosing-level', isChoosingLevel(session.state));
+  sheet?.arrange();
+  measureGraph();
   const snapshot: Snapshot = model.snapshot();
   const { state, drawn, screen } = snapshot;
   const hasTrig = drawn.some((line) => line.status === 'ready' && line.hasSettableTrig);
@@ -183,6 +209,7 @@ function render(): void {
     redraw();
   }
   facts.update(snapshot);
+  sheet?.update(snapshot);
   if (screen.dragging === 'nothing' && screen.playAngle === null) {
     // Nothing is announced about the graph that was there when the page opened.
     if (!isFirstRender) announcer.saySettled(graph.words());
@@ -190,14 +217,19 @@ function render(): void {
   }
 }
 
+const writeLink = (): void => linkWriter.write(model.forLink(session.state));
+
 session.subscribe(() => {
-  linkWriter.write(session.state);
+  writeLink();
   redraw();
 });
 
 // The buttons too: they grow with the text, and the labels must then be measured and placed again.
 const sizes = new ResizeObserver(() => {
-  if (measureGraph()) redraw();
+  if (!measureGraph()) return;
+  redraw();
+  // A phone turned on its side shows a chosen window at another size, and the address follows.
+  writeLink();
 });
 sizes.observe(graph.root);
 sizes.observe(graph.topRight);
@@ -209,6 +241,7 @@ addEventListener('hashchange', () => {
   linkWriter.forget(next.state);
   session.load(next.state, next.unreadableLines);
   linkWriter.forget(next.state);
+  sheet?.reset();
 });
 
 // ---------- Keys from anywhere (spec 3, C1 and C2) ----------
@@ -228,7 +261,7 @@ document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || isTypingIn(event.target) || help.root.open || !help.usesSingleKeys) return;
   if (event.key === '/') {
     event.preventDefault();
-    focusBox();
+    sheet?.typeInBox();
   } else if (event.key === '?') {
     event.preventDefault();
     help.open();

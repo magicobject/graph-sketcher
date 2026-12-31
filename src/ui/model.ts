@@ -54,6 +54,18 @@ export class Model {
   readonly #session: Session;
   readonly #redraw: () => void;
   #size: Size = { widthPx: 600, heightPx: 400 };
+  /** The size curves are fitted to: the graph's, or what it will be at Half. */
+  #fitSize: Size = this.#size;
+  /**
+   * The size a window in the address is meant for: a phone's graph at Half, whatever height it has just now. Null on a
+   * wide screen, where a window is read and written at the graph's own size.
+   */
+  #linkSize: Size | null = null;
+  #isMeasured = false;
+  /** The address whose window is `#linkWindow`. */
+  #windowLoadCount = 0;
+  /** The window that came with the address, if it did. */
+  #linkWindow: AppState['window'];
   #typedTexts: readonly string[] = [];
   #drawnTexts: readonly string[] = [];
   #loadCount = 0;
@@ -71,14 +83,46 @@ export class Model {
   constructor(session: Session, redraw: () => void) {
     this.#session = session;
     this.#redraw = redraw;
+    this.#linkWindow = session.state.window;
   }
 
   get view(): Viewport {
     return this.#view ?? { left: -10, right: 10, bottom: -10, top: 10, ...this.#size };
   }
 
-  setSize(size: Size): void {
+  /**
+   * On a phone the graph is taller than usual while the panel is at Peek. A fit made for that height would be cut off
+   * when the panel is raised, so it is made for the height at Half, and Peek shows more round it.
+   */
+  setSize(size: Size, fitHeightPx: number = size.heightPx, linkHeightPx: number | null = null): void {
+    this.#isMeasured = true;
+    this.#linkSize = linkHeightPx === null ? null : { widthPx: size.widthPx, heightPx: linkHeightPx };
     this.#size = size;
+    this.#fitSize = { widthPx: size.widthPx, heightPx: Math.min(size.heightPx, fitHeightPx) };
+  }
+
+  /** The size of the graph when this window was first shown, which gives it its scale. */
+  #sizeOf(chosen: NonNullable<AppState['window']>): Size {
+    if (this.#windowLoadCount !== this.#session.loadCount) {
+      this.#windowLoadCount = this.#session.loadCount;
+      this.#linkWindow = this.#session.state.window;
+    }
+    const size = this.#sizeOfWindow.get(chosen) ?? (chosen === this.#linkWindow ? this.#linkSize ?? this.#size : this.#size);
+    this.#sizeOfWindow.set(chosen, size);
+    return size;
+  }
+
+  /**
+   * The state as the address should hold it. A window chosen on a phone's graph at one height is written as the same
+   * scale and centre at Half, which is how it will be read.
+   */
+  forLink(state: AppState): AppState {
+    const linkSize = this.#linkSize;
+    if (state.window === null || linkSize === null || !this.#isMeasured) return state;
+    const size = this.#sizeOf(state.window);
+    if (size.widthPx === linkSize.widthPx && size.heightPx === linkSize.heightPx) return state;
+    const { left, right, bottom, top } = resized(viewOfWindow(state.window, this.#prepare().drawn, size), linkSize);
+    return { ...state, window: { left, right, bottom, top } };
   }
 
   /** Forget the fitted window, so that the curves are fitted again. */
@@ -109,16 +153,14 @@ export class Model {
     const { window: chosen, parameters, angleUnit } = this.#session.state;
     if (chosen !== null) {
       // At another size it keeps its scale and its centre too (spec 4.1).
-      const size = this.#sizeOfWindow.get(chosen) ?? this.#size;
-      this.#sizeOfWindow.set(chosen, size);
+      const size = this.#sizeOf(chosen);
       const view = viewOfWindow(chosen, drawn, size);
       return size.widthPx === this.#size.widthPx && size.heightPx === this.#size.heightPx ? view : resized(view, this.#size);
     }
-    if (this.#fit?.key !== curvesKey) this.#fit = { key: curvesKey, view: fittedClearOfButtons(this.#size, (clear) => fittedView(drawn, parameters, angleUnit, clear)) };
+    if (this.#fit?.key !== curvesKey) this.#fit = { key: curvesKey, view: fittedClearOfButtons(this.#fitSize, (clear) => fittedView(drawn, parameters, angleUnit, clear)) };
+    // Always resized from the fit as it was made, so that changing height and back does not move it at all.
     const { view } = this.#fit;
-    if (view.widthPx === this.#size.widthPx && view.heightPx === this.#size.heightPx) return view;
-    this.#fit = { key: curvesKey, view: resized(view, this.#size) };
-    return this.#fit.view;
+    return view.widthPx === this.#size.widthPx && view.heightPx === this.#size.heightPx ? view : resized(view, this.#size);
   }
 
   #featuresFor(drawn: readonly PreparedLine[], curvesKey: string, view: Viewport): { readonly features: FeatureSet; readonly isPending: boolean } {

@@ -1,6 +1,6 @@
 // Links (spec 3, section 10), and journeys 9 and 10.
 import { APP_PATH } from '../../scripts/test-server.ts';
-import { boxOf, curveList, expect, expectAddress, expectNoViolations, graphOf, linkTo, onGraph, open, pictureOf, test } from './app.ts';
+import { boxOf, curveList, expect, expectAddress, expectNoViolations, graphOf, linkTo, onGraph, open, pictureOf, raisePanel, test } from './app.ts';
 
 test('S1 the address holds the whole state, without adding to the history', async ({ page }) => {
   await open(page);
@@ -59,6 +59,7 @@ test('S3 a bad link opens what it can and never breaks the page', async ({ page 
   for (const hash of ['#v=9&line=x', '#%E0%A4%A', `#v=1&line=${'('.repeat(5000)}`, '#v=1&line=x&window=1,2,3&a=banana&unit=grads', '#nonsense']) {
     await page.goto(APP_PATH + hash);
     await expect(graphOf(page)).toBeVisible();
+    await raisePanel(page);
     await boxOf(page).fill('x + 1');
     await expect(pictureOf(page)).toHaveAccessibleName(/x plus 1/);
   }
@@ -67,6 +68,7 @@ test('S3 a bad link opens what it can and never breaks the page', async ({ page 
 test('an address changed by hand is opened without a reload', async ({ page }) => {
   await open(page);
   await page.evaluate(() => (location.hash = '#v=1&line=x%5E3'));
+  await raisePanel(page);
   await expect(boxOf(page)).toHaveValue('x^3');
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });

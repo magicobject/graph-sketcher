@@ -31,8 +31,8 @@ function wordsOf({ math, spoken, plain }: Equation): readonly Node[] {
 }
 
 /** Nothing scrolls inside a row: a box that scrolls would be one more stop for the Tab key. */
-function fitMaths(list: HTMLElement): void {
-  for (const row of list.querySelectorAll('.choose')) {
+export function fitMaths(list: HTMLElement): void {
+  for (const row of list.querySelectorAll('.choose, .peek-box, .as-read')) {
     const math = row.querySelector('math');
     const typed = row.querySelector('.typed-equation');
     if (!(math instanceof MathMLElement) || !(typed instanceof HTMLElement)) continue;
@@ -40,7 +40,9 @@ function fitMaths(list: HTMLElement): void {
     math.style.display = '';
     math.style.fontSize = '';
     const style = getComputedStyle(row);
-    const roomPx = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    // The Peek box has its swatch beside the maths, not above or before it in the same text.
+    const swatchBeside = row.matches('.peek-box') ? (row.querySelector('.swatch')?.getBoundingClientRect().width ?? 0) + parseFloat(style.columnGap || '0') : 0;
+    const roomPx = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - swatchBeside;
     const share = roomPx / math.getBoundingClientRect().width;
     if (share >= 1 || roomPx <= 0) continue;
     if (share >= SMALLEST_MATHS_SHARE) math.style.fontSize = `${parseFloat(getComputedStyle(math).fontSize) * share * 0.98}px`;
@@ -51,7 +53,7 @@ function fitMaths(list: HTMLElement): void {
   }
 }
 
-export function createCurves(session: Session, focusBox: () => void): Curves {
+export function createCurves(session: Session, focusBox: () => void, typeInBox: () => void): Curves {
   const list = element('ul', { class: 'curve-list', 'aria-label': 'Curves' });
   const add = button('Add a curve', () => {
     session.closeGroup();
@@ -59,7 +61,7 @@ export function createCurves(session: Session, focusBox: () => void): Curves {
     const empty = session.state.lines.findIndex((line) => line.trim() === '');
     if (empty < 0) session.dispatch({ kind: 'add-line', text: '' });
     else session.dispatch({ kind: 'select-line', line: empty });
-    focusBox();
+    typeInBox();
   }, { class: 'add-curve' }, ['+ Add a curve']);
   add.setAttribute('aria-label', 'Add a curve');
   const full = element('p', { class: 'quiet' }, [`That is the most curves I can draw: ${MAX_LINES}.`]);

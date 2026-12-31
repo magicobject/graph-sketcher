@@ -4,8 +4,11 @@ import { EXAMPLES, FIRST_GRAPH } from '../app/levels.ts';
 import { isFirstGraph } from '../app/state.ts';
 import { parseCommand } from '../core/command.ts';
 import { element } from '../draw/element.ts';
+import { mathOfEquation } from '../draw/math.ts';
 import type { LineProblem } from '../draw/prepare.ts';
+import { equationOf } from '../draw/words.ts';
 import { NOTHING_SAID, runCommand, type CommandContext, type Said } from './commands.ts';
+import { fitMaths } from './curves.ts';
 import { button, replaceKeepingFocus, setHidden, setText } from './dom.ts';
 import type { Snapshot } from './model.ts';
 import { isCommand, mayBecomeCommand } from './typing.ts';
@@ -15,7 +18,7 @@ const MISTAKE_PAUSE_MS = 800;
 /** A pause this long makes the next typing a new step to undo. */
 const TYPING_STEP_MS = 1200;
 /** The longest line there is room for (spec 5.2). */
-const MOST_CHARACTERS = 200;
+export const MOST_CHARACTERS = 200;
 const CUT_WORDS: Said = { text: `That is too long: I kept the first ${MOST_CHARACTERS} characters.`, isMistake: true };
 
 /** The equations the app itself puts in the box. */
@@ -24,6 +27,12 @@ const OWN_EQUATIONS: ReadonlySet<string> = new Set([...Object.values(FIRST_GRAPH
 export interface Entry {
   readonly root: HTMLElement;
   readonly box: HTMLInputElement;
+  /** The row the box is in, where the button that swaps keyboards goes. */
+  readonly boxRow: HTMLElement;
+  /** True while the box holds one of the app's own equations, which typing replaces (spec 4.2). */
+  isOwnEquation(): boolean;
+  /** Says that there is no room for more, for a key that typed nothing. */
+  sayTooLong(): void;
   update(snapshot: Snapshot): void;
 }
 
@@ -45,7 +54,11 @@ export function createEntry(context: CommandContext, announce: (words: string) =
   const message = element('p', { class: 'problem-words' });
   const problem = element('div', { class: 'problem', id: 'equation-problem' }, [markedLine, message]);
   const offers = element('div', { class: 'suggestions' });
-  const root = element('div', { class: 'entry' }, [box, hint, problem, offers]);
+  const boxRow = element('div', { class: 'box-row' }, [box]);
+  // The equation set out as maths, while the keys are up. It is for the eye: reading it out at every key would not do.
+  const asRead = element('div', { class: 'as-read', 'aria-hidden': 'true' });
+  const underBox = element('div', { class: 'under-box' }, [hint, asRead, problem, offers]);
+  const root = element('div', { class: 'entry' }, [boxRow, underBox]);
   problem.hidden = true;
 
   let snapshot: Snapshot | null = null;
@@ -126,6 +139,7 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     pauseTimer = setTimeout(() => {
       isWaiting = false;
       showProblem();
+      showAsRead();
     }, MISTAKE_PAUSE_MS);
     if (isCommand(text)) {
       session.dropDraft();
@@ -141,9 +155,31 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     showHint();
     showProblem();
     showSuggestions();
+    showAsRead();
+  }
+
+  /** Fills the line under the box. A mistake, a command's words or an offer take its place. */
+  function showAsRead(): void {
+    if (snapshot === null) return;
+    const read = snapshot.typed[snapshot.state.selectedLine];
+    setHidden(asRead, !problem.hidden || textBehindCommand !== null || said.text !== '' || offers.childElementCount > 0);
+    // While a line is half typed, the last one that could be read stays.
+    const equation = read?.status === 'ready' ? equationOf(read.statement) : null;
+    if (box.value.trim() === '') {
+      asRead.replaceChildren();
+      asRead.removeAttribute('data-shown');
+    } else if (equation !== null && asRead.getAttribute('data-shown') !== equation.plain) {
+      asRead.setAttribute('data-shown', equation.plain);
+      const typedOut = element('span', { class: 'typed-equation' }, [equation.plain.replaceAll('-', '\u2212')]);
+      typedOut.hidden = true;
+      asRead.replaceChildren(mathOfEquation(equation.math, equation.spoken), typedOut);
+    }
+    if (asRead.offsetParent !== null) fitMaths(underBox);
   }
 
   function showHint(): void {
+    // The first words of help give up their place to the line as it was read.
+    hint.classList.toggle('first-help', textBehindCommand === null && said.text === '');
     const firstHelp = isFirstGraph(session.state) ? 'Type an equation, or drag the graph to move it.' : '';
     const words = textBehindCommand !== null ? 'Press Enter to run this command.' : !said.isMistake && said.text !== '' ? said.text : firstHelp;
     setText(hint, words);
@@ -217,7 +253,14 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     showHint();
     showProblem();
     showSuggestions();
+    showAsRead();
   }
 
-  return { root, box, update };
+  function sayTooLong(): void {
+    said = CUT_WORDS;
+    showHint();
+    showProblem();
+  }
+
+  return { root, box, boxRow, isOwnEquation, sayTooLong, update };
 }

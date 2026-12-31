@@ -32,11 +32,13 @@ Opens with the entry box on a touch screen; optional elsewhere. The phone's own 
 
 Three pages of keys, changed by keys at the bottom left. Between them they can type everything in spec 1.
 
-- **123:** digits, `.`, `x`, `y`, `(`, `)`, `+`, `-`, `/`, power, `x²`, `√`, `π`, `=`; and a row that follows the level. GCSE: sin, cos, tan, `x³`, `1/x`. A-level: sin, cos, tan, `e`, ln, `|x|`. Further: sinh, cosh, tanh, `r`, `θ`.
+- **123:** digits, `.`, `x`, `y`, `(`, `)`, `+`, `-`, `/`, power, `x²`, `√`, `π`, `=`; and a row that follows the level, with `×` beside delete at every level. GCSE: sin, cos, tan, `x³`, `1/x`, `×`. A-level: sin, cos, tan, `e`, ln, `×`. Further: sin, cos, tan, `r`, `θ`, `×`.
 - **f(x):** every function, in groups: trig, inverse trig, hyperbolic, inverse hyperbolic, logs and roots.
 - **abc:** the slider letters, `t`, `r`, `θ`, `e`, `f(`, `g(`, `'`, comma, `<`, `>`, `≤`, `≥`, `for`.
 
-On every page: delete, left, right, and **Done**, which closes the keypad. At most five rows, so the keypad is at most 260 pixels high. Every key is at least 44 pixels high and, at 320 pixels wide, at least 40 wide; it has a spoken name, and puts in text the parser understands. Function keys put in both brackets with the cursor between them.
+On every page: delete, left, right, and **Done**, which closes the keypad. At most five rows, so the keypad is at most 260 pixels high. Every key is at least 44 pixels high and, at 320 pixels wide, at least 40 wide; it has a spoken name, and puts in text the parser understands. Function keys put in both brackets with the cursor between them. Pressing `)` (or the closing `|`) just before one that a function key put in steps over it, as a calculator would have it closed.
+
+While typing, the line under the box shows the equation as it was read, properly set out, where the screen is at least 600 pixels high. A mistake takes its place. When Done brings a new slider, the panel shows it at once.
 
 ## 4.4 Look
 
