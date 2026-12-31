@@ -130,5 +130,7 @@ test('the dot stops at a feature on the way, and snaps to short numbers', () => 
   assert.equal(traceMove(3, 0, [2, 2.5], 0.1), 2.5);
   assert.equal(traceMove(2, 3, [2], 0.1), 3);
   assert.equal(traceMove(0, 1.95, [2], 0.1), 2);
+  // Held at a stop, a twitch of the finger does not leave it.
+  assert.equal(traceMove(2, 2.05, [2], 0.1), 2);
   assert.equal(snapToStep(0.123456, 0.05), 0.1);
 });

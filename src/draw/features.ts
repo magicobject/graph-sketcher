@@ -154,10 +154,10 @@ function spotsFrom(line: number, expr: Expr, parameters: ParameterValues, found:
     const where = coordinates(x, y);
     const names = ordered.map((member, index) => (index === 0 ? member.name : lowerFirst(member.name)));
     const joined = names.length === 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
-    return {
-      line, x: main.x, y: main.y, hollow: main.hollow, kinds: ordered.map((member) => member.kind), where,
-      short: main.shortName === '' ? where : `${main.shortName} ${where}`, full: `${joined} ${where}`,
-    };
+    const kinds = ordered.map((member) => member.kind);
+    // A bend that is also a root is plain enough from its place: "inflection" on every root of sin x is noise.
+    const isPlain = main.shortName === '' || (main.shortName === 'inflection' && kinds.includes('root'));
+    return { line, x: main.x, y: main.y, hollow: main.hollow, kinds, where, short: isPlain ? where : `${main.shortName} ${where}`, full: `${joined} ${where}` };
   });
 }
 

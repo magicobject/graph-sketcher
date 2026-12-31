@@ -4,7 +4,7 @@ import { sampleCartesian, sampleImplicit, sampleParametric, samplePolar, sampleR
 import { axisTicks, type Tick } from '../core/view.ts';
 import type { AngleUnit, CurvePiece, ParameterValues, Point, Viewport } from '../core/types.ts';
 import type { AsymptoteLine, FeatureSet, Spot } from './features.ts';
-import { placeLabels, type LabelRequest, type Place, type PlacedLabel, type Rect, type Side } from './labels.ts';
+import { placeLabels, rectsOverlap, type LabelRequest, type Place, type PlacedLabel, type Rect, type Side } from './labels.ts';
 import { hasWaves, type PreparedLine } from './prepare.ts';
 import { traceReading } from './trace.ts';
 
@@ -152,7 +152,7 @@ function axisParts(input: SceneInput, to: Mapping, isPolar: boolean): AxisParts 
   const soft: Rect[] = [];
   if (hasXAxis) soft.push({ left: 0, top: originY - 2, width: widthPx, height: 4 });
   if (hasYAxis) soft.push({ left: originX - 2, top: 0, width: 4, height: heightPx });
-  return { grid, axes, arrows, tickTexts: tickTexts.map((text) => ({ ...text, x: round(text.x), y: round(text.y) })), soft: [...soft, ...tickTexts.map((text) => tickBox(text, fontPx, textWidth))] };
+  return { grid, axes, arrows, tickTexts: tickTexts.map((text) => ({ ...text, x: round(text.x), y: round(text.y) })), soft };
 }
 
 function tickBox({ x, y, text, anchor }: TickText, fontPx: number, textWidth: (text: string) => number): Rect {
@@ -365,10 +365,13 @@ export function buildScene(input: SceneInput): Scene {
   for (const request of polar?.labels ?? []) requests.push({ request, line: null, kind: 'axis' });
 
   const dotBoxes = marked.dots.map((dot) => ({ left: dot.x - 5, top: dot.y - 5, width: 10, height: 10 }));
-  const tickBoxCount = axis.tickTexts.length;
+  // An axis number under a dot is left out: the dot's own label says where it is.
+  const tickTexts = axis.tickTexts.filter((text) => text.text === 'O' || text.text === 'x' || text.text === 'y'
+    || !dotBoxes.some((dot) => rectsOverlap(dot, tickBox(text, fontPx, textWidth))));
+  const tickRects = tickTexts.map((text) => tickBox(text, fontPx, textWidth));
   const placed = placeLabels(
     requests.map(({ request }) => request),
-    { lines: [...outlines.map((outline) => outline.points), ...marked.asymptoteOutlines], rects: [...input.reserved, ...dotBoxes, ...axis.soft.slice(axis.soft.length - tickBoxCount)], soft: axis.soft.slice(0, axis.soft.length - tickBoxCount) },
+    { lines: [...outlines.map((outline) => outline.points), ...marked.asymptoteOutlines], rects: [...input.reserved, ...dotBoxes, ...tickRects], soft: axis.soft },
     { width: textWidth, height: Math.ceil(fontPx * 1.25) },
     view.widthPx, view.heightPx,
   );
@@ -381,7 +384,7 @@ export function buildScene(input: SceneInput): Scene {
     widthPx: view.widthPx, heightPx: view.heightPx,
     grid: input.isSketch ? '' : axis.grid,
     polarGrid: polar?.grid ?? null,
-    axes: axis.axes, arrows: axis.arrows, tickTexts: axis.tickTexts,
+    axes: axis.axes, arrows: axis.arrows, tickTexts,
     regions: drawn.flatMap((curve) => curve.regions),
     asymptotes: marked.asymptotes, curves, dots, labels, trace, ray,
     details: marked.details, outlines, notes,

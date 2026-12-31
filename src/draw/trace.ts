@@ -95,7 +95,7 @@ export function traceMove(from: number, towards: number, stops: readonly number[
   const passed = stops.filter((stop) => (towards > from ? stop > from && stop <= towards : stop < from && stop >= towards));
   const first = towards > from ? passed[0] : passed.at(-1);
   if (first !== undefined) return first;
-  const near = stops.find((stop) => Math.abs(stop - towards) <= reach && stop !== from);
+  const near = stops.find((stop) => Math.abs(stop - towards) <= reach);
   return near ?? towards;
 }
 

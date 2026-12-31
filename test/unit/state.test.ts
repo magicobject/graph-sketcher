@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Action } from '../../src/app/actions.ts';
-import { closeGroup, HISTORY_DEPTH, record, redo, startHistory, undo, type History } from '../../src/app/history.ts';
+import { abandonGroup, closeGroup, HISTORY_DEPTH, record, redo, startHistory, undo, type History } from '../../src/app/history.ts';
 import { FIRST_GRAPH } from '../../src/app/levels.ts';
 import { firstVisitState, isFirstGraph, update } from '../../src/app/state.ts';
 import { decodeState, encodeState } from '../../src/core/link.ts';
@@ -115,4 +115,12 @@ test(`history is ${HISTORY_DEPTH} deep`, () => {
   }
   assert.equal(steps, HISTORY_DEPTH);
   assert.equal(history.present.lines[0], 'x + 19');
+});
+
+test('a typed command leaves no trace of its typing', () => {
+  const history = edit(edit(startHistory(start), 'f', 'typing'), 'fi', 'typing');
+  const taken = abandonGroup(history);
+  assert.equal(taken.present, start);
+  assert.equal(taken.past.length, 0);
+  assert.equal(abandonGroup(startHistory(start)).present, start);
 });

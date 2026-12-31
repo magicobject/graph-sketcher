@@ -93,7 +93,10 @@ test('the shared buttons, inputs, tabs and panel looks pass axe and are big enou
     document.querySelector('.panel')?.append(samples);
   });
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  for (const control of await page.locator('.panel button, .panel input').all()) {
+  // Only what is on screen can be touched: the app keeps some of its controls hidden until they are wanted.
+  const controls = await page.locator('.panel button:visible, .panel input:visible').all();
+  expect(controls.length).toBeGreaterThan(5);
+  for (const control of controls) {
     expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   }
 });
@@ -178,7 +181,8 @@ test('every kind of control has a focus ring that can be seen', async ({ page, b
   const white = 'rgb(255, 255, 255)';
   const expected = [
     [page.locator('#narrow'), blue],
-    [page.getByRole('textbox', { name: 'Equation' }), blue],
+    // The app's own box, which comes before the sample one.
+    [page.getByRole('textbox', { name: 'Equation' }).first(), blue],
     [page.getByRole('tab', { name: 'Explore' }), blue],
     [page.getByRole('tab', { name: 'Area' }), white],
     [page.getByRole('checkbox'), blue],

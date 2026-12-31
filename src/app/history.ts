@@ -33,6 +33,13 @@ export function closeGroup(history: History): History {
   return history.openGroup === null ? history : { ...history, openGroup: null };
 }
 
+/** Takes back the open group as if it had never been typed: for words that turn out to be a command, not a curve. */
+export function abandonGroup(history: History): History {
+  const present = history.past.at(-1);
+  if (history.openGroup === null || present === undefined) return history;
+  return { past: history.past.slice(0, -1), present, future: [], openGroup: null };
+}
+
 export function undo(history: History): History {
   const present = history.past.at(-1);
   if (present === undefined) return history;
