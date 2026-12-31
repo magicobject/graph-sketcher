@@ -85,7 +85,8 @@ const PLAIN_FUNCTIONS: Readonly<Record<FunctionName, (value: number) => number>>
   sin: Math.sin, cos: Math.cos, tan: (v) => overTrig(Math.sin(v), Math.cos(v), v),
   sec: (v) => overTrig(1, Math.cos(v), v), cosec: (v) => overTrig(1, Math.sin(v), v), cot: (v) => overTrig(Math.cos(v), Math.sin(v), v),
   asin: Math.asin, acos: Math.acos, atan: Math.atan,
-  asec: (v) => Math.acos(over(1, v)), acosec: (v) => Math.asin(over(1, v)), acot: (v) => Math.PI / 2 - Math.atan(v),
+  asec: (v) => Math.acos(over(1, v)), acosec: (v) => Math.asin(over(1, v)), // Between 0 and pi. Not pi/2 - atan(v), which is 0 for a v of 1e21.
+  acot: (v) => (v === 0 ? Math.PI / 2 : Math.atan(1 / v) + (v > 0 ? 0 : Math.PI)),
   sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
   sech: (v) => 1 / Math.cosh(v), cosech: (v) => over(1, Math.sinh(v)), coth: (v) => over(1, Math.tanh(v)),
   asinh: Math.asinh, acosh: Math.acosh, atanh: (v) => (Math.abs(v) === 1 ? NaN : Math.atanh(v)),
@@ -141,7 +142,11 @@ export function spreadAt(expr: Expr, variable: VariableName, input: number, para
       }
       case 'log': {
         const base = valueOf(part.base);
-        return base > 0 && base !== 1 ? nudged(PLAIN_FUNCTIONS.ln(valueOf(part.argument)) / Math.log(base)) : NaN;
+        if (!(base > 0) || base === 1) return NaN;
+        const argument = valueOf(part.argument);
+        if (argument === 0) return NaN;
+        // To bases 10 and 2 with their own functions, so that log 0.1 is -1 and not the last figure short of it.
+        return nudged(base === 10 ? Math.log10(argument) : base === 2 ? Math.log2(argument) : Math.log(argument) / Math.log(base));
       }
       case 'root': {
         const argument = valueOf(part.argument);
