@@ -1,0 +1,196 @@
+// The maths keypad: what each key does to the text in the box, and that the keys can type all of spec 1.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { EXAMPLES, FIRST_GRAPH } from '../../src/app/levels.ts';
+import { parseStatement } from '../../src/core/parse.ts';
+import { LEVELS } from '../../src/core/link.ts';
+import { keypadRows, pressKey, type KeyEdit, type KeypadView, type TextState } from '../../src/ui/keypad.ts';
+
+/** "sin(|)" is the text "sin()" with the cursor between the brackets; "[x]" is a selection. */
+function stateOf(marked: string): TextState {
+  if (marked.includes('|^')) throw new Error('mark the cursor with _');
+  if (marked.includes('[')) return { text: marked.replace('[', '').replace(']', ''), start: marked.indexOf('['), end: marked.indexOf(']') - 1 };
+  const at = marked.indexOf('_^');
+  return at < 0 ? { text: marked, start: marked.length, end: marked.length } : { text: marked.replace('_^', ''), start: at, end: at };
+}
+const markedOf = ({ text, start, end }: TextState): string =>
+  (start === end ? `${text.slice(0, start)}_^${text.slice(start)}` : `${text.slice(0, start)}[${text.slice(start, end)}]${text.slice(end)}`);
+
+const VIEWS: readonly KeypadView[] = LEVELS.flatMap((level) => [
+  { page: 'numbers', level, isHyperbolic: false }, { page: 'functions', level, isHyperbolic: false },
+  { page: 'functions', level, isHyperbolic: true }, { page: 'letters', level, isHyperbolic: false },
+] as const);
+const ALL_KEYS = VIEWS.flatMap((view) => keypadRows(view).flat());
+function editOf(name: string): KeyEdit {
+  const key = ALL_KEYS.find((found) => found.name === name);
+  if (key === undefined || key.does.kind === 'command') throw new Error(`no key that edits is called ${name}`);
+  return key.does;
+}
+const press = (marked: string, ...names: readonly string[]): string => markedOf(names.reduce((state, name) => pressKey(state, editOf(name)), stateOf(marked)));
+
+const CASES: readonly (readonly [string, readonly string[], string])[] = [
+  ['', ['sine'], 'sin(_^)'],
+  ['[x]', ['sine'], 'sin(x)_^'],
+  ['y=[x]+1', ['square root'], 'y=\u221a(x)_^+1'],
+  ['', ['modulus of x'], '|_^|'],
+  ['[x-1]', ['modulus of x'], '|x-1|_^'],
+  ['', ['inverse sine'], 'sin^-1(_^)'],
+  // "asin" would be the inverse.
+  ['a', ['sine'], 'a sin(_^)'],
+  ['', ['log to a base you choose'], 'log_(_^)()'],
+  ['[x]', ['log to a base you choose'], 'log_(_^)(x)'],
+  // A selection with an equals sign in it cannot go inside a function: it is replaced.
+  ['[y=x^2]', ['sine'], 'sin(_^)'],
+  ['', ['x squared'], 'x^2_^'],
+  ['y=', ['x squared'], 'y=x^2_^'],
+  ['y=(', ['x squared'], 'y=(x^2_^'],
+  ['y=x', ['x squared'], 'y=x^2_^'],
+  ['(x+1)_^', ['x squared'], '(x+1)^2_^'],
+  ['|x|_^', ['x squared'], '|x|^2_^'],
+  ['|_^', ['x squared'], '|x^2_^'],
+  ['x^2 for _^', ['x squared'], 'x^2 for x^2_^'],
+  ['[x+1]', ['x squared'], '(x+1)^2_^'],
+  ['[x]', ['x squared'], 'x^2_^'],
+  ['', ['to the power of'], 'x^_^'],
+  ['y=2', ['to the power of'], 'y=2^_^'],
+  ['[x+1]', ['to the power of'], '(x+1)^_^'],
+  ['', ['1 over x'], '1/x_^'],
+  ['y=2', ['1 over x'], 'y=2\u00d71/x_^'],
+  ['[x+1]', ['1 over x'], '1/(x+1)_^'],
+  ['sin(_^)', ['delete'], '_^'],
+  ['y=sin^-1(_^)+1', ['delete'], 'y=_^+1'],
+  ['y=log_(_^)()', ['delete'], 'y=_^'],
+  ['y=|_^|', ['delete'], 'y=_^'],
+  ['y=\u221a(_^)', ['delete'], 'y=_^'],
+  // Only the brackets of a function go together, and only when empty.
+  ['x(_^)', ['delete'], 'x_^)'],
+  ['sin(x_^)', ['delete'], 'sin(_^)'],
+  ['|x|_^|', ['delete'], '|x_^|'],
+  ['x+[12]+3', ['delete'], 'x+_^+3'],
+  ['_^x', ['delete'], '_^x'],
+  ['ab_^', ['left'], 'a_^b'],
+  ['a_^b', ['right'], 'ab_^'],
+  ['a[bc]d', ['left'], 'a_^bcd'],
+  ['a[bc]d', ['right'], 'abc_^d'],
+  ['_^ab', ['left'], '_^ab'],
+  ['ab_^', ['right'], 'ab_^'],
+  ['x_^y', ['1'], 'x1_^y'],
+  ['x[yz]', ['plus'], 'x+_^'],
+  // The f( key then the prime key gives a derivative.
+  ['', ['f of', 'prime'], "f'(_^)"],
+  ['', ['g of', 'prime', 'prime'], "g''(_^)"],
+  ['x', ['prime'], "x'_^"],
+  ["y=f'(_^)", ['delete'], 'y=_^'],
+];
+for (const [before, names, after] of CASES) {
+  test(`keypad: ${names.join(', ')} on "${before}" gives "${after}"`, () => assert.equal(press(before, ...names), after));
+}
+
+test('every page has delete, left, right and Done, at most five rows, and keys named aloud', () => {
+  for (const view of VIEWS) {
+    const rows = keypadRows(view);
+    assert.ok(rows.length <= 5, `${view.page} has ${rows.length} rows`);
+    const names = rows.flat().map((key) => key.name);
+    for (const wanted of ['delete', 'left', 'right', 'Done']) assert.ok(names.includes(wanted), `${view.page} has no ${wanted}`);
+    assert.equal(new Set(names).size, names.length, `two keys with one name on ${view.page}`);
+    const columns = rows.map((row) => row.reduce((total, key) => total + (key.span ?? 1), 0));
+    assert.equal(new Set(columns).size, 1, `ragged rows on ${view.page}: ${columns.join(' ')}`);
+    assert.ok((columns[0] ?? 8) <= 7, 'seven keys of 40 pixels are the most that fit at 320');
+  }
+});
+
+test('the row of the 123 page follows the level', () => {
+  const firstRow = (level: 'gcse' | 'a-level' | 'further'): readonly string[] => (keypadRows({ page: 'numbers', level, isHyperbolic: false })[0] ?? []).map((key) => key.name);
+  assert.deepEqual(firstRow('gcse'), ['sine', 'cosine', 'tangent', 'x cubed', '1 over x', 'delete']);
+  assert.deepEqual(firstRow('a-level'), ['sine', 'cosine', 'tangent', 'e', 'natural log', 'modulus of x', 'delete']);
+  assert.deepEqual(firstRow('further'), ['hyperbolic sine', 'hyperbolic cosine', 'hyperbolic tangent', 'r', 'theta', 'delete']);
+});
+
+test('what every key puts in is read by the parser in a sensible line', () => {
+  for (const key of ALL_KEYS) {
+    if (key.does.kind === 'command' || ['delete', 'left', 'right'].includes(key.does.kind)) continue;
+    const does = key.does;
+    // The key in front of x, after x, and on its own: at least one is a line the parser reads.
+    const tries = [
+      pressKey(stateOf(''), does).text, pressKey(pressKey(stateOf(''), does), editOf('x')).text,
+      pressKey(stateOf('x'), does).text, pressKey(pressKey(stateOf('x'), does), editOf('1')).text,
+      `${pressKey(stateOf('y'), does).text}x`, `x^2 ${pressKey(stateOf(''), does).text} x>1`, `${pressKey(stateOf(''), does).text}=x`,
+      `(1${pressKey(stateOf(''), does).text}2)`, `(${pressKey(stateOf(''), does).text},1)`, `${pressKey(stateOf(''), does).text}=1`, `${pressKey(stateOf('f'), does).text}(x)`, pressKey(stateOf('(x'), does).text,
+      // The base first, then on to what the log is of.
+      pressKey(pressKey(pressKey(pressKey(stateOf(''), does), editOf('2')), editOf('right')), editOf('right')).text.replace(/\(\)$/, '(x)'),
+    ];
+    assert.ok(tries.some((line) => parseStatement(line).ok), `${key.name}: ${tries.join(' | ')}`);
+  }
+});
+
+/** Spec 1's accepted lines: the tables of 1.1 to 1.5, and the examples in the app. */
+const SPEC_EXAMPLES: readonly string[] = [
+  ...Object.values(FIRST_GRAPH), ...Object.values(EXAMPLES).flat(),
+  'x^2 - 4', 'f(x) = x^2 - 4', 'g(x) = x', 'y = f(x + 2)', "y = f'(x)", "y = f''(x)", 'x = 3', 'x = y^2', 'r = 1 + cos theta', '\u03b8 = \u03c0/3',
+  '(cos t, sin t)', '(2, 3)', 'x^2 + y^2 = 25', 'x + y = 4', 'y > 2x + 1', 'x + y <= 4', 'x \u2265 2', 'y < 2', 'y >= x',
+  'y = x^2 for 0 <= x < 3', 'y = x^2 for x > 1', 'r = \u03b8 for 0 <= \u03b8 <= 4\u03c0', '3', '3.5', '.5', 'pi', 'e', 'y = ax^2 + bx + c', 'y = mx + c',
+  'y = d + h + k + n + p + q', 'xsin x', 'sec x + cosec x + cot x', 'sinh x + cosh x + tanh x', 'sech x + cosech x + coth x',
+  'sin^-1 x + cos^-1 x + tan^-1 x', 'sec^-1 x + cosec^-1 x + cot^-1 x', 'sinh^-1 x + cosh^-1 x + tanh^-1 x', 'sech^-1 x + cosech^-1 x + coth^-1 x',
+  'ln x', 'log x', 'log_2 x', 'log_a x', '\u221ax', '\u221bx', '|x|', 'e^x', 'sin^2 x', 'sin^-2 x', '2^3^x', 'e^-x', 'sin 2x + 1', 'sin x(x + 1)',
+  'sin 2(x + 30)', 'sin x/2', '\u221a-x', '|x||x + 1|', '|3|x', '|2|x| - 3|', '|a|x| - b|', 'ln sin x', 'ln|x|', '1/2x', 'e^2x', 'e^kx', 'x^1/2', 'x^-1/2',
+  'ln 1/x', 'ln 2sin x', 'a sin(bx + c)', 'sqrt 2x', 'f(f(x))', 'r = sqrt(cos 2\u03b8)', '(t^2, 2t)',
+];
+
+/** A function key puts both brackets in, so a line written without them is typed with them. It must mean the same. */
+const BRACKETED: Readonly<Record<string, string>> = {
+  'r = 1 + cos theta': 'r = 1 + cos(theta)', 'r = 1 + cos \u03b8': 'r = 1 + cos(\u03b8)', 'r = 1 + 2cos \u03b8': 'r = 1 + 2cos(\u03b8)', 'r = sin 3\u03b8': 'r = sin(3\u03b8)',
+  'y = sin x': 'y = sin(x)', 'y = sin 2x': 'y = sin(2x)', 'y = cosh x': 'y = cosh(x)', '(3cos t, 2sin t)': '(3cos(t), 2sin(t))',
+  '(cos t, sin t)': '(cos(t), sin(t))', 'xsin x': 'xsin(x)', 'sec x + cosec x + cot x': 'sec(x) + cosec(x) + cot(x)', 'sinh x + cosh x + tanh x': 'sinh(x) + cosh(x) + tanh(x)',
+  'sech x + cosech x + coth x': 'sech(x) + cosech(x) + coth(x)', 'sin^-1 x + cos^-1 x + tan^-1 x': 'sin^-1(x) + cos^-1(x) + tan^-1(x)',
+  'sec^-1 x + cosec^-1 x + cot^-1 x': 'sec^-1(x) + cosec^-1(x) + cot^-1(x)', 'sinh^-1 x + cosh^-1 x + tanh^-1 x': 'sinh^-1(x) + cosh^-1(x) + tanh^-1(x)',
+  'sech^-1 x + cosech^-1 x + coth^-1 x': 'sech^-1(x) + cosech^-1(x) + coth^-1(x)', 'r = sqrt(cos 2\u03b8)': 'r = sqrt(cos(2\u03b8))', 'ln|x|': 'ln(|x|)', 'ln x': 'ln(x)', 'log x': 'log(x)', 'log_2 x': 'log_2(x)', 'log_a x': 'log_(a)(x)',
+  '\u221ax': '\u221a(x)', '\u221bx': '\u221b(x)', '\u221a-x': '\u221a(-x)', 'sin^2 x': 'sin(x)^2', 'sin^-2 x': 'sin(x)^-2', 'sin 2x + 1': 'sin(2x) + 1', 'sin x(x + 1)': 'sin(x)(x + 1)',
+  'sin 2(x + 30)': 'sin(2(x + 30))', 'sin x/2': 'sin(x)/2', 'ln sin x': 'ln(sin(x))', 'ln 1/x': 'ln(1)/x', 'ln 2sin x': 'ln(2)sin(x)', 'sqrt 2x': '\u221a(2)x',
+};
+
+/** The other spellings the parser takes, written the way the keys write them. */
+const asKeyed = (line: string): string => line.replaceAll(' ', '').replaceAll('theta', '\u03b8').replaceAll('pi', '\u03c0').replaceAll('<=', '\u2264').replaceAll('>=', '\u2265')
+  .replaceAll('sqrt', '\u221a').replaceAll('for', ' for ');
+
+/** Presses keys until the box holds this, the way a student would: a function key, what goes in it, then past the bracket. */
+function keysFor(wanted: string): TextState {
+  const edits: readonly KeyEdit[] = [...ALL_KEYS.flatMap((key) => (key.does.kind === 'insert' || key.does.kind === 'function' ? [key.does] : [])), editOf('to the power of')];
+  const openingOf = (edit: KeyEdit): string => (edit.kind === 'insert' ? edit.text : edit.kind === 'function' ? edit.before : edit.kind === 'power' ? '^' : '');
+  const byLength = [...edits].sort((a, b) => openingOf(b).length - openingOf(a).length);
+  let state = stateOf('');
+  let at = 0;
+  while (at < wanted.length) {
+    // Already there, put in by a function key: step over it.
+    if (state.start < state.text.length && state.text[state.start] === wanted[at]) {
+      state = pressKey(state, editOf('right'));
+      at += 1;
+      continue;
+    }
+    // A derivative: the f( key, then the prime.
+    const primed = /^([fg])('+)\(/.exec(wanted.slice(at));
+    if (primed !== null) {
+      const [all, name = '', primes = ''] = primed;
+      state = pressKey(state, editOf(`${name} of`));
+      for (let count = 0; count < primes.length; count += 1) state = pressKey(state, editOf('prime'));
+      at += all.length;
+      continue;
+    }
+    const found = byLength.find((edit) => wanted.startsWith(openingOf(edit), at));
+    assert.ok(found !== undefined, 'no key types "' + wanted.slice(at) + '" of "' + wanted + '"');
+    // The power key brings an x to an empty box; here it always goes after something.
+    state = pressKey(state, found.kind === 'power' ? { kind: 'insert', text: '^' } : found);
+    at += openingOf(found).length;
+  }
+  return state;
+}
+
+test('every accepted line of spec 1 can be typed with the keys, and means the same', () => {
+  for (const example of SPEC_EXAMPLES) {
+    const meant = parseStatement(example);
+    assert.ok(meant.ok, 'the spec\'s own line: ' + example);
+    const line = keysFor(asKeyed(BRACKETED[example] ?? example)).text;
+    const read = parseStatement(line);
+    assert.ok(read.ok, 'typed for ' + example + ': ' + line);
+    assert.deepEqual(read.statement, meant.statement, example + ' typed as ' + line);
+  }
+});
