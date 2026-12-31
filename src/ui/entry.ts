@@ -24,6 +24,10 @@ const OWN_EQUATIONS: ReadonlySet<string> = new Set([...Object.values(FIRST_GRAPH
 export interface Entry {
   readonly root: HTMLElement;
   readonly box: HTMLInputElement;
+  /** The row the box is in, where the button that swaps keyboards goes. */
+  readonly boxRow: HTMLElement;
+  /** True while the box holds one of the app's own equations, which typing replaces (spec 4.2). */
+  isOwnEquation(): boolean;
   update(snapshot: Snapshot): void;
 }
 
@@ -45,7 +49,8 @@ export function createEntry(context: CommandContext, announce: (words: string) =
   const message = element('p', { class: 'problem-words' });
   const problem = element('div', { class: 'problem', id: 'equation-problem' }, [markedLine, message]);
   const offers = element('div', { class: 'suggestions' });
-  const root = element('div', { class: 'entry' }, [box, hint, problem, offers]);
+  const boxRow = element('div', { class: 'box-row' }, [box]);
+  const root = element('div', { class: 'entry' }, [boxRow, hint, problem, offers]);
   problem.hidden = true;
 
   let snapshot: Snapshot | null = null;
@@ -219,5 +224,5 @@ export function createEntry(context: CommandContext, announce: (words: string) =
     showSuggestions();
   }
 
-  return { root, box, update };
+  return { root, box, boxRow, isOwnEquation, update };
 }
