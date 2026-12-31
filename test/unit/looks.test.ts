@@ -1,7 +1,7 @@
 // How the graph looks (spec 3, E6 and K2 to K4, and spec 4.4), as data: where marks, labels and numbers go.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findAllFeatures } from '../../src/draw/features.ts';
+import { findAllFeatures, type FeatureSet } from '../../src/draw/features.ts';
 import { fittedView } from '../../src/draw/fit.ts';
 import { rectsOverlap, segmentCrosses, type Place, type Rect } from '../../src/draw/labels.ts';
 import { prepareLines } from '../../src/draw/prepare.ts';
@@ -29,8 +29,7 @@ function sceneOf(texts: readonly string[], options: Options = {}): { readonly sc
   const size = { widthPx: options.widthPx ?? 940, heightPx: options.heightPx ?? 800 };
   const lines = prepareLines(texts, unit, parameters);
   const view = options.window === undefined ? fittedView(lines, parameters, unit, size) : { ...options.window, ...size };
-  const found = findAllFeatures(lines, parameters, view);
-  const features = found;
+  const features = findAllFeatures(lines, parameters, view);
   const input: SceneInput = {
     lines, selectedLine: options.selectedLine ?? 0, parameters, view, features, angleUnit: unit, isSketch: options.isSketch ?? false,
     hidesNegativeR: false, traceAt: null, playAngle: null, fontPx: FONT_PX, textWidth, reserved: options.reserved ?? [],
