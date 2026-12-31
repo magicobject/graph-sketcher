@@ -219,7 +219,8 @@ packageTest('WP6', 'no equation can freeze the page', () => {
 packageTest('WP6', 'nothing non-finite is ever returned, and drawing is fast enough to drag', () => {
   const timings: number[] = [];
   for (const text of ['tan x', 'x^x', '1/x', 'ln x', 'sin(1/x)', 'e^(e^x)']) {
-    // The best of three, as another program can hold up any one of them. Slow code is slow every time.
+    // The best of three, as another program can hold up any one of them. Slow code is slow every time, though a slow
+    // first run alone is not seen.
     timings.push(Math.min(...[1, 2, 3].map(() => {
       const started = performance.now();
       draw(text);

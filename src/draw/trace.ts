@@ -150,9 +150,9 @@ export function traceStep(unitsPerPx: number, letter: 'x' | 'y' | '\u03b8' | 't'
   return ([1, 2, 5, 10].find((multiple) => multiple * power >= unitsPerPx) ?? 10) * power;
 }
 
-/** The nearest whole number of steps, written without rounding noise. */
+/** The nearest whole number of steps, without rounding noise. Fewer figures would put a step of π/180 too far from π/2 for its cosine to be read as 0. */
 export function snapToStep(value: number, step: number): number {
-  return Number((Math.round(value / step) * step).toPrecision(12));
+  return Number((Math.round(value / step) * step).toPrecision(15));
 }
 
 /** Where the dot goes when it is moved from one place towards another: a stop on the way holds it (E8). */

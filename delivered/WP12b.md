@@ -119,3 +119,9 @@ The tests are `test/unit/looks-traced.test.ts` and `test/browser/fixes-look-last
 - **Help** has a top bar with the heading and Close, and the rest scrolls. The table of keys is hidden where there is no mouse or trackpad (`any-pointer`); the choice about single-key shortcuts stays.
 - **The note with Fit** passes the keyboard to the graph when it goes.
 - **The note about labels** now reads "Some points are not labelled. Tap a dot to see what it is, or zoom in." Spec 3, K3 still has the old words.
+
+## Final fix after the last review
+
+- A tap or a key press at the top of `(cos t, sin t)`, `r = 2` and curves like them read (≈ 4.90 × 10^−12, 1). `snapToStep` kept 12 figures, which put t too far from π/2. It keeps 15 now, and the reading is (0, 1).
+- Tests added: ten curves tapped and stepped to by keys, short numbers at every zoom, curves that shoot off together never "meeting", and a real tap in the browser.
+- Not cured: curves that touch 0 without crossing it, and holes at height 0. Both are in `docs/later.md`.

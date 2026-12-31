@@ -14,10 +14,10 @@ import { isInView, whyNothingDrawn } from '../../src/draw/nothing.ts';
 import { shown, writeTyped } from '../../src/draw/numbers.ts';
 import { prepareLines, type PreparedLine } from '../../src/draw/prepare.ts';
 import { createMemory } from '../../src/draw/remember.ts';
-import { scan } from '../../src/draw/scan.ts';
+import { meetingPlaces, scan } from '../../src/draw/scan.ts';
 import { buildScene } from '../../src/draw/scene.ts';
 import { fittedClearOfButtons } from '../../src/draw/strips.ts';
-import { nearestValue, pointAt, traceReading, traceStepped, traceStops } from '../../src/draw/trace.ts';
+import { nearestValue, pointAt, snapToStep, traceReading, traceStep, traceStepped, traceStops } from '../../src/draw/trace.ts';
 import { briefWords, equationOf, factGroups, textVersion } from '../../src/draw/words.ts';
 import { Session } from '../../src/ui/session.ts';
 import { COMMAND_WORDS, isCommand, mayBecomeCommand } from '../../src/ui/typing.ts';
@@ -49,6 +49,19 @@ test('a quick look finds each place a curve shoots off, once', () => {
   assert.deepEqual(polesOf('tan x'), [-4.7124, -1.5708, 1.5708, 4.7124]);
   assert.deepEqual(polesOf('x^3 - 4x'), []);
   assert.deepEqual(polesOf('sqrt(9 - x^2)'), []);
+});
+
+test('two curves that shoot off together do not meet up there', () => {
+  const look = (text: string): ReturnType<typeof scan> => {
+    const { drawable } = ready(text);
+    assert.ok(drawable.kind === 'cartesian');
+    return scan(compile(drawable.expr, 'x', {}), -10, 10);
+  };
+  const meetings = (first: string, second: string): readonly number[] => meetingPlaces(look(first), look(second), -10, 10).map(({ y }) => y);
+  assert.deepEqual(meetings('1/cos x', 'tan x'), [], 'they would need sin x = 1, where neither has a value');
+  assert.deepEqual(meetings('1/sin x', '1/tan x'), []);
+  assert.deepEqual(meetings('1/x', '2/x'), []);
+  assert.equal(meetings('1/cos x', '2').length, 6);
 });
 
 // ---------- Fit (spec 3, E9) ----------
@@ -368,6 +381,45 @@ test('E8 a tap beside a steep curve takes the nearest point of it', () => {
     const place = placeOf(found);
     assert.ok(Math.hypot(place.x - target.x, place.y - target.y) <= Math.abs(asidePx) + 4, `${text}: the dot went to (${found.x}, ${found.y})`);
     assert.ok(place.x >= 0 && view.left < found.x, text);
+  }
+});
+
+test('P5 a tap or a key press on the top of a circle reads exactly, with no trace of rounding', () => {
+  const placeOf = ({ x, y }: { readonly x: number; readonly y: number }): { x: number; y: number } => ({ x: 450 + 100 * x, y: 350 - 100 * y });
+  const turn = PI / 180;
+  const readingOf = (text: string, at: number): string => traceReading(ready(text), {}, at)?.where ?? 'no point';
+  const cases = [
+    ['(cos t, sin t)', PI / 2, '(0, 1)'], ['(cos t, sin t)', (3 * PI) / 2, '(0, \u22121)'], ['(cos t, sin t)', PI, '(\u22121, 0)'],
+    ['(3cos t, 2sin t)', PI / 2, '(0, 2)'], ['(3cos t, 2sin t)', (3 * PI) / 2, '(0, \u22122)'],
+    ['(cos t, cos 2t)', PI / 2, '(0, \u22121)'], ['(sin t, sin 2t)', PI / 2, '(1, 0)'],
+    ['r = 2', PI / 2, '(0, 2)'], ['r = 2cos theta', PI / 2, '(0, 0)'], ['r = 1 + 2cos theta', (2 * PI) / 3, '(0, 0)'],
+  ] as const;
+  for (const [text, at, expected] of cases) {
+    const target = placeOf(pointAt(ready(text), {}, at) ?? { x: NaN, y: NaN });
+    for (const [across, down] of [[0, 0], [2, 0], [0, 3], [-2, -2]] as const) {
+      const tapped = nearestValue(ready(text), {}, { x: target.x + across, y: target.y + down }, placeOf, { from: Math.max(0, at - 0.3), to: at + 0.3 }, turn);
+      assert.ok(tapped !== null, text);
+      if (across === 0 && down === 0) assert.equal(readingOf(text, tapped), expected, `${text} tapped`);
+      assert.doesNotMatch(readingOf(text, tapped), /10\^/, `${text} tapped ${across}, ${down} away`);
+    }
+    for (const direction of [1, -1] as const) {
+      let value = snapToStep(at - 10 * direction * turn, turn);
+      for (let press = 0; press < 10; press += 1) value = traceStepped(ready(text), {}, value, direction, turn, turn, []);
+      assert.equal(readingOf(text, value), expected, `${text} by keys`);
+    }
+  }
+});
+
+test('P5 a round step still gives short numbers, at every zoom', () => {
+  for (let power = -9; power <= 5; power += 1) {
+    for (const multiple of [1, 2, 5]) {
+      const step = traceStep(multiple * 10 ** power * 0.999, 'x');
+      for (const count of [1, 3, 7, 99, 333, 1234, 98765, -6, -707]) {
+        const digits = String(Math.abs(count * multiple)).replace(/0+$/, '').length;
+        const snapped = String(Math.abs(snapToStep(count * step, step))).replace(/e.*$/, '').replace('.', '').replace(/^0+|0+$/g, '');
+        assert.equal(snapped.length, digits, `${count} steps of ${multiple} x 10^${power}: ${snapped}`);
+      }
+    }
   }
 });
 

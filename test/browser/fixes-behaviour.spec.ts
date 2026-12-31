@@ -465,3 +465,16 @@ test('E9 on a graph under 480 px wide, trig in radians opens one turn wide, and 
   await expect(graphOf(page).locator('svg')).toContainText('\u22124\u22122');
   await expect(graphOf(page).locator('svg').getByText('0', { exact: true })).toBeVisible();
 });
+
+test('P5 a tap on the top of a circle reads (0, 1), and so do the arrow keys', async ({ page }) => {
+  await open(page, linkTo(['(cos t, sin t)']));
+  // Read from the picture: equal scales can show more than the window in the link.
+  const circle = await boxAround(graphOf(page).locator('svg path.curve').first());
+  await page.mouse.click(circle.x + circle.width / 2, circle.y + 1);
+  await expect(dot(page)).toHaveAttribute('aria-valuetext', /\u03c0\/2.*\(0, 1\)/);
+  await dot(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(dot(page)).not.toHaveAttribute('aria-valuetext', /\(0, 1\)/);
+  await page.keyboard.press('ArrowLeft');
+  await expect(dot(page)).toHaveAttribute('aria-valuetext', /\u03c0\/2.*\(0, 1\)/);
+});
