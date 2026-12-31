@@ -19,6 +19,8 @@ const isValueToken = (token: Token | undefined): boolean => token?.kind === 'num
 /** e^2x and e^kx: a number or slider, for a power. */
 const isPowerValue = (token: Token | undefined): boolean => token?.kind === 'number' || token?.kind === 'parameter';
 
+/** The 2 of x2: a whole number from 2 to 99. */
+const LOST_POWER = /^([2-9]|[1-9]\d)$/;
 const INVERSE_SPELLINGS_THAT_HIDE_A_SLIDER = new Set(['asin', 'acos', 'atan', 'asinh', 'acosh', 'atanh']);
 
 /** At most one offer for each pattern, left to right. */
@@ -165,6 +167,24 @@ export function findSuggestions(text: string, tokens: readonly Token[], notes: R
     return bracketing(index, index + 1, lastSideBySide(radicandAt));
   };
 
+  /** Whether the token is in an exponent, as the x of e^x2 is. */
+  const isInPower = (index: number): boolean =>
+    [...notes.powerEnds].some(([caret, last]) => index > at(caret) && index <= at(last));
+
+  // x2 and (x + 1)2
+  const powerThatLostItsSign = (index: number): Offer | null => {
+    const [base, power, after] = tokens.slice(index, index + 3);
+    const isClosingBracket = isSymbol(base, ')') && source(index, index) === ')';
+    if (base === undefined || (base.kind !== 'variable' && !isClosingBracket)) return null;
+    if (power?.kind !== 'number' || power.start !== base.end || !LOST_POWER.test(source(index + 1, index + 1))) return null;
+    const from = isClosingBracket ? partnerIndex(tokens, index, -1) : index;
+    // (3/4)2x is three quarters of 2x: a bracket of numbers has no power to lose.
+    if (isClosingBracket && !tokens.slice(from, index).some(isUnknownLetter)) return null;
+    // After "_" it is the base of a log, and a number with its own power is left as it is.
+    if (isSymbol(tokens[from - 1], '_') || isSymbol(after, '^') || isInPower(index)) return null;
+    return { fromIndex: from, toIndex: index + 1, replacement: `${text.slice(0, power.start)}^${text.slice(power.start)}` };
+  };
+
   const firstOf = <Place>(places: readonly Place[], match: (place: Place) => Offer | null): Offer | null => {
     for (const place of places) {
       const offer = match(place);
@@ -194,6 +214,7 @@ export function findSuggestions(text: string, tokens: readonly Token[], notes: R
     firstOf(bracketless, numberArgumentThenFunction),
     firstOf(indexes, inverseThatMayBeASlider),
     firstOf(indexes, rootOfNumberThenLetter),
+    firstOf(indexes, powerThatLostItsSign),
   ]
     .filter((offer) => offer !== null)
     .sort((earlier, later) => earlier.fromIndex - later.fromIndex)

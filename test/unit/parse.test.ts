@@ -114,6 +114,13 @@ const SUGGESTIONS: readonly (readonly [string, readonly string[]])[] = [
   // With the bracket added these would be longer than 200 characters, or nested too deeply, so nothing is offered.
   [`1/2x${' + x'.repeat(49)}`, []], [`${'('.repeat(60)}1/2x`, []],
   ['ln|x|/2', []], ['sin(x)/2', []], ['x^2x', []], ['e\u00b2x', []], ['x^-1/2', ['x^(-1/2)']],
+  // A letter or a closing bracket, then a whole number: a power that lost its "^".
+  ['x2 + 3', ['x^2 + 3']], ['3x2', ['3x^2']], ['(x + 1)2', ['(x + 1)^2']], ['x^2 + y2 = 9', ['x^2 + y^2 = 9']], ['r = \u03b82', ['r = \u03b8^2']], ['(t2, t)', ['(t^2, t)']],
+  ['sin x2', ['sin x^2']], ['x10', ['x^10']], ['x99', ['x^99']], ['y = x2y', ['y = x^2y']], ['1/x2', ['1/x^2']], ['f(x)2', ['f(x)^2']], ['x2 + x3', ['x^2 + x3']], ['1/2x2', ['1/(2x2)', '1/2x^2']],
+  ['x2.5', []], ['x2.', []], ['x 2', []], ['x*2', []], ['x^22', []], ['e^x2', []], ['x^(x2)', []], ['x^-x2', []], ['x^(2x)2', []], ['x2^3', []], ['x2\u00b2', []], ['x\u00b22', []],
+  ['2x', []], ['x1', []], ['x0', []], ['x02', []], ['x100', []], ['|x|2', []], ['a2', []], ['\u03c02', []], ['[x + 1]2', []], ['log_x2', []], ['log_(x)2x', []],
+  // A bracket of numbers has no power to lose.
+  ['(3/4)2x', []], ['10(2)5', []], ['(2\u03c0)2', []], ['f(2)3 + x', []], ['(a + 1)2', ['(a + 1)^2']], ['((x) + 1)2', ['((x) + 1)^2']],
 ];
 for (const [typed, replacements] of SUGGESTIONS) {
   test(`"${typed}" offers ${JSON.stringify(replacements)}`, () => {
@@ -130,6 +137,7 @@ test('a suggestion says what was read', () => {
     return result.suggestions[0]?.reads;
   };
   assert.deepEqual(['1/2x', 'e^-2x', 'x^1/2', '(x+1)^1/2', 'sin x/2', 'sqrt 2x'].map(readingOf), ['(1/2)x', '(e^-2)x', '(x^1)/2', '((x + 1)^1)/2', 'sin(x)/2', '(\u221a2)x']);
+  assert.deepEqual(['x2 + 3', '3x2', '(x + 1)2', 'sin x2'].map(readingOf), ['x \u00d7 2', '3x \u00d7 2', '(x + 1) \u00d7 2', 'sin(x \u00d7 2)']);
 });
 
 test('constant values may use functions, and a value that does not exist is null', () => {
@@ -150,7 +158,7 @@ const BEFORE = ['', 'a ', 'y = ', '-', '3/', '2*3/', 'x + ', 'x^', 'e^', '1 - 2x
 const AFTER = ['', ' + 1', 'x', '^2', '/3', ')', '|', ' for x > 0'];
 const PATTERNS = [
   '1/2x', '1/2x^2', '1/2\u03c0x', 'e^2x', 'e^-2x', 'e^kx', '2^3x', 'a^2x', 'x^1/2', 'x^-1/2', '(x+1)^1/2', 'sin x/2', 'sin x/2\u03c0', 'sin^2 x/3', 'log_2 x/4', 'ln 1/x',
-  'sin 1/2x', 'ln 1/\u221ax', 'ln 1/|x|', 'ln 1/sin x', 'sin 1/2f(x)', '\u221a-2x', 'ln 2sin x', 'sin 60 cos x', 'asin(bx + c)', 'atanh(kx)', 'sqrt 2x', '\u221a2\u03c0x',
+  'sin 1/2x', 'ln 1/\u221ax', 'ln 1/|x|', 'ln 1/sin x', 'sin 1/2f(x)', '\u221a-2x', 'ln 2sin x', 'sin 60 cos x', 'asin(bx + c)', 'atanh(kx)', 'sqrt 2x', '\u221a2\u03c0x', 'x2', '3x2', '(x + 1)2', 'x10', 'x2k',
 ];
 
 test('every suggestion, wherever its pattern is typed, reads truly and offers a line that can be read', () => {
