@@ -63,10 +63,25 @@ What changed after the first review of the interface, and how it works now. The 
 - **The window that fits** (`src/draw/fit.ts`) comes from `src/draw/scan.ts`, a quick look along each curve by numbers alone that takes a millisecond or two. It never waits for the key features. What is written on the graph still always comes from the core.
 - **Key features** are looked for one line, or one pair of lines, for each turn of the clock (`searchForFeatures` in `src/draw/features.ts`, run by `src/ui/model.ts`). Work out of date is dropped. A job expected to take over 250 ms is not begun, and after 1.5 seconds of work in all the search stops; either way the graph says that it can't label or mark everything. The expected time is a guess from the length of the expression and how often the curve turns and shoots off.
 - **The dot** (`src/draw/trace.ts`) can only be where the curve is drawn. A key press steps over a gap. A tap goes to the nearest point of the curve, however steep. A height the curve is only getting close to is marked "≈", even before the asymptotes are known.
-- **Nothing to see** (`src/draw/nothing.ts`): a curve being typed out of view is fitted again as part of the same step. Otherwise the graph offers Fit, or says why there is nothing to draw.
+- **Nothing to see** (`src/draw/nothing.ts`): a curve being typed out of view is fitted again as part of the same step. Otherwise the graph offers Fit, or says that it can't find any points to draw. It never says that there are none, because it has only tried some places. The one exception is a point or half-line whose numbers have no value, which is known.
 - **Numbers from the student** (`writeTyped`, `src/ui/number-box.ts`) are written in full, or exactly, or with "≈".
 
 - **A curve is worked out once** for each window (`src/draw/remember.ts`), not each time a label or another line changes. A picture that takes over 200 ms to draw is moved about as it is during a drag, and drawn afresh when the drag ends.
+
+What the second review changed:
+
+- **Beside an asymptote** the height of the curve does not count towards the window, so 1/cos x opens about 5 units high each way in both units. Two curves meet only where the gap between them closes, not where one of them shoots off past the other. A real root, turning point or meeting near an asymptote still counts.
+- **100/x** and the like are seen: if less than a third of a curve between two asymptotes is inside the window, the window reaches twice as high as the nearest part of it. This is done last, for the window of all the curves together.
+- **Both axes** are always in the window of y = ... curves. A curve that stays clear of the x-axis, such as x^2 + 50, is shown to half as high again as it begins. A curve far to one side is therefore small: ln(x - 50) has the right-hand sixth of the window.
+- **Closed curves** are followed out to a box from -100 to 100 and shown whole, with a margin of 10% where the rest of Fit has 15%, so that x^2 + y^2 = 400 keeps within its earlier limit. An equation in more than 12 pieces is not followed.
+- **Under 480 px wide** a wave in radians opens from -π to π. Two waves together count only their meetings in that turn; a wave with any other curve still shows every meeting from -10 to 10. A link with no window in it is fitted afresh for the screen that opens it, and a slider or a drag puts the window in the link. Print uses the x and y ranges of the screen.
+- **Heights that are 0 but for rounding** read 0: sin x at 180 degrees. The curve must have a zero there, so e^x at -30 keeps its tiny height.
+- **Degrees or Radians during a play** fits the curves again.
+- **Opening a link just after typing** could be undone by the address being written late. The writer now leaves an address alone that it did not write itself.
+
+Not cured: features are looked for between -10 and 10, so (x - 12)^2 + 1, which has no root to look further for, opens without its minimum point.
+
+Tests that changed: the unit and browser tests of "No points fit" and "has no real values" have the new words, and the windows for ln(x - 50) and √(x - 20) are allowed to be wider, because the y-axis is now in them.
 
 `parameterWords(lines, parameters)` in `src/draw/words.ts` gives the slider values ("a = 3"), for print to use too.
 
