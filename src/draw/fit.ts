@@ -1,6 +1,7 @@
 // The window that shows the curves (spec 3, E9), when the student has not chosen one. It is worked out while they
 // type, so it uses the quick look of scan.ts and never waits for the features themselves (spec 4.8).
 import { compile } from '../core/evaluate.ts';
+import { quadraticOf } from '../core/inverse-formula.ts';
 import { withEqualScales } from '../core/view.ts';
 import { sampleImplicit, sampleRegion } from '../core/sample.ts';
 import type { AngleUnit, AppState, Expr, Interval, ParameterValues, Point, RealFunction, VariableName, Viewport } from '../core/types.ts';
@@ -117,8 +118,11 @@ function riseClearOfAxis({ lowest, highest, poles }: Scan): readonly number[] {
 
 interface AlongAndAcross { readonly along: Span; readonly across: Span }
 
-/** The window for a height given at each x, or for an x given at each y. With `holdsAxes` 0 is always in it, both ways. */
-function spansOfCurve(curve: RealFunction, domain: Interval | null, wave: Span | null, unit: AngleUnit, holdsAxes: boolean): AlongAndAcross | null {
+/**
+ * The window for a height given at each x, or for an x given at each y. With `holdsAxes` 0 is always in it, both ways.
+ * `alsoShown` are places it must hold as well as the ones it finds.
+ */
+function spansOfCurve(curve: RealFunction, domain: Interval | null, wave: Span | null, unit: AngleUnit, holdsAxes: boolean, alsoShown: readonly Point[]): AlongAndAcross | null {
   const isWave = wave !== null;
   const axis = holdsAxes ? [0] : [];
   const search = searchSpan(domain, curve, wave, unit);
@@ -136,12 +140,14 @@ function spansOfCurve(curve: RealFunction, domain: Interval | null, wave: Span |
     }
   }
   const intercept = search.low <= 0 && search.high >= 0 && Number.isFinite(curve(0)) ? [{ x: 0, y: curve(0) }] : [];
-  places = [...places, ...intercept].filter(({ x, y }) => Math.abs(x) <= FAR && Math.abs(y) <= FAR);
+  places = [...places, ...intercept, ...alsoShown].filter(({ x, y }) => Math.abs(x) <= FAR && Math.abs(y) <= FAR);
   const placeHeights = places.map(({ y }) => y);
 
   if (domain !== null || isWave) {
     if (!found.hasValues && places.length === 0) return null;
-    const along = padded(domain === null ? union(search, spanOf(places.map(({ x }) => x), 0) ?? search) : search);
+    // A typed range keeps its own x range, but reaches as far as what must be shown where it is open-ended.
+    const reached = domain === null ? spanOf(places.map(({ x }) => x), 0) : alsoShown.length > 0 ? boxOf(alsoShown).x : null;
+    const along = padded(union(search, reached ?? search));
     // Its own height, unless it shoots off, when there is no such thing.
     if (poles.length === 0) return { along, across: spanOf([...axis, found.lowest, found.highest, ...placeHeights], 0) ?? reaching(LEAST_SPAN / 2) };
     return { along, across: spanOf([0, ...placeHeights], LEAST_SPAN) ?? reaching(LEAST_SPAN / 2) };
@@ -162,6 +168,32 @@ function spansOfCurve(curve: RealFunction, domain: Interval | null, wave: Span |
   const isFlat = inWindow.poles.length === 0 && height > 0 && height < FLAT_SHARE * (across.high - across.low);
   const ownHeight = isFlat ? spanOf([...axis, inWindow.lowest, inWindow.highest, ...placeHeights], 0) : null;
   return { along, across: ownHeight !== null && ownHeight.high - ownHeight.low < across.high - across.low ? ownHeight : across };
+}
+
+/** The turning point and the roots of a quadratic, as (input, height), wherever they are. None for any other curve. */
+function quadraticPlaces(expr: Expr, curve: RealFunction, parameters: ParameterValues): readonly Point[] {
+  const quadratic = quadraticOf(expr, parameters);
+  if (quadratic === null) return [];
+  const { squareCoefficient: a, linearCoefficient: b, constantTerm: c } = quadratic;
+  const turningAt = -b / (2 * a);
+  const discriminant = b * b - 4 * a * c;
+  // Written this way round, no root is lost to the difference of two nearly equal numbers.
+  const half = -(b + (b < 0 ? -1 : 1) * Math.sqrt(Math.max(0, discriminant))) / 2;
+  const roots = discriminant > 0 ? [half / a, c / half] : [];
+  return [{ x: turningAt, y: curve(turningAt) }, ...roots.map((x) => ({ x, y: 0 }))].filter(({ x }) => Number.isFinite(curve(x)));
+}
+
+/**
+ * The window for one curve, holding a quadratic's roots and turning point as far as a typed domain allows. It is left
+ * exactly as it was when it holds them already.
+ */
+function spansShowingQuadratic(expr: Expr, curve: RealFunction, parameters: ParameterValues, domain: Interval | null, wave: Span | null, unit: AngleUnit, holdsAxes: boolean): AlongAndAcross | null {
+  const usual = spansOfCurve(curve, domain, wave, unit, holdsAxes, []);
+  const wanted = quadraticPlaces(expr, curve, parameters)
+    .filter(({ x, y }) => Math.abs(x) <= FAR && Math.abs(y) <= FAR && (domain === null || (x >= domain.from && x <= domain.to)));
+  const isInside = (value: number, { low, high }: Span): boolean => value > low && value < high;
+  const isHeld = wanted.every(({ x, y }) => usual !== null && isInside(x, usual.along) && isInside(y, usual.across));
+  return isHeld ? usual : spansOfCurve(curve, domain, wave, unit, holdsAxes, wanted);
 }
 
 const boxOf = (points: readonly Point[]): Frame => ({
@@ -233,13 +265,15 @@ function frameOf(prepared: Extract<PreparedLine, { status: 'ready' }>, parameter
   switch (drawable.kind) {
     case 'cartesian': {
       const domain = statement.kind === 'cartesian' ? statement.domain : null;
-      const spans = spansOfCurve(explicitCurve(drawable.expr, 'x', parameters), domain, hasWaves(drawable.expr) ? waveRange(unit, isNarrow) : null, unit, true);
+      const wave = hasWaves(drawable.expr) ? waveRange(unit, isNarrow) : null;
+      const spans = spansShowingQuadratic(drawable.expr, explicitCurve(drawable.expr, 'x', parameters), parameters, domain, wave, unit, true);
       return spans === null ? null : { x: spans.along, y: spans.across };
     }
     case 'sideways': {
       const isWave = hasWaves(drawable.expr);
       // Its wave runs up the graph, so a narrow graph has room for all of it.
-      const spans = spansOfCurve(explicitCurve(drawable.expr, 'y', parameters), drawable.domain, isWave ? waveRange(unit, false) : null, unit, false);
+      const wave = isWave ? waveRange(unit, false) : null;
+      const spans = spansShowingQuadratic(drawable.expr, explicitCurve(drawable.expr, 'y', parameters), parameters, drawable.domain, wave, unit, false);
       if (spans === null) return null;
       // These have no features (spec 3), so they get the whole of -10 to 10 unless they need more, or are flat in it.
       const isUsual = drawable.domain === null && !isWave && spans.across.high - spans.across.low >= LEAST_SPAN;
@@ -270,13 +304,16 @@ function frameOf(prepared: Extract<PreparedLine, { status: 'ready' }>, parameter
   }
 }
 
-/** Where y = ... curves meet between -10 and 10 (E9). Two waves on a narrow graph meet over and over, and one turn is enough. */
+/**
+ * Where y = ... curves meet between -10 and 10 (E9). On a narrow graph in radians a wave meets another curve far out, and
+ * only the meetings between -pi and pi count.
+ */
 function frameOfMeetings(lines: readonly PreparedLine[], parameters: ParameterValues, unit: AngleUnit, isNarrow: boolean): Frame | null {
   const looks = lines.flatMap((line) => (line.status === 'ready' && line.drawable.kind === 'cartesian'
     ? [{ isWave: hasWaves(line.drawable.expr), found: scan(compile(line.drawable.expr, 'x', parameters), -USUAL_REACH, USUAL_REACH) }] : []));
   const { low, high } = waveRange(unit, isNarrow);
   const places = looks.flatMap((first, index) => looks.slice(index + 1).flatMap((second) => {
-    const isOneTurn = isNarrow && unit === 'radians' && first.isWave && second.isWave;
+    const isOneTurn = isNarrow && unit === 'radians' && (first.isWave || second.isWave);
     return meetingPlaces(first.found, second.found, -USUAL_REACH, USUAL_REACH).filter(({ x }) => !isOneTurn || (x >= low && x <= high));
   })).filter(({ y }) => Math.abs(y) <= FAR);
   if (places.length === 0) return null;
