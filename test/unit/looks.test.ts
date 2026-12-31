@@ -6,6 +6,7 @@ import { fittedView } from '../../src/draw/fit.ts';
 import { rectsOverlap, segmentCrosses, type Place, type Rect } from '../../src/draw/labels.ts';
 import { prepareLines } from '../../src/draw/prepare.ts';
 import { buildScene, mappingOf, type Scene, type SceneInput, type TickText } from '../../src/draw/scene.ts';
+import { fittedClearOfButtons } from '../../src/draw/strips.ts';
 import type { AngleUnit, ParameterValues, Viewport } from '../../src/core/types.ts';
 
 const FONT_PX = 16;
@@ -73,8 +74,8 @@ test('K3 labels and their thin lines keep clear of curves, axes, buttons, number
           const says = `${name}: "${label.text}"`;
           assert.ok(!crossesAny(label.rect, curves), `${says} is on a curve`);
           const isTurningPoint = /M(ax|in)imum/.test(scene.details.get(label.id) ?? '');
-          // Only a turning point may cover an axis, where it would otherwise go unsaid.
-          assert.ok(isTurningPoint || !crossesAny(label.rect, [[{ x: 0, y: to.y(0) }, { x: view.widthPx, y: to.y(0) }], [{ x: to.x(0), y: 0 }, { x: to.x(0), y: view.heightPx }]]), `${says} is on an axis`);
+          // Only a turning point or the name of a region may cover an axis, where it would otherwise go unsaid.
+          assert.ok(isTurningPoint || (label.kind === 'equation' && scene.regions.length > 0) || !crossesAny(label.rect, [[{ x: 0, y: to.y(0) }, { x: view.widthPx, y: to.y(0) }], [{ x: to.x(0), y: 0 }, { x: to.x(0), y: view.heightPx }]]), `${says} is on an axis`);
           assert.ok(![...reserved, ...numbers].some((other) => rectsOverlap(other, label.rect)), `${says} is on a button or a number`);
           for (const other of scene.labels.slice(index + 1)) assert.ok(!rectsOverlap(label.rect, other.rect), `${says} is on "${other.text}"`);
           if (label.leader === null) return;
@@ -186,7 +187,7 @@ test('circles, regions and other equations have their equation on the graph, a r
   };
   const line = centreOf('y < x + 1');
   assert.ok(line.y < line.x + 1 && !(line.y >= line.x ** 2 - 4), 'in its own region and not the other');
-  const curve = centreOf('y \u2265 x\u00b2 \u2212 4'.replace('\u2212', '-'));
+  const curve = centreOf('y \u2265 x\u00b2 \u2212 4');
   assert.ok(curve.y >= curve.x ** 2 - 4 && !(curve.y < curve.x + 1));
   assert.ok(!sceneOf(['y = x^2']).scene.labels.some((label) => label.kind === 'equation'));
 });
@@ -221,4 +222,38 @@ test('sin(\u03c0x) has whole numbers along its axis, and sin x has \u03c0', () =
   assert.ok(numbers('y = sin(pi x)').includes('3'));
   assert.ok(!numbers('y = cos(2 pi x) + 1').some((text) => text.includes('\u03c0')));
   for (const text of ['y = sin x', 'y = sin(x + pi/2)', 'y = sin(2x)', 'y = ln(sin x)']) assert.ok(numbers(text).some((number) => number.includes('\u03c0')), text);
+});
+
+test('Fit keeps marked points, and room for a label, clear of the buttons at the top and bottom', () => {
+  for (const [text, unit] of [['y = sin x', 'radians'], ['y = 3sin(2x) + 10', 'radians'], ['y = x^2 - 4', 'radians'], ['y = sin x', 'degrees']] as const) {
+    for (const size of [{ widthPx: 390, heightPx: 490 }, { widthPx: 320, heightPx: 371 }, { widthPx: 844, heightPx: 288 }]) {
+      const lines = prepareLines([text], unit, {});
+      const view = fittedClearOfButtons(size, (clear) => fittedView(lines, {}, unit, clear));
+      const to = mappingOf(view);
+      assert.deepEqual([view.widthPx, view.heightPx], [size.widthPx, size.heightPx]);
+      const spots = findAllFeatures(lines, {}, view).byLine[0]?.spots ?? [];
+      assert.ok(spots.length > 0);
+      for (const spot of spots) assert.ok(to.y(spot.y) >= 80 && to.y(spot.y) <= size.heightPx - 80, `${text} at ${size.widthPx}: ${spot.full} is at ${to.y(spot.y)}`);
+    }
+  }
+});
+
+test('Fit keeps equal scales, and leaves a tall graph as it was', () => {
+  const lines = prepareLines(['r = 1 + 2cos \u03b8'], 'radians', {});
+  const low = fittedClearOfButtons({ widthPx: 390, heightPx: 380 }, (clear) => fittedView(lines, {}, 'radians', clear));
+  assert.ok(isNear((low.right - low.left) / low.widthPx, (low.top - low.bottom) / low.heightPx, 1e-9));
+  const tall = { widthPx: 940, heightPx: 800 };
+  assert.deepEqual(fittedClearOfButtons(tall, (clear) => fittedView(lines, {}, 'radians', clear)), fittedView(lines, {}, 'radians', tall));
+});
+
+test('K2 a sketch on a small phone keeps the crossing points of 1/(x - 1) + 2, clear of O', () => {
+  const size = { widthPx: 390, heightPx: 385 };
+  const lines = prepareLines(['y = 1/(x - 1) + 2'], 'radians', {});
+  const window = fittedClearOfButtons(size, (clear) => fittedView(lines, {}, 'radians', clear));
+  const { scene } = sceneOf(['y = 1/(x - 1) + 2'], { ...size, window, isSketch: true });
+  assert.deepEqual(['(0, 1)', '(1/2, 0)', 'x = 1', 'y = 2'].filter((words) => !wordsOf(scene).includes(words)), []);
+  assert.equal(scene.hasUnlabelledPoints, false);
+  const letters = scene.tickTexts.map(tickBox);
+  assert.equal(scene.tickTexts.filter(({ text }) => text === 'O').length, 1);
+  for (const { rect, text } of scene.labels) assert.ok(!letters.some((letter) => rectsOverlap(letter, rect)), text);
 });

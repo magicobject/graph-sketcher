@@ -307,7 +307,7 @@ const sideFor = (spot: Spot): Side => {
 
 const SKETCH_KINDS = new Set(['root', 'y-intercept', 'turning-point', 'corner', 'hole']);
 /** Labels are placed in this order (spec 3, K3), those of the chosen curve before those of the others. */
-const RANKS = { turningPoint: 0, rootOrIntercept: 1, asymptote: 2, otherFeature: 3, meeting: 4 } as const;
+const RANKS = { turningPoint: 0, yIntercept: 1, root: 2, asymptote: 3, otherFeature: 4, meeting: 5 } as const;
 const OTHER_CURVES_RANK = 10;
 
 interface MarkedSpot { readonly spot: Spot; readonly id: string; readonly isMeeting: boolean }
@@ -355,7 +355,7 @@ function marks(input: SceneInput, to: Mapping): Marked {
     // Coordinates alone in a sketch, without "max" or "min".
     const texts = isSelected && !isSketch && spot.short !== spot.where ? [spot.short, where] : [where];
     const kinds = new Set(group.flatMap((member) => member.spot.kinds));
-    const rank = kinds.has('turning-point') ? RANKS.turningPoint : kinds.has('root') || kinds.has('y-intercept') ? RANKS.rootOrIntercept
+    const rank = kinds.has('turning-point') ? RANKS.turningPoint : kinds.has('y-intercept') ? RANKS.yIntercept : kinds.has('root') ? RANKS.root
       : main.isMeeting ? RANKS.meeting : RANKS.otherFeature;
     requests.push({ request: { id, anchors: [place], texts, side: sideFor(spot), isImportant: true, mayCoverGuides: kinds.has('turning-point') }, line: spot.line, kind: 'feature', rank: rank + (isSelected || main.isMeeting ? 0 : OTHER_CURVES_RANK) });
   };
@@ -389,7 +389,7 @@ function marks(input: SceneInput, to: Mapping): Marked {
     const id = `point-${line}`;
     dots.push({ ...place, line, hollow: false, id });
     details.set(id, `Point ${reading.where}`);
-    requests.push({ request: { id, anchors: [place], texts: [reading.where], side: 'above-right', isImportant: true }, line, kind: 'feature', rank: RANKS.rootOrIntercept });
+    requests.push({ request: { id, anchors: [place], texts: [reading.where], side: 'above-right', isImportant: true }, line, kind: 'feature', rank: RANKS.root });
   });
 
   requests.sort((first, second) => first.rank - second.rank);
@@ -397,15 +397,17 @@ function marks(input: SceneInput, to: Mapping): Marked {
 }
 
 const SUPERSCRIPTS = '\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079';
-/** "x^2 + y^2 = 9" as it is written by hand, where the power is a whole number. */
-const withRaisedPowers = (text: string): string =>
-  text.replace(/\^(\d+)(?![\d./])/g, (_, digits: string) => [...digits].map((digit) => SUPERSCRIPTS.charAt(Number(digit))).join(''));
+/** "x^2 + y^2 = 9" with its powers raised, where they are whole numbers, and a real minus sign. */
+const asWritten = (text: string): string =>
+  text.replaceAll('-', '\u2212').replace(/\^(\d+)(?![\d./])/g, (_, digits: string) => [...digits].map((digit) => SUPERSCRIPTS.charAt(Number(digit))).join(''));
 
 /** How finely the graph is searched for a place to write the equation of a region. */
-const REGION_COLUMNS = 14;
-const REGION_ROWS = 12;
+const REGION_COLUMNS = 20;
+const REGION_ROWS = 16;
 /** An equation this far inside the edge of its region reads as belonging to it. */
 const REGION_LABEL_DEPTH_PX = 45;
+/** Towards the middle is better than against an edge or a button, by this much for each pixel. */
+const OFF_CENTRE_COST = 0.2;
 const CURVE_LABEL_PLACES = 24;
 
 /** Places inside a region for its equation: in as few other regions as possible, then near its own edge. */
@@ -429,7 +431,7 @@ function regionAnchors(line: number, input: SceneInput, to: Mapping, edge: reado
       if (insideTests[line]?.(x, y) !== true) continue;
       const others = insideTests.filter((test, other) => other !== line && test?.(x, y) === true).length;
       const depthPx = edge.reduce((least, point) => Math.min(least, Math.hypot(point.x - place.x, point.y - place.y)), view.widthPx);
-      places.push({ place, score: others * 10_000 + Math.abs(depthPx - REGION_LABEL_DEPTH_PX) });
+      places.push({ place, score: others * 10_000 + Math.abs(depthPx - REGION_LABEL_DEPTH_PX) + OFF_CENTRE_COST * Math.hypot(place.x - view.widthPx / 2, place.y - view.heightPx / 2) });
     }
   }
   return places.sort((first, second) => first.score - second.score).map(({ place }) => place);
@@ -448,7 +450,7 @@ function equationRequests(input: SceneInput, to: Mapping, outlines: Scene['outli
     const alongCurve = points.filter((_, index) => index % every === 0).sort((first, second) => (second.x - second.y) - (first.x - first.y));
     const request: LabelRequest = {
       id: `equation-${line}`, anchors: isRegion ? regionAnchors(line, input, to, points) : alongCurve,
-      texts: [withRaisedPowers(equationOf(prepared.statement).plain)], side: 'above-right', isImportant: false, isCentred: isRegion,
+      texts: [asWritten(equationOf(prepared.statement).plain)], side: 'above-right', isImportant: false, isCentred: isRegion, mayCoverGuides: isRegion,
     };
     return [{ request, line }];
   });
@@ -521,18 +523,31 @@ export function buildScene(input: SceneInput): Scene {
   const spotRequests = marked.requests.filter(({ kind }) => kind === 'feature').map(({ request }) => request);
   const isLabelled = ({ point, isAlwaysShown }: AxisText, requested: readonly LabelRequest[]): boolean => point !== null && !isAlwaysShown
     && requested.some(({ anchors }) => anchors.some((anchor) => Math.hypot(anchor.x - point.x, anchor.y - point.y) < SAME_POINT_PX));
-  const axisTexts = chooseTicks(axis.texts.filter((text) => !isLabelled(text, spotRequests)), []).map(boxOf);
+  const axisTexts = chooseTicks(axis.texts.filter((text) => !isLabelled(text, spotRequests)), []);
   const solid = [...input.reserved, ...dotBoxes];
-  const placed = placeLabels(
-    requests.map(({ request }) => request),
-    // A number may make way for a label. The letters of a sketch may not.
-    { curves: curveCrossings, asymptotes: asymptoteCrossings, rects: input.isSketch ? [...solid, ...axisTexts] : solid, numbers: input.isSketch ? [] : axisTexts, axes: axis.lines },
-    { width: textWidth, height: Math.ceil(fontPx * 1.25) },
-    view.widthPx, view.heightPx,
-  );
-  const placedIds = new Set(placed.map((label) => label.id));
+  // The names of the axes stay where they are. A number may make way for a label, and so may the O of a sketch.
+  const placeAll = (mayMoveO: boolean): readonly PlacedLabel[] => {
+    const isFixed = ({ text }: TickText): boolean => text === 'x' || text === 'y' || (text === 'O' && !mayMoveO);
+    return placeLabels(
+      requests.map(({ request }) => request),
+      { curves: curveCrossings, asymptotes: asymptoteCrossings, rects: [...solid, ...axisTexts.filter(isFixed).map(boxOf)], numbers: axisTexts.filter((text) => !isFixed(text)).map(boxOf), axes: axis.lines },
+      { width: textWidth, height: Math.ceil(fontPx * 1.25) },
+      view.widthPx, view.heightPx,
+    );
+  };
   // Once more round the labels: one may have needed the room, and one that had no room leaves its number showing.
-  const tickTexts = chooseTicks(axis.texts.filter((text) => !isLabelled(text, spotRequests.filter(({ id }) => placedIds.has(id)))), placed);
+  const ticksAround = (labels: readonly PlacedLabel[]): readonly TickText[] => {
+    const ids = new Set(labels.map((label) => label.id));
+    return chooseTicks(axis.texts.filter((text) => !isLabelled(text, spotRequests.filter(({ id }) => ids.has(id)))), labels);
+  };
+  let placed = placeAll(true);
+  let tickTexts = ticksAround(placed);
+  // O found nowhere to go, so the labels go round it instead.
+  if (tickTexts.some((text) => text.text === 'O' && placed.some(({ rect, leader }) => rectsOverlap(boxOf(text), rect) || (leader !== null && segmentCrosses(...leader, boxOf(text)))))) {
+    placed = placeAll(false);
+    tickTexts = ticksAround(placed);
+  }
+  const placedIds = new Set(placed.map((label) => label.id));
   const byId = new Map(requests.map((entry) => [entry.request.id, entry]));
   const labels = placed.map((label): SceneLabel => ({ ...label, line: byId.get(label.id)?.line ?? null, kind: byId.get(label.id)?.kind ?? 'note' }));
 
