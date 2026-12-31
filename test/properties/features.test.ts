@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findFeatures } from '../../src/core/analyse.ts';
 import { compile } from '../../src/core/evaluate.ts';
+import { parseStatement } from '../../src/core/parse.ts';
 import type { Feature, Interval, RealFunction } from '../../src/core/types.ts';
 import { corpus } from './generator.ts';
 import { KNOWN_FAULTS, oscillatesWithoutEnd } from './known-faults.ts';
@@ -17,7 +18,10 @@ function sizeNearby(f: RealFunction, x: number): number {
   return Math.max(0, ...values.filter((value) => !Number.isNaN(value)).map(Math.abs));
 }
 
-/** What is wrong with a reported root, or null. */
+/**
+ * What is wrong with a reported root, or null. A change of sign is not enough: the curve of x + |x|/x changes sign at 0 by
+ * jumping, so f there must also be much nearer 0 than it is a little way off.
+ */
 function faultInRoot(f: RealFunction, x: number): string | null {
   const size = sizeNearby(f, x);
   const value = f(x);
@@ -26,13 +30,14 @@ function faultInRoot(f: RealFunction, x: number): string | null {
   const [left, right] = [f(x - distance), f(x + distance)];
   if (Number.isNaN(value)) {
     // The end of a curve, at a place no computer number hits exactly, as for a square root: just inside, it is nearly 0.
+    // Both sides must be nearly 0: x^2 + x|x - 1|/(x - 1) comes to 0 from one side of 1 only, and has no root there.
     const inside = [left, right].filter((side) => !Number.isNaN(side)).map(Math.abs);
-    return Math.min(...inside) <= 1e-3 * size ? null : `is where f has no value and is not near 0 (${left}, ${right})`;
+    return inside.length > 0 && Math.max(...inside) <= 1e-3 * size ? null : `is where f has no value and is not near 0 (${left}, ${right})`;
   }
   if (Math.abs(value) <= 1e-6 * size) return null;
   // A very steep root, such as (cot x)^(1/6) at pi/2, where no computer number gives 0 (the nearest gives 0.002): the
-  // sign changes right there, or f is many times further from 0 a billionth away. Neither is so beside a wrong root.
-  if (left * right <= 0 && Math.abs(value) <= size) return null;
+  // sign changes right there and f is nearer 0 than a billionth away, or f is many times further from 0 a billionth away.
+  if (left * right <= 0 && Math.abs(value) <= size && Math.abs(value) <= 0.5 * Math.min(Math.abs(left), Math.abs(right))) return null;
   const sides = [left, right].filter((side) => !Number.isNaN(side)).map(Math.abs);
   if (sides.length > 0 && Math.min(...sides) >= 5 * Math.abs(value) && Math.abs(value) <= 0.05 * size) return null;
   return `gives f = ${value}, where f nearby is ${size}`;
@@ -62,6 +67,23 @@ function turnsAt(f: RealFunction, x: number, nature: 'maximum' | 'minimum'): boo
   });
 }
 
+/** As far as the step is widened to see which way a gentle curve bends, as a share of x. */
+const WIDEST_STEP = 1e-2;
+
+/**
+ * Whether f either side is below a maximum, or above a minimum. A gentle curve moves less than rounding over a small
+ * step, so the step is doubled until f differs from the height on both sides.
+ */
+function isOfNature(f: RealFunction, x: number, value: number, firstStep: number, nature: 'maximum' | 'minimum'): boolean {
+  const slack = 1e-12 * Math.max(1, Math.abs(value));
+  const widest = WIDEST_STEP * Math.max(1, Math.abs(x));
+  let step = firstStep;
+  const differs = (other: number): boolean => Math.abs(other - value) > slack;
+  while (step * 2 <= widest && !(differs(f(x - step)) && differs(f(x + step)))) step *= 2;
+  const isBeyond = (other: number): boolean => (nature === 'maximum' ? other > value + slack : other < value - slack);
+  return !isBeyond(f(x - step)) && !isBeyond(f(x + step));
+}
+
 function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 'turning-point' }>): string | null {
   const { x, y, nature } = point;
   const size = sizeNearby(f, x);
@@ -74,13 +96,39 @@ function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 't
     const gradient = (after - before) / (2 * step);
     gradients.push(gradient);
     if (!(Math.abs(gradient) <= 1e-4 * size)) continue;
-    const slack = 1e-12 * Math.max(1, Math.abs(value));
-    const isBeyond = (other: number): boolean => (nature === 'maximum' ? other > value + slack : other < value - slack);
-    return isBeyond(before) || isBeyond(after) ? `is called a ${nature} and is not one` : null;
+    return isOfNature(f, x, value, step, nature) ? null : `is called a ${nature} and is not one`;
   }
   if (turnsAt(f, x, nature)) return null;
   return `has gradient ${gradients.join(', then ')} over smaller and smaller steps, where f nearby is ${size}`;
 }
+
+function typedCurve(typed: string): RealFunction {
+  const result = parseStatement(typed);
+  assert.ok(result.ok && result.statement.kind === 'cartesian', `${typed} should be understood`);
+  return compile(result.statement.body, 'x', {});
+}
+
+test('property 5, the judge of roots: a jump or a gap is refused and a steep root is accepted', () => {
+  const jumps: readonly (readonly [string, number])[] = [
+    ['x + |x|/x', 0], ['x + |x|/x', 1e-15], ['|x|/x', 0], ['|x|/x', 1e-15], ['x^2 + x|x - 1|/(x - 1)', 1], ['cot^-1(1/x) - 1', 0], ['cot^-1(1/x) - 1', 1e-15],
+  ];
+  for (const [typed, x] of jumps) assert.notEqual(faultInRoot(typedCurve(typed), x), null, `${typed} at ${x} is not a root`);
+  const roots: readonly (readonly [string, number])[] = [
+    ['(cot x)^(1/6)', Math.PI / 2], ['(sin x)^(1/4)', Math.PI], ['cbrt(x - 1)', 1], ['sqrt(x^2 - 2)', Math.SQRT2], ['(x - pi)^(1/7)', Math.PI], ['tan x', Math.PI], ['x^3', 0],
+  ];
+  for (const [typed, x] of roots) assert.equal(faultInRoot(typedCurve(typed), x), null, `${typed} at ${x} is a root`);
+});
+
+test('property 5, the judge of turning points: the wrong nature is refused, however gentle the bend', () => {
+  const judged = (typed: string, nature: 'maximum' | 'minimum'): string | null => {
+    const f = typedCurve(typed);
+    return faultInTurningPoint(f, { kind: 'turning-point', x: 0, y: f(0), nature });
+  };
+  for (const [typed, nature] of [['x^2', 'maximum'], ['cos x', 'minimum'], ['x^3', 'maximum'], ['x^3', 'minimum']] as const) {
+    assert.notEqual(judged(typed, nature), null, `${typed} has no ${nature} at 0`);
+  }
+  for (const [typed, nature] of [['x^2', 'minimum'], ['cos x', 'maximum'], ['x^6', 'minimum']] as const) assert.equal(judged(typed, nature), null, `${typed} has a ${nature} at 0`);
+});
 
 test('property 5: roots give f close to 0 and turning points have gradient close to 0 (250 of the 2,000)', (context) => {
   const failures: Failure[] = [];

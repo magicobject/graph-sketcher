@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { expandReferences } from '../../src/core/references.ts';
 import { toPlainText } from '../../src/core/format.ts';
-import type { Expr, FunctionName, Interval, ParameterValues, VariableName } from '../../src/core/types.ts';
-import type { Case } from './generator.ts';
+import type { AngleUnit, Expr, FunctionName, Interval, ParameterValues, VariableName } from '../../src/core/types.ts';
+import { partsOf, type Case } from './generator.ts';
 import { KNOWN_KIND, MOST_OF_THE_KNOWN_KIND, type KnownFault } from './known-faults.ts';
 import { randomFor, SEED } from './random.ts';
 
@@ -74,17 +74,27 @@ export const isInside = (value: number, { from, to, includesFrom, includesTo }: 
 
 // ---------- A second evaluator, to judge rounding ----------
 
+// Where a step divides by exactly 0, or takes the logarithm of 0, there is no value: that is a gap in the curve, not a
+// number too large to hold.
+const over = (top: number, bottom: number): number => (bottom === 0 ? NaN : top / bottom);
+const finiteOrNone = (value: number): number => (Number.isFinite(value) ? value : NaN);
+// Spec 2.3: tan, sec, cot and cosec have no value where the cos or sin under them is this near 0.
+const overTrig = (top: number, bottom: number, angle: number): number => (Math.abs(bottom) < Math.max(1e-12, 4 * Number.EPSILON * Math.abs(angle)) ? NaN : top / bottom);
+
 const PLAIN_FUNCTIONS: Readonly<Record<FunctionName, (value: number) => number>> = {
-  sin: Math.sin, cos: Math.cos, tan: Math.tan,
-  sec: (v) => 1 / Math.cos(v), cosec: (v) => 1 / Math.sin(v), cot: (v) => Math.cos(v) / Math.sin(v),
+  sin: Math.sin, cos: Math.cos, tan: (v) => overTrig(Math.sin(v), Math.cos(v), v),
+  sec: (v) => overTrig(1, Math.cos(v), v), cosec: (v) => overTrig(1, Math.sin(v), v), cot: (v) => overTrig(Math.cos(v), Math.sin(v), v),
   asin: Math.asin, acos: Math.acos, atan: Math.atan,
-  asec: (v) => Math.acos(1 / v), acosec: (v) => Math.asin(1 / v), acot: (v) => Math.PI / 2 - Math.atan(v),
+  asec: (v) => Math.acos(over(1, v)), acosec: (v) => Math.asin(over(1, v)), acot: (v) => Math.PI / 2 - Math.atan(v),
   sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
-  sech: (v) => 1 / Math.cosh(v), cosech: (v) => 1 / Math.sinh(v), coth: (v) => 1 / Math.tanh(v),
-  asinh: Math.asinh, acosh: Math.acosh, atanh: Math.atanh,
-  asech: (v) => Math.acosh(1 / v), acosech: (v) => Math.asinh(1 / v), acoth: (v) => Math.atanh(1 / v),
-  ln: Math.log, abs: Math.abs,
+  sech: (v) => 1 / Math.cosh(v), cosech: (v) => over(1, Math.sinh(v)), coth: (v) => over(1, Math.tanh(v)),
+  asinh: Math.asinh, acosh: Math.acosh, atanh: (v) => (Math.abs(v) === 1 ? NaN : Math.atanh(v)),
+  asech: (v) => Math.acosh(over(1, v)), acosech: (v) => Math.asinh(over(1, v)), acoth: (v) => finiteOrNone(Math.atanh(over(1, v))),
+  ln: (v) => (v === 0 ? NaN : Math.log(v)), abs: Math.abs,
 };
+
+const TAKES_AN_ANGLE: ReadonlySet<FunctionName> = new Set<FunctionName>(['sin', 'cos', 'tan', 'sec', 'cosec', 'cot']);
+const GIVES_AN_ANGLE: ReadonlySet<FunctionName> = new Set<FunctionName>(['asin', 'acos', 'atan', 'asec', 'acosec', 'acot']);
 
 /** About 4 units in the last place: the size of the rounding one step of a sum can add. */
 const JITTER = 2 ** -50;
@@ -103,15 +113,17 @@ export interface Spread {
  * The values the expression takes when every step is nudged by a little rounding, worked out by the test's own evaluator.
  * A wide spread means that the value at this point is not known to better than that, whoever works it out.
  */
-export function spreadAt(expr: Expr, variable: VariableName, input: number, parameters: ParameterValues): Spread {
+export function spreadAt(expr: Expr, variable: VariableName, input: number, parameters: ParameterValues, angleUnit: AngleUnit = 'radians'): Spread {
   const random = randomFor(`jitter ${input}`, 0);
   let lowest = Infinity;
   let highest = -Infinity;
   let sometimesMissing = false;
   let overflows = false;
+  let run = 0;
   const nudged = (value: number): number => {
     if (value === Infinity || value === -Infinity) overflows = true;
-    return value * (1 + (random.next() * 2 - 1) * JITTER);
+    // The first run is not nudged, so that what is exactly 0, as u - u is, is seen to be.
+    return run === 0 ? value : value * (1 + (random.next() * 2 - 1) * JITTER);
   };
   const valueOf = (part: Expr): number => {
     switch (part.kind) {
@@ -120,10 +132,16 @@ export function spreadAt(expr: Expr, variable: VariableName, input: number, para
       case 'variable': return part.name === variable ? input : NaN;
       case 'parameter': return parameters[part.name] ?? 1;
       case 'negate': return -valueOf(part.operand);
-      case 'call': return nudged(PLAIN_FUNCTIONS[part.name](valueOf(part.argument)));
+      case 'call': {
+        const isInDegrees = angleUnit === 'degrees';
+        const argument = valueOf(part.argument);
+        const inRadians = isInDegrees && TAKES_AN_ANGLE.has(part.name) ? nudged((argument * Math.PI) / 180) : argument;
+        const result = nudged(PLAIN_FUNCTIONS[part.name](inRadians));
+        return isInDegrees && GIVES_AN_ANGLE.has(part.name) ? nudged((result * 180) / Math.PI) : result;
+      }
       case 'log': {
         const base = valueOf(part.base);
-        return base > 0 && base !== 1 ? nudged(Math.log(valueOf(part.argument)) / Math.log(base)) : NaN;
+        return base > 0 && base !== 1 ? nudged(PLAIN_FUNCTIONS.ln(valueOf(part.argument)) / Math.log(base)) : NaN;
       }
       case 'root': {
         const argument = valueOf(part.argument);
@@ -138,9 +156,12 @@ export function spreadAt(expr: Expr, variable: VariableName, input: number, para
           case 'add': return nudged(left + right);
           case 'subtract': return nudged(left - right);
           case 'multiply': return nudged(left * right);
-          case 'divide': return nudged(left / right);
+          case 'divide': return nudged(over(left, right));
           case 'power': {
             const written = writtenExponent(part.right);
+            if (left === 0 && right < 0) return NaN;
+            // Spec 2.3: with a variable in the exponent, a negative base has no value.
+            if (left < 0 && holdsVariable(part.right)) return NaN;
             if (left < 0 && written !== null && written.denominator % 2 === 1) {
               const size = Math.abs(left) ** (written.numerator / written.denominator);
               return nudged(written.numerator % 2 === 0 ? size : -size);
@@ -160,7 +181,7 @@ export function spreadAt(expr: Expr, variable: VariableName, input: number, para
       }
     }
   };
-  for (let run = 0; run < RUNS; run += 1) {
+  for (; run < RUNS; run += 1) {
     const value = valueOf(expr);
     if (Number.isFinite(value)) {
       lowest = Math.min(lowest, value);
@@ -171,6 +192,8 @@ export function spreadAt(expr: Expr, variable: VariableName, input: number, para
   }
   return { lowest, highest, sometimesMissing, overflows };
 }
+
+const holdsVariable = (expr: Expr): boolean => expr.kind === 'variable' || partsOf(expr).some(holdsVariable);
 
 /** (1/3), -2/3: whole numbers written as a fraction, in lowest terms (spec 2.3). */
 function writtenExponent(expr: Expr): { readonly numerator: number; readonly denominator: number } | null {

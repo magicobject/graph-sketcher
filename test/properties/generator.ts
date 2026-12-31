@@ -1,4 +1,5 @@
-// Random expressions from the whole language of types.ts, up to 5 deep. Half are the sort a student types (built from
+// Random expressions from the whole language of types.ts, at most 5 operations deep (f and g, put in for references, can
+// make them deeper). Half are the sort a student types (built from
 // patterns), half are wild: any node anywhere.
 import type { BinaryOperator, CurveName, Expr, FunctionName, Interval, ParameterName, ParameterValues, VariableName } from '../../src/core/types.ts';
 import { PARAMETER_NAMES } from '../../src/core/types.ts';
@@ -6,7 +7,7 @@ import { randomFor, type Random } from './random.ts';
 
 export const CASE_COUNT = 2000;
 export const POINT_COUNT = 20;
-const MOST_DEPTH = 5;
+export const MOST_DEPTH = 5;
 
 export const FUNCTION_NAMES: readonly FunctionName[] = [
   'sin', 'cos', 'tan', 'sec', 'cosec', 'cot', 'asin', 'acos', 'atan', 'asec', 'acosec', 'acot',
@@ -76,9 +77,11 @@ function exponent(random: Random, depth: number, variable: VariableName, mayRefe
 function wild(random: Random, depth: number, variable: VariableName, mayRefer: boolean): Expr {
   if (depth <= 0 || random.chance(0.22)) return leaf(random, variable);
   const inner = (): Expr => wild(random, depth - 1, variable, mayRefer);
-  // The same thing twice (u/u, u - u, 0u + u) is where tidying has work to do, and where it could fill a gap.
+  // The same thing twice (u/u, u - u, 0u + u, a fraction to the power 0) is where tidying has work to do, and where it
+  // could fill a gap.
   if (random.chance(0.07)) {
     const repeated = inner();
+    if (random.chance(0.2)) return binary('power', binary('divide', random.chance(0.5) ? num(1) : repeated, repeated), num(0));
     const other = random.chance(0.5) ? repeated : binary('multiply', numberLeaf(random), repeated);
     return binary(random.pick(['add', 'subtract', 'multiply', 'divide'] as const), repeated, other);
   }
@@ -146,8 +149,27 @@ function machineStep(random: Random, inside: Expr): Expr {
   }
 }
 
-function student(random: Random): Expr {
-  switch (random.below(10)) {
+const slider = (random: Random): Expr => ({ kind: 'parameter', name: random.pick(PARAMETER_NAMES) });
+const shiftedX = (random: Random): Expr => binary('subtract', X, num(wholeFrom(random, -3, 3)));
+
+function plainStudent(random: Random): Expr {
+  switch (random.below(14)) {
+    // (x - a)^3 + b
+    case 10: return plusConstant(random, binary('power', shiftedX(random), num(random.pick([2, 3, 3, 4]))));
+    // A jump, as in x + |x - 1|/(x - 1).
+    case 11: {
+      const from = shiftedX(random);
+      const step = binary('divide', call('abs', from), from);
+      const base: Expr = random.chance(0.6) ? X : polynomial(random);
+      return binary(random.chance(0.7) ? 'add' : 'subtract', base, random.chance(0.7) ? step : binary('multiply', X, step));
+    }
+    case 12: return plusConstant(random, call(random.pick(['asin', 'sinh', 'cosh'] as const), random.chance(0.6) ? X : linear(random)));
+    // Sliders: ax^2 + b, a sin(bx) + c.
+    case 13: {
+      const inside: Expr = binary('multiply', slider(random), X);
+      const shape = random.chance(0.5) ? binary('multiply', slider(random), xPower(random, 2)) : binary('multiply', slider(random), call(random.pick(['sin', 'cos'] as const), inside));
+      return binary('add', shape, slider(random));
+    }
     case 0: return polynomial(random);
     case 1: {
       const product = binary('multiply', bracket(random), bracket(random));
@@ -180,7 +202,52 @@ function student(random: Random): Expr {
   }
 }
 
+/** A student's curve, sometimes over a domain of its own, and sometimes made from f or g. */
+function student(random: Random, mayRefer: boolean): Expr {
+  if (mayRefer && random.chance(0.08)) {
+    const derivativeOrder = random.pick([0, 0, 1, 2] as const);
+    const reference: Expr = { kind: 'reference', name: random.pick(['f', 'g'] as const), derivativeOrder, argument: random.chance(0.6) ? X : linear(random) };
+    return plusConstant(random, reference);
+  }
+  const curve = plainStudent(random);
+  return random.chance(0.08) ? { kind: 'restrict', operand: curve, argument: X, domain: randomDomain(random) } : curve;
+}
+
 // ---------- A case ----------
+
+/** How many operations deep the tree is: x is 0, x + 1 is 1. */
+export function depthOf(expr: Expr): number {
+  const parts = partsOf(expr);
+  return parts.length === 0 ? 0 : 1 + Math.max(...parts.map(depthOf));
+}
+
+export function partsOf(expr: Expr): readonly Expr[] {
+  switch (expr.kind) {
+    case 'number':
+    case 'constant':
+    case 'variable':
+    case 'parameter': return [];
+    case 'negate':
+    case 'restrict': return [expr.operand];
+    case 'binary': return [expr.left, expr.right];
+    case 'call':
+    case 'root':
+    case 'reference': return [expr.argument];
+    case 'log': return [expr.base, expr.argument];
+    default: {
+      const unreachable: never = expr;
+      return unreachable;
+    }
+  }
+}
+
+/** Makes expressions until one is shallow enough: the patterns that write u twice can go past what was asked for. */
+function withinDepth(make: () => Expr): Expr {
+  for (;;) {
+    const expr = make();
+    if (depthOf(expr) <= MOST_DEPTH) return expr;
+  }
+}
 
 const SPECIAL_POINTS = [0, 1, -1, 2, -2, 0.5, 3, -3, 10, -10, Math.PI, Math.PI / 2, -Math.PI / 2, Math.E, 100];
 
@@ -201,8 +268,8 @@ export function makeCase(index: number): Case {
   const random = randomFor('expression', index);
   const flavour = index % 2 === 0 ? 'student' : 'wild';
   const variable: VariableName = flavour === 'wild' && random.chance(0.15) ? random.pick(['y', 't', 'theta'] as const) : 'x';
-  const definitions = { f: flavour === 'wild' ? wild(random, 2, variable, false) : student(random), g: polynomial(random) };
-  const expr = flavour === 'student' ? student(random) : wild(random, MOST_DEPTH, variable, variable === 'x');
+  const definitions = { f: flavour === 'wild' ? wild(random, 2, variable, false) : student(random, false), g: polynomial(random) };
+  const expr = withinDepth(() => (flavour === 'student' ? student(random, true) : wild(random, MOST_DEPTH, variable, variable === 'x')));
   return { index, flavour, expr, variable, parameters: parameterValues(random), definitions, points: pointsFor(random) };
 }
 

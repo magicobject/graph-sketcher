@@ -2,6 +2,7 @@
 // writes it) and one narrow kind, at the end. Any other input that fails is a new fault and fails the tests.
 // known-faults.test.ts says how many there are and checks that each input still happens. When it is fixed, take it out.
 import type { Expr, FunctionName } from '../../src/core/types.ts';
+import { partsOf } from './generator.ts';
 
 export interface KnownFault {
   /** The whole tree that failed, as show() writes it. It may hold what cannot be typed, such as a sixth root. */
@@ -74,26 +75,6 @@ export const MOST_OF_THE_KNOWN_KIND = 3;
 const TRIG: ReadonlySet<FunctionName> = new Set<FunctionName>(['sin', 'cos', 'tan', 'sec', 'cosec', 'cot']);
 /** The functions of x that run off to infinity at a finite x. */
 const RUNS_OFF: ReadonlySet<FunctionName> = new Set<FunctionName>(['ln', 'atanh', 'acoth', 'asech', 'acosech']);
-
-function partsOf(expr: Expr): readonly Expr[] {
-  switch (expr.kind) {
-    case 'number':
-    case 'constant':
-    case 'variable':
-    case 'parameter': return [];
-    case 'negate':
-    case 'restrict': return [expr.operand];
-    case 'binary': return [expr.left, expr.right];
-    case 'call':
-    case 'root':
-    case 'reference': return [expr.argument];
-    case 'log': return [expr.base, expr.argument];
-    default: {
-      const unreachable: never = expr;
-      return unreachable;
-    }
-  }
-}
 
 const holds = (expr: Expr, isWanted: (part: Expr) => boolean): boolean => isWanted(expr) || partsOf(expr).some((part) => holds(part, isWanted));
 
