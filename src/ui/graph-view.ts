@@ -26,7 +26,7 @@ const KEY_STEP_PX = 6;
 /** A picture slower than this to draw is moved about as it is while a finger drags it, and drawn afresh afterwards. */
 const SLOW_PICTURE_MS = 200;
 const OUT_OF_VIEW = 'The curve is out of view.';
-const FIT_CANNOT_HELP = 'This curve is too far away for Fit to find. Drag or zoom to look for it.';
+const FIT_CANNOT_HELP = 'Fit can\'t find where to show this curve. Drag or zoom to look for it.';
 
 export interface GraphView {
   readonly root: HTMLElement;

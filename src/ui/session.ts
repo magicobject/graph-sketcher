@@ -149,7 +149,9 @@ export class Session {
     if (action.kind === 'clear' || (action.kind === 'set-parameter' && action.name === this.#play?.name)) this.#keepPlay();
     if (action.kind === 'edit-line') this.#markReadable(action.line);
     if (action.kind === 'remove-line' || action.kind === 'clear') this.#screen = { ...this.#screen, unreadableLines: new Set() };
-    if (action.kind === 'set-window' && action.window === null && this.#play !== null) this.#play = { ...this.#play, window: null };
+    const isNewUnit = action.kind === 'set-angle-unit' && action.unit !== this.#state.angleUnit;
+    // The window the playing slider holds still was for the curves as they were.
+    if ((isNewUnit || (action.kind === 'set-window' && action.window === null)) && this.#play !== null) this.#play = { ...this.#play, window: null };
     const held = action.kind === 'set-parameter' && this.#state.window === null ? this.#fittedWindow() : null;
     if (held === null) this.#record(action, group);
     else {

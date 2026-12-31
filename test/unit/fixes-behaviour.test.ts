@@ -243,12 +243,23 @@ test('E9 regions, circles and polar curves have equal scales', () => {
 // ---------- Nothing in view ----------
 
 test('E9 a curve with nothing to draw says why, and one that is only out of view does not', () => {
-  assert.equal(whyNothingDrawn(ready('sqrt(-1 - x^2)'), {}), '\u221a(\u22121 \u2212 x^2) has no real values.'.replaceAll('\u2212', '-'));
-  assert.match(whyNothingDrawn(ready('1/(a x)', { a: 0 }), { a: 0 }) ?? '', /^1\/\(a ?x\) has no value when a = 0\.$/);
+  assert.equal(whyNothingDrawn(ready('sqrt(-1 - x^2)'), {}), "I can't find any points to draw for \u221a(-1 - x^2).");
+  assert.match(whyNothingDrawn(ready('1/(a x)', { a: 0 }), { a: 0 }) ?? '', /^I can't find any points to draw for 1\/\(a ?x\) when a = 0\.$/);
   assert.equal(whyNothingDrawn(ready('1/(a x)', { a: 2 }), { a: 2 }), null);
-  assert.equal(whyNothingDrawn(ready('x^2 + y^2 = -1'), {}), 'No points fit x^2 + y^2 = -1.');
+  assert.equal(whyNothingDrawn(ready('x^2 + y^2 = -1'), {}), "I can't find any points to draw for x^2 + y^2 = -1.");
   assert.equal(whyNothingDrawn(ready('x^2 + 1000'), {}), null);
   assert.equal(whyNothingDrawn(ready('sqrt(x - 500)'), {}), null);
+});
+
+test('E9 it never says that there are no points when it has only failed to find them', () => {
+  // Every one of these has at least one point.
+  for (const [text, parameters] of [['x^2 + y^2 = 0', {}], ['x = x', {}], ['(x - y)^2 = 0', {}], ['y^2 = 0', {}], ['x^2 + y^2 - 2x - 4y + 5 = 0', {}], ['x^2 + y^2 = a', { a: 0 }], ['sqrt(x - 2000000)', {}]] as const) {
+    const said = whyNothingDrawn(ready(text, parameters), parameters);
+    if (said !== null) assert.match(said, /^I can't find any points to draw for /, text);
+  }
+  assert.match(whyNothingDrawn(ready('x^2 + y^2 = a', { a: 0 }), { a: 0 }) ?? '', / when a = 0\.$/);
+  // One point alone is worked out, not looked for, so this is known.
+  assert.equal(whyNothingDrawn(ready('(1/a, 2)', { a: 0 }), { a: 0 })?.endsWith('has no value when a = 0.'), true);
 });
 
 function sceneIn(texts: readonly string[], view: Viewport, features?: FeatureSet): ReturnType<typeof buildScene> {
@@ -266,6 +277,20 @@ test('a curve is in view only if some of it is inside the picture', () => {
 });
 
 // ---------- The dot on the curve ----------
+
+test('E8 a curve that is 0 but for rounding reads 0, and a height that is really tiny keeps it', () => {
+  for (const [text, unit, at, height] of [
+    ['sin x', 'degrees', 180, '0'], ['sin x', 'degrees', 360, '0'], ['tan x', 'degrees', 180, '0'], ['sin 2x', 'degrees', 180, '0'], ['cos x', 'degrees', 90, '0'],
+    ['sin x', 'radians', PI, '0'], ['cos x', 'radians', PI / 2, '0'], ['sin^2 x', 'radians', PI, '0'], ['x sin x', 'radians', 2 * PI, '0'],
+    ['e^x', 'radians', -30, '\u2248 9.36 \u00d7 10^\u221214'], ['10^(-13)x^0', 'radians', 2, '\u2248 1.00 \u00d7 10^\u221213'], ['e^x - 1', 'radians', 1e-13, '\u2248 9.99 \u00d7 10^\u221214'],
+  ] as const) {
+    const where = traceReading(ready(text, {}, unit), {}, at)?.where ?? '';
+    assert.ok(where.endsWith(`, ${height})`), `${text} at ${at} in ${unit}: ${where}`);
+  }
+  for (const [text, at, expected] of [['r = 1 + 2cos \u03b8', (2 * PI) / 3, /^\(r, \u03b8\) = \(0, .*= \(0, 0\)$/], ['x = sin y', PI, /^\(0, /], ['(sin t, t)', PI, /= \(0, /]] as const) {
+    assert.match(traceReading(ready(text), {}, at)?.words ?? '', expected, text);
+  }
+});
 
 test('E8 a height that is only being approached is never called exact, features known or not', () => {
   for (const [text, at, expected] of [['tanh x', 30, '(30, \u2248 1.00)'], ['e^(-x^2)', 40, '(40, \u2248 0.00)'], ['2 + e^(-x)', 50, '(50, \u2248 2.00)']] as const) {
@@ -445,6 +470,21 @@ test('text that turns out to be a curve is one step to undo, and "a" alone is a 
   session.keepDraft();
   session.undo();
   assert.deepEqual(session.state.lines, ['a x']);
+});
+
+test('changing the angle unit while a slider plays fits the curves again', () => {
+  const session = new Session({ ...firstVisitState(), lines: ['a sin x'], parameters: { a: 1 }, angleUnit: 'radians' });
+  session.noteFittedWindow({ left: -8, right: 8, bottom: -1.3, top: 1.3 });
+  session.play('a', 1.1);
+  assert.notEqual(session.state.window, null, 'the play holds the window still');
+  session.dispatch({ kind: 'set-angle-unit', unit: 'degrees' });
+  assert.equal(session.state.window, null);
+  const inDegrees = { left: -100, right: 420, bottom: -1.3, top: 1.3 };
+  session.noteFittedWindow(inDegrees);
+  session.play('a', 1.2);
+  assert.deepEqual(session.state.window, inDegrees);
+  session.dispatch({ kind: 'set-angle-unit', unit: 'degrees' });
+  assert.deepEqual(session.state.window, inDegrees, 'the unit it already has changes nothing');
 });
 
 test('playing a slider is one step, whatever is done meanwhile, and Undo and Redo stop it', () => {

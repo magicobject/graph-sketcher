@@ -198,12 +198,12 @@ test('E9 a curve typed out of view is fitted again, and moving away from every c
 
 test('E9 when there is nothing to fit, the graph says why', async ({ page }) => {
   await open(page, linkTo(['sqrt(-1 - x^2)']));
-  await expect(graphOf(page).getByText(/has no real values\.$/)).toBeVisible();
+  await expect(graphOf(page).getByText(/^I can't find any points to draw for /)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Fit the curve in view' })).toHaveCount(0);
   await typeOver(page, '1/(a x)', 20);
   await page.getByRole('textbox', { name: 'a value' }).fill('0');
   await page.getByRole('textbox', { name: 'a value' }).press('Enter');
-  await expect(graphOf(page).getByText(/has no value when a = 0\.$/)).toBeVisible();
+  await expect(graphOf(page).getByText(/^I can't find any points to draw for [^\n]* when a = 0\.$/)).toBeVisible();
 });
 
 test('E7 play is one step to undo though the graph is moved meanwhile, and Undo stops it', async ({ page }) => {

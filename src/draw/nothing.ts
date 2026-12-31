@@ -1,4 +1,5 @@
-// Why a line that reads perfectly well draws nothing (spec 3, E9): it has no real values, or none for this slider.
+// What to say when a line that reads perfectly well draws nothing (spec 3, E9). Places are tried, which proves nothing,
+// so it says that none were found, and not that there are none.
 import { compile } from '../core/evaluate.ts';
 import { toPlainText } from '../core/format.ts';
 import { sampleImplicit, sampleRegion } from '../core/sample.ts';
@@ -54,10 +55,9 @@ const nameOf = (statement: Statement): string =>
 export function whyNothingDrawn(prepared: Ready, parameters: ParameterValues): string | null {
   if (hasPoints(prepared, parameters)) return null;
   const name = nameOf(prepared.statement);
-  const isEquation = prepared.drawable.kind === 'implicit' || prepared.drawable.kind === 'region';
-  const says = (when: string): string => (isEquation ? `No points fit ${name}${when}.` : `${name} has no ${when === '' ? 'real values' : 'value'}${when}.`);
-  // A point and a half-line have their numbers worked out already, so any letter in them may be to blame.
+  // A point and a half-line have their numbers worked out already: that is known, and any letter in them may be to blame.
   const isFixed = prepared.drawable.kind === 'point' || prepared.drawable.kind === 'polar-line';
+  const says = (when: string): string => (isFixed ? `${name} has no value${when}.` : `I can't find any points to draw for ${name}${when}.`);
   const toBlame = prepared.parameters.filter((letter) => isFixed || OTHER_VALUES.some((value) => hasPoints(prepared, { ...parameters, [letter]: value })));
   return says(toBlame.length === 0 ? '' : ` when ${parameterWords([{ ...prepared, parameters: toBlame }], parameters).join(' and ')}`);
 }

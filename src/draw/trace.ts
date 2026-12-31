@@ -1,7 +1,7 @@
 // The dot that runs along a curve (spec 3, E8 and P5): where it is, what it reads, and how it stops at features.
 import { compile } from '../core/evaluate.ts';
 import type { Expr, Interval, ParameterValues, Point, RealFunction } from '../core/types.ts';
-import { writeHeight, type AsymptoteLine, type LineFeatures } from './features.ts';
+import { ROUNDING_HEIGHT, ROUNDING_SHARE, writeHeight, type AsymptoteLine, type LineFeatures } from './features.ts';
 import { coordinates, shown, writeApproximately, writeTraced, writeValue, type Written } from './numbers.ts';
 import type { Place } from './labels.ts';
 import { visit, type PreparedLine } from './prepare.ts';
@@ -83,6 +83,13 @@ function isOnlyNearing(expr: Expr, value: RealFunction, at: number, height: numb
   return isOnLine(at + side * far) && CLOSER.some((share) => Number.isFinite(value(at * share)) && !isOnLine(at * share));
 }
 
+/** The value, or 0 where only rounding keeps it from 0: 1 + 2cos \u03b8 changes sign at 2\u03c0/3 but comes out as 10^-16. */
+function withoutRounding(value: RealFunction, at: number): number {
+  const result = value(at);
+  const reach = ROUNDING_SHARE * Math.abs(at);
+  return Math.abs(result) < ROUNDING_HEIGHT && value(at - reach) * value(at + reach) < 0 ? 0 : result;
+}
+
 export function traceReading(prepared: Ready, parameters: ParameterValues, at: number, asymptotes: readonly AsymptoteLine[] = []): TraceReading | null {
   const { drawable } = prepared;
   const range = traceRange(prepared);
@@ -103,17 +110,18 @@ export function traceReading(prepared: Ready, parameters: ParameterValues, at: n
     }
     case 'sideways': {
       const value = compile(drawable.expr, 'y', parameters);
-      return reading(value(at), at, written(drawable.expr, value, value(at)), writeTraced(at));
+      const x = withoutRounding(value, at);
+      return reading(x, at, written(drawable.expr, value, x), writeTraced(at));
     }
     case 'polar': {
       const radius = compile(drawable.expr, 'theta', parameters);
-      const r = radius(at);
+      const r = withoutRounding(radius, at);
       const lead = `(r, \u03b8) = (${shown(written(drawable.expr, radius, r))}, ${shown(writeTraced(at))})`;
       return Number.isFinite(r) ? reading(withoutNoise(r * Math.cos(at), r), withoutNoise(r * Math.sin(at), r), undefined, undefined, lead) : null;
     }
     case 'parametric': {
       const [xAt, yAt] = [compile(drawable.x, 't', parameters), compile(drawable.y, 't', parameters)];
-      const [x, y] = [xAt(at), yAt(at)];
+      const [x, y] = [withoutRounding(xAt, at), withoutRounding(yAt, at)];
       return reading(x, y, written(drawable.x, xAt, x), written(drawable.y, yAt, y), `t = ${shown(writeTraced(at))}`);
     }
     case 'point': return reading(drawable.x, drawable.y);

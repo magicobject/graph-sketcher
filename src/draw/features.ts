@@ -15,6 +15,11 @@ const SETTLED = 1e-9;
 const FURTHER_OUT = [0, 1.37, 3.91] as const;
 /** A looked-for zero near a traced value of 0 is looked for this far either side. */
 const ZERO_SEARCH_SHARE = 1e-3;
+/** The sine of 180 degrees comes out as 10^-16: a height below this may be only rounding, if the curve has a zero this near. */
+export const ROUNDING_HEIGHT = 1e-12;
+export const ROUNDING_SHARE = 1e-9;
+/** x = 0 has no size to take a share of. */
+const LEAST_ROUNDING = 1e-15;
 
 export type EndAsymptote = Extract<Feature, { kind: 'end-asymptote' }>;
 
@@ -100,6 +105,12 @@ export function writeHeight(expr: Expr, parameters: ParameterValues, x: number, 
   const value = compile(expr, 'x', parameters);
   const settled = asymptotes.some(({ shape }) => shape.kind === 'end' && isSettledNear(value, x, shape));
   if (settled) return writeApproximately(y);
+  if (y !== 0 && Math.abs(y) < ROUNDING_HEIGHT) {
+    const reach = ROUNDING_SHARE * Math.max(1, Math.abs(x));
+    const { zeros } = findZeros(expr, parameters, { from: x - reach, to: x + reach, includesFrom: true, includesTo: true });
+    // A share of x itself, or e^x - 1 at 10^-13 would be taken for 0.
+    if (zeros.some((zero) => Math.abs(zero.x - x) <= Math.max(LEAST_ROUNDING, ROUNDING_SHARE * Math.abs(x)))) return writeValue(0);
+  }
   const written = writeValue(y);
   if (written.isExact && written.text === '0') {
     const reach = ZERO_SEARCH_SHARE * Math.max(1, Math.abs(x));
