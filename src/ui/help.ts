@@ -19,13 +19,14 @@ const MATHS: readonly (readonly [string, string])[] = [
 ];
 /** The same, where the maths keys are what there is to type with. */
 const MATHS_KEYS: readonly (readonly [string, string])[] = [
-  ['Powers', 'x\u00b2 and x\u207f: 123 page'],
-  ['Fractions', '/: 123 page'],
-  ['Roots', '\u221a: 123 page'],
-  ['\u03c0 and \u03b8', '\u03c0: 123 page. \u03b8: abc page'],
-  ['Modulus', '|x|: f(x) page'],
-  ['Part of a curve', 'for, <, > and \u2264: abc page'],
-  ['Slider', 'a, b and c: abc page'],
+  ['Powers', 'x\u00b2 and x\u207f on the 123 page'],
+  ['sin\u00b2x', 'sin, then x\u00b2, then x'],
+  ['Fractions', '/ on the 123 page'],
+  ['Roots', '\u221a on the 123 page'],
+  ['\u03c0 and \u03b8', '\u03c0 on the 123 page, \u03b8 on the abc page'],
+  ['Modulus', '|x| on the f(x) page'],
+  ['Part of a curve', 'for, <, >, \u2264 and \u2265 on the abc page'],
+  ['Slider', 'a, b and c on the abc page'],
   ['Finish', 'Done, which keeps the curve'],
 ];
 const COMMANDS: readonly (readonly [string, string])[] = [
