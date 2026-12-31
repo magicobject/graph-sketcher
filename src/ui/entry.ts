@@ -181,10 +181,9 @@ export function createEntry(context: CommandContext, announce: (words: string) =
   box.addEventListener('blur', () => {
     // Going to another window or tab leaves the box as the place to type.
     if (document.activeElement === box) return;
-    isWaiting = false;
     session.keepDraft();
     endTypingStep();
-    showProblem();
+    // A mistake still waits for its pause. Shown now, it would push the button being pressed out from under the mouse.
   });
 
   // Going into a box that holds one of the app's own equations selects it, so that typing replaces it (spec 4.2).

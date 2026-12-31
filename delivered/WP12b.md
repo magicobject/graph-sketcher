@@ -66,4 +66,8 @@ What changed after the first review of the interface, and how it works now. The 
 - **Nothing to see** (`src/draw/nothing.ts`): a curve being typed out of view is fitted again as part of the same step. Otherwise the graph offers Fit, or says why there is nothing to draw.
 - **Numbers from the student** (`writeTyped`, `src/ui/number-box.ts`) are written in full, or exactly, or with "≈".
 
-Known limits: `print.ts` does not yet show the value of sliders; `parameterWords(lines, parameters)` in `src/draw/words.ts` gives them ("a = 3").
+- **A curve is worked out once** for each window (`src/draw/remember.ts`), not each time a label or another line changes. A picture that takes over 200 ms to draw is moved about as it is during a drag, and drawn afresh when the drag ends.
+
+`parameterWords(lines, parameters)` in `src/draw/words.ts` gives the slider values ("a = 3"), for print to use too.
+
+Known limit: working out where a very hard curve goes is done by the core (`src/core/sample.ts`) in one piece, about a third of a second for each. Six of them still hold the page up for two or three seconds when it opens, and moving a slider on them is slow.

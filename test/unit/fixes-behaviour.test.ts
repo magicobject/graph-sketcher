@@ -13,6 +13,7 @@ import { fittedView } from '../../src/draw/fit.ts';
 import { isInView, whyNothingDrawn } from '../../src/draw/nothing.ts';
 import { shown, writeTyped } from '../../src/draw/numbers.ts';
 import { prepareLines, type PreparedLine } from '../../src/draw/prepare.ts';
+import { createMemory } from '../../src/draw/remember.ts';
 import { scan } from '../../src/draw/scan.ts';
 import { buildScene } from '../../src/draw/scene.ts';
 import { nearestValue, pointAt, traceReading, traceStepped, traceStops } from '../../src/draw/trace.ts';
@@ -290,6 +291,13 @@ test('features are looked for one line and one pair at a time, and what is left 
   for (const job of search.jobs.slice(1)) job.run();
   assert.deepEqual(search.result(), findAllFeatures(lines, {}, WIDE));
   assert.deepEqual(search.result().notes, []);
+});
+
+test('a curve is worked out again only when something it depends on has changed', () => {
+  const remember = createMemory<number>();
+  let count = 0;
+  const make = (): number => (count += 1);
+  assert.deepEqual([remember(0, ['x', 1], make), remember(0, ['x', 1], make), remember(1, ['x', 1], make), remember(0, ['x', 2], make)], [1, 1, 2, 3]);
 });
 
 test('a curve that would freeze the page is known to be one before it is begun, and ordinary ones are not', () => {

@@ -6,6 +6,7 @@ import type { AngleUnit, CurvePiece, ParameterValues, Point, Viewport } from '..
 import type { AsymptoteLine, FeatureSet, Spot } from './features.ts';
 import { placeLabels, rectsOverlap, type LabelRequest, type Place, type PlacedLabel, type Rect, type Side } from './labels.ts';
 import { hasWaves, type PreparedLine } from './prepare.ts';
+import { createMemory } from './remember.ts';
 import { traceReading } from './trace.ts';
 
 export interface SceneInput {
@@ -325,6 +326,8 @@ function marks(input: SceneInput, to: Mapping): Marked {
   return { dots, requests, details, asymptotes, asymptoteOutlines };
 }
 
+const drawnBefore = createMemory<Drawn>();
+
 export function buildScene(input: SceneInput): Scene {
   const { view, lines, selectedLine, fontPx, textWidth, parameters } = input;
   const to = mappingOf(view);
@@ -336,7 +339,7 @@ export function buildScene(input: SceneInput): Scene {
   const order = lines.map((_, line) => line).sort((a, b) => Number(a === selectedLine) - Number(b === selectedLine));
   const drawn = order.flatMap((line) => {
     const prepared = lines[line];
-    return prepared === undefined ? [] : [drawLine(prepared, line, input, to)];
+    return prepared === undefined ? [] : [drawnBefore(line, [prepared, view, parameters, input.hidesNegativeR, line === selectedLine ? input.playAngle : null], () => drawLine(prepared, line, input, to))];
   });
   const curves = drawn.flatMap((curve) => curve.paths);
   const outlines = drawn.flatMap((curve) => curve.outlines);

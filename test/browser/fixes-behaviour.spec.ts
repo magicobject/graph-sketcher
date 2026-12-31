@@ -139,14 +139,18 @@ test('E8 a tapped point far along a flat curve is not called exact', async ({ pa
   await expect(page.getByRole('status')).toHaveText(/\u2248 1\.00/);
 });
 
-test('E8 the keyboard takes the dot over a gap, and a dot past the end of the curve stays on it', async ({ page }) => {
+test('E8 the keyboard takes the dot over a gap, and never loses it', async ({ page }) => {
   await open(page, linkTo(['1/x'], WINDOW));
   const box = page.getByRole('textbox', { name: /Point on the curve/ });
   await box.fill('0.2');
   await box.press('Enter');
   await dot(page).focus();
-  for (let press = 0; press < 12; press += 1) await page.keyboard.press('ArrowLeft');
-  await expect(dot(page)).toBeFocused();
+  for (let press = 0; press < 12; press += 1) {
+    await page.keyboard.press('ArrowLeft');
+    // Long enough to be drawn: a dot that vanishes takes the focus with it.
+    await page.waitForTimeout(60);
+    await expect(dot(page)).toBeFocused();
+  }
   expect(Number(await dot(page).getAttribute('aria-valuenow'))).toBeLessThan(0);
 });
 
@@ -167,7 +171,9 @@ test('E8 the dot holds at a feature on the way, by key press, and is never carri
   await dot(page).focus();
   const seen: number[] = [];
   for (let press = 0; press < 12; press += 1) {
+    const before = (await dot(page).getAttribute('aria-valuenow')) ?? '';
     await page.keyboard.press('ArrowRight');
+    await expect(dot(page)).not.toHaveAttribute('aria-valuenow', before);
     seen.push(Number(await dot(page).getAttribute('aria-valuenow')));
   }
   expect(seen.some((value) => Math.abs(value - 0.333) < 1e-9)).toBe(true);
@@ -295,8 +301,12 @@ test('E4 the last good graph survives another curve being added, but not a new a
   await typeOver(page, 'x^2 - 9', 10);
   await page.keyboard.type(' + &', { delay: 10 });
   await page.getByRole('button', { name: 'Add a curve' }).click();
-  await expect(pictureOf(page)).toHaveAccessibleName(/x squared minus 9/);
-  await page.evaluate(() => (location.hash = '#v=1&line=x%5E3&line=%26'));
+  await expect(boxOf(page)).toHaveValue('');
+  await page.keyboard.type('x^2 + 7', { delay: 10 });
+  await expect(pictureOf(page)).toHaveAccessibleName(/x squared plus 7/);
+  expect(await nameOf(page)).toContain('x squared minus 9');
+  // g is not defined there, so the second line has nothing to show, least of all the curve that was here before.
+  await page.evaluate(() => (location.hash = '#v=1&line=x%5E3&line=y%3Dg(x)'));
   await expect(pictureOf(page)).toHaveAccessibleName(/^Graph of y equals x cubed/);
   expect(await nameOf(page)).not.toContain('squared');
 });
@@ -363,28 +373,60 @@ test.describe('with fingers', () => {
       picture.dispatchEvent(second('pointerup', 160));
     });
     await expectAddress(page, /window=(?!-5,5)/);
+    // Moved, not zoomed.
+    const [left = 0, right = 0] = /window=([^&]+)/.exec(decodeURIComponent(page.url()))?.[1]?.split(',').map(Number) ?? [];
+    expect(right - left).toBeCloseTo(10, 6);
   });
 });
 
-test('spec 4.8: typing is never held up by the key features of the curves', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'one machine is enough for a timing');
-  const hostile = [1, 2, 3, 4, 5, 6].map((factor) => `tan(sin(${factor + 3}x)50) + |sin(${factor + 14}x)|`);
-  await open(page, linkTo(hostile));
-  await page.evaluate(() => {
+const SLOW = [1, 2, 3, 4, 5, 6].map((factor) => `tan(sin(${factor + 3}x)50) + |sin(${factor + 14}x)|`);
+
+/** Notes the longest time the page is too busy to answer, from before the app begins. */
+async function watchForWaits(page: Page): Promise<() => Promise<number>> {
+  await page.addInitScript(() => {
     let last = performance.now();
-    document.body.setAttribute('data-longest', '0');
-    const tick = (): void => {
+    let longest = 0;
+    setInterval(() => {
       const now = performance.now();
-      if (now - last > Number(document.body.getAttribute('data-longest'))) document.body.setAttribute('data-longest', String(now - last));
+      longest = Math.max(longest, now - last);
       last = now;
-      setTimeout(tick, 0);
-    };
-    tick();
+      document.documentElement.setAttribute('data-longest-wait', String(longest));
+    }, 5);
+    document.addEventListener('test-forget-waits', () => (longest = 0));
   });
+  return async () => {
+    const longestMs = Number(await page.evaluate(() => document.documentElement.getAttribute('data-longest-wait')));
+    await page.evaluate(() => document.dispatchEvent(new Event('test-forget-waits')));
+    return Math.round(longestMs);
+  };
+}
+
+test('spec 4.8: six very hard curves open, and are dragged, without a freeze for their key features', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one machine is enough for a timing');
+  const longestWaitMs = await watchForWaits(page);
+  await open(page, linkTo(SLOW));
   await expect(graphOf(page).getByText(/I can't label all/).first()).toBeVisible();
-  await page.waitForTimeout(2500);
-  const longestMs = Number(await page.evaluate(() => document.body.getAttribute('data-longest')));
-  testInfo.annotations.push({ type: 'longest wait', description: `${Math.round(longestMs)} ms` });
-  console.log(`six hostile curves: the longest wait was ${Math.round(longestMs)} ms`);
-  expect(longestMs).toBeLessThan(1500);
+  await page.waitForTimeout(2000);
+  const openingMs = await longestWaitMs();
+  const from = await boxAround(graphOf(page));
+  const start = { x: from.x + 200, y: from.y + from.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 10, start.y);
+  await page.waitForTimeout(200);
+  await longestWaitMs();
+  const picture = () => pictureOf(page).getAttribute('viewBox');
+  const before = await picture();
+  for (let step = 2; step <= 12; step += 1) {
+    await page.mouse.move(start.x + step * 10, start.y);
+    await page.waitForTimeout(20);
+  }
+  expect(await picture()).not.toBe(before);
+  const draggingMs = await longestWaitMs();
+  await page.mouse.up();
+  await expect.poll(picture).toMatch(/^0 0 /);
+  console.log(`six very hard curves: longest wait ${openingMs} ms to open, ${draggingMs} ms while dragging`);
+  // The features alone took over 10 seconds here. What is left is working out where the six curves go.
+  expect(openingMs).toBeLessThan(6000);
+  expect(draggingMs).toBeLessThan(200);
 });

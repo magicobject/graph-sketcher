@@ -23,6 +23,8 @@ const ZOOM_STEP = 1.25;
 const WHEEL_REST_MS = 350;
 /** A key press moves the dot by about this much. */
 const KEY_STEP_PX = 6;
+/** A picture slower than this to draw is moved about as it is while a finger drags it, and drawn afresh afterwards. */
+const SLOW_PICTURE_MS = 200;
 const OUT_OF_VIEW = 'The curve is out of view.';
 const FIT_CANNOT_HELP = 'This curve is too far away for Fit to find. Drag or zoom to look for it.';
 
@@ -72,6 +74,9 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
   let textWidth: ((text: string) => number) | null = null;
   let measuredFontPx = 0;
   let gestureCount = 0;
+  /** The last picture really drawn: for what part of the plane, and how long it took. */
+  let picturedView: Viewport | null = null;
+  let pictureMs = 0;
 
   document.fonts.addEventListener('loadingdone', () => {
     textWidth = null;
@@ -95,6 +100,7 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
     if (viewChanged) closePopup();
     latest = snapshot;
     const { state, screen, view } = snapshot;
+    if ((screen.dragging === 'view' || screen.dragging === 'pinch') && pictureMs > SLOW_PICTURE_MS && picturedView !== null) return movePicture(picturedView, view);
     const style = getComputedStyle(picture);
     const fontPx = parseFloat(style.fontSize) || 16;
     if (textWidth === null || fontPx !== measuredFontPx) {
@@ -109,7 +115,11 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
       features: snapshot.features, angleUnit: state.angleUnit, isSketch: state.sketchStyle, hidesNegativeR: state.hidesNegativeR,
       traceAt: screen.traceAt, playAngle: screen.playAngle, fontPx, textWidth: measure, reserved: reservedRects(),
     });
+    const beganMs = performance.now();
     scene = draw();
+    // Drawn again with nothing moved, it is quick, and that says nothing about the next drag.
+    if (picturedView !== view) pictureMs = performance.now() - beganMs;
+    picturedView = view;
     // The notes stand on the graph, so labels are placed once more when they change.
     if (showNotes([...lineNotes, ...snapshot.features.notes, ...notesAboutNothing(snapshot, scene)])) scene = draw();
     picture.setAttribute('viewBox', `0 0 ${view.widthPx} ${view.heightPx}`);
@@ -133,6 +143,12 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
       handle.setAttribute('aria-valuenow', String(trace.at));
       handle.setAttribute('aria-valuetext', trace.words);
     }
+  }
+
+  /** Shows another part of the plane by moving the picture there is. */
+  function movePicture(from: Viewport, to: Viewport): void {
+    const place = mappingOf(from);
+    picture.setAttribute('viewBox', `${place.x(to.left)} ${place.y(to.top)} ${place.x(to.right) - place.x(to.left)} ${place.y(to.bottom) - place.y(to.top)}`);
   }
 
   /** Puts these notes on the graph, and says whether they are different from the ones there. */
