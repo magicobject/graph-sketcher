@@ -29,8 +29,11 @@ function faultInRoot(f: RealFunction, x: number): string | null {
     return Math.min(...inside) <= 1e-3 * size ? null : `is where f has no value and is not near 0 (${left}, ${right})`;
   }
   if (Math.abs(value) <= 1e-6 * size) return null;
-  // A very steep root: not small at x, but the sign changes right there and f is no bigger than it is further off.
+  // A very steep root, such as (cot x)^(1/6) at pi/2, where no computer number gives 0 (the nearest gives 0.002): the
+  // sign changes right there, or f is many times further from 0 a billionth away. Neither is so beside a wrong root.
   if (left * right <= 0 && Math.abs(value) <= size) return null;
+  const sides = [left, right].filter((side) => !Number.isNaN(side)).map(Math.abs);
+  if (sides.length > 0 && Math.min(...sides) >= 5 * Math.abs(value) && Math.abs(value) <= 0.05 * size) return null;
   return `gives f = ${value}, where f nearby is ${size}`;
 }
 
@@ -40,6 +43,22 @@ function faultInRoot(f: RealFunction, x: number): string | null {
  * coth x + (log_2 tanh x)^5 turns at x = 8.3e-7, so near 0 the steps must be shares of x itself.
  */
 const GRADIENT_STEPS = [1e-6, 1e-7, 1e-8, 1e-9];
+
+/** How near the reported x the gradient must change sign, as shares of x, where it cannot be got close to 0. */
+const SIGN_CHANGE_DISTANCES = [1e-9, 1e-10, 1e-11];
+
+/**
+ * Whether the gradient goes from up to down (a maximum) or down to up right at x. This is the judgement where the curve
+ * bends too fast for a gradient at x to be worked out from its values: sin(x - coth^-1 x) turns 4e-8 from x = 1.
+ */
+function turnsAt(f: RealFunction, x: number, nature: 'maximum' | 'minimum'): boolean {
+  const gradientAt = (at: number, step: number): number => (f(at + step) - f(at - step)) / (2 * step);
+  const rising = nature === 'maximum' ? 1 : -1;
+  return SIGN_CHANGE_DISTANCES.some((share) => {
+    const distance = share * Math.max(1, Math.abs(x));
+    return rising * gradientAt(x - distance, distance / 4) > 0 && rising * gradientAt(x + distance, distance / 4) < 0;
+  });
+}
 
 function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 'turning-point' }>): string | null {
   const { x, y, nature } = point;
@@ -57,6 +76,7 @@ function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 't
     const isBeyond = (other: number): boolean => (nature === 'maximum' ? other > value + slack : other < value - slack);
     return isBeyond(before) || isBeyond(after) ? `is called a ${nature} and is not one` : null;
   }
+  if (turnsAt(f, x, nature)) return null;
   return `has gradient ${gradients.join(', then ')} over smaller and smaller steps, where f nearby is ${size}`;
 }
 

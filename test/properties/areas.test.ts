@@ -11,15 +11,19 @@ import { assertOnlyKnownFaults, describeFailure, expanded, show, type Failure } 
 
 /** Spec 2.8: the app refuses rather than give an area out by more than 1e-7 of the total. Three areas are compared. */
 const ADDITIVE_TOLERANCE = 3e-7;
-/** The separate quadrature is believed only when two resolutions agree to this, and is then compared ten times looser. */
-const SETTLED = 1e-8;
+/** A panel of the separate quadrature is settled when halving it moves it by less than this share of the area. */
+const SETTLED = 1e-10;
 const QUADRATURE_TOLERANCE = 3e-7;
 /** For areas that are nothing but rounding. */
 const LEAST_DIFFERENCE = 1e-9;
 
-/** Gauss-Legendre with five points on [-1, 1]. */
-const NODES = [-0.906179845938664, -0.5384693101056831, 0, 0.5384693101056831, 0.906179845938664];
-const WEIGHTS = [0.23692688505618908, 0.47862867049936647, 0.5688888888888889, 0.47862867049936647, 0.23692688505618908];
+/**
+ * Gauss-Lobatto with five points on [-1, 1]: it looks at both ends, so a corner just inside a panel is seen, as it is
+ * not by a rule with no points there. The ends are taken a hair inside, where a curve with a hole at one still has values.
+ */
+const ALMOST_END = 1 - 1e-9;
+const NODES = [-ALMOST_END, -Math.sqrt(3 / 7), 0, Math.sqrt(3 / 7), ALMOST_END];
+const WEIGHTS = [1 / 10, 49 / 90, 32 / 45, 49 / 90, 1 / 10];
 
 function panel(f: RealFunction, from: number, to: number): number {
   const [middle, half] = [(from + to) / 2, (to - from) / 2];
@@ -47,29 +51,57 @@ function signChanges(f: RealFunction, from: number, to: number): readonly number
 
 interface Areas { readonly above: number; readonly below: number }
 
-function quadrature(f: RealFunction, edges: readonly number[], panels: number): Areas {
+const STARTING_PANELS = 32;
+const MOST_HALVINGS = 30;
+const MOST_PANELS = 20_000;
+/** Panels are cut a little off centre, so that the same nodes do not fall the same side of a jump every time. */
+const CUT_AT = 0.4812;
+
+/**
+ * The integral of one part, cutting any panel whose two pieces do not add to it, down to jumps and corners. A fixed
+ * number of panels is not enough: two such numbers can agree by chance, as they did for |x| + 3 and for a jump at 0.
+ * null where this does not settle.
+ */
+function adaptive(f: RealFunction, from: number, to: number, allowed: number): number | null {
+  let panelsLeft = MOST_PANELS;
+  const refine = (low: number, high: number, whole: number, halvings: number): number | null => {
+    const cut = low + CUT_AT * (high - low);
+    const first = panel(f, low, cut);
+    const second = panel(f, cut, high);
+    panelsLeft -= 1;
+    if (Math.abs(first + second - whole) <= allowed) return first + second;
+    if (halvings >= MOST_HALVINGS || panelsLeft <= 0 || !Number.isFinite(first + second)) return null;
+    const left = refine(low, cut, first, halvings + 1);
+    const right = left === null ? null : refine(cut, high, second, halvings + 1);
+    return left === null || right === null ? null : left + right;
+  };
+  let total = 0;
+  for (let index = 0; index < STARTING_PANELS; index += 1) {
+    const [low, high] = [from + ((to - from) * index) / STARTING_PANELS, from + ((to - from) * (index + 1)) / STARTING_PANELS];
+    const part = refine(low, high, panel(f, low, high), 0);
+    if (part === null) return null;
+    total += part;
+  }
+  return total;
+}
+
+/** The areas above and below, or null where this simple method does not settle (a steep end, a narrow peak). */
+function separateAreas(f: RealFunction, from: number, to: number): Areas | null {
+  const edges = [from, ...signChanges(f, from, to), to];
+  if (edges.length > 40) return null;
+  // The size of the whole area, roughly, to say how close is close.
+  let roughSize = 0;
+  for (let part = 1; part < edges.length; part += 1) roughSize += Math.abs(panel(f, edges[part - 1] ?? 0, edges[part] ?? 0));
+  if (!Number.isFinite(roughSize)) return null;
   let above = 0;
   let below = 0;
   for (let part = 1; part < edges.length; part += 1) {
-    const from = edges[part - 1] ?? 0;
-    const width = ((edges[part] ?? 0) - from) / panels;
-    let total = 0;
-    for (let index = 0; index < panels; index += 1) total += panel(f, from + index * width, from + (index + 1) * width);
+    const total = adaptive(f, edges[part - 1] ?? 0, edges[part] ?? 0, SETTLED * Math.max(roughSize, LEAST_DIFFERENCE));
+    if (total === null) return null;
     if (total > 0) above += total;
     else below -= total;
   }
   return { above, below };
-}
-
-/** The areas above and below, or null where this simple method does not settle (a steep end, a jump, a narrow peak). */
-function separateAreas(f: RealFunction, from: number, to: number): Areas | null {
-  const edges = [from, ...signChanges(f, from, to), to];
-  if (edges.length > 40) return null;
-  const coarse = quadrature(f, edges, 40);
-  const fine = quadrature(f, edges, 80);
-  const size = fine.above + fine.below;
-  const isSettled = Math.abs(coarse.above - fine.above) <= SETTLED * size && Math.abs(coarse.below - fine.below) <= SETTLED * size;
-  return Number.isFinite(size) && isSettled ? fine : null;
 }
 
 type Area = Extract<AreaResult, { ok: true }>;

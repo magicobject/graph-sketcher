@@ -57,13 +57,15 @@ test('property 7: a formula for the inverse undoes the function (500 of the 2,00
         pointCount += 1;
         if (Math.abs(back - x) <= allowed) continue;
         const spread = spreadAt(curve, 'x', x, one.parameters);
-        const yRounding = Math.max(spread.highest - spread.lowest, Number.EPSILON * Math.abs(y));
+        const yRounding = Math.max(spread.highest - spread.lowest, Number.EPSILON * Math.abs(y), Number.MIN_VALUE);
         const blur = blurAt(f, x, yRounding);
         // No value: allowed only where y sits at the edge of what the formula takes, to within rounding.
         const isAtEdge = Number.isNaN(back) && [y - 8 * yRounding, y + 8 * yRounding].some((near) => Math.abs(g(near) - x) <= allowed + blur);
         // An answer that is only excused as rounding must still be one that f takes back to y.
         const isBlurred = Math.abs(back - x) <= allowed + blur && Math.abs(f(back) - y) <= 16 * yRounding;
-        if (isAtEdge || isBlurred) {
+        // A curve that is level to the last figure, as e^(x^3) is at -9 where it is too small to hold: y says nothing of x.
+        const saysNothing = Number.isNaN(back) && blur === Infinity;
+        if (isAtEdge || isBlurred || saysNothing) {
           blurredCount += 1;
           continue;
         }

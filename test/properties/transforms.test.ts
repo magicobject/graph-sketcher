@@ -79,6 +79,15 @@ function movedByHand(start: { x: number; y: number }, steps: readonly TransformS
   }), start);
 }
 
+/**
+ * Whether a reciprocal in the steps meets 0 at this height. 1/(1/y) has no value at y = 0, so the point is really lost,
+ * whether or not the computer's own working lands exactly on 0.
+ */
+function isLostToReciprocal(height: number, steps: readonly TransformStep[], shiftSize: number): boolean {
+  return steps.some((step, position) =>
+    step.kind === 'reciprocal' && Math.abs(movedByHand({ x: 0, y: height }, steps.slice(0, position)).y) <= 1e-12 * Math.max(1, shiftSize));
+}
+
 interface Outcome { readonly problem: { readonly point: number; readonly what: string } | null; readonly judged: number; readonly excused: number }
 
 function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair[], steps: readonly TransformStep[]): Outcome {
@@ -95,7 +104,7 @@ function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair
     // Adding a large number and taking it away again loses that many figures.
     const isMatch = (first: number): boolean =>
       Number.isNaN(first) ? Number.isNaN(got) : Math.abs(got - first) <= TOLERANCE * Math.max(1, Math.abs(first), upSize);
-    if (isMatch(expected)) {
+    if (isMatch(expected) || (Number.isNaN(got) && isLostToReciprocal(expected, steps, upSize))) {
       judged += 1;
       continue;
     }
