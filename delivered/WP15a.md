@@ -12,11 +12,20 @@ PROPERTY_SEED=8 node --test "test/properties/*.test.ts"
 
 **Nightly run** (the workflow file is the lead's to write): the command above with a new seed each night, for example `PROPERTY_SEED=$(date +%Y%m%d) node --test "test/properties/*.test.ts"`. It needs Node 24 and `npm ci`.
 
-**Known faults.** `known-faults.ts` lists the faults found in the app and not yet fixed: six exact inputs and one narrow kind. `known-faults.test.ts` says so and checks that each input still happens. All are on curves that oscillate without end near the edge of their domain, such as `ln(sin(ln x))`: turning points or inflections with no height where there is no curve, holes labelled as minima, and, on `cot(ln(6 - x))`, a root where f is 1.48. The kind excuses only a feature with no height on such a curve, at most 3 in one test; the same fault met in any other way fails, on purpose: add the input, or fix the app.
+**Known faults.** `known-faults.ts` lists the faults found in the app and not yet fixed: twelve exact inputs and one narrow kind. `known-faults.test.ts` counts them and checks that each still happens. They are of two sorts.
+
+- On curves that oscillate without end near the edge of their domain, such as `ln(sin(ln x))`: turning points or inflections with no height where there is no curve, holes labelled as minima, and roots where the curve jumps (`cot(ln(6 - x))`, where f is 1.48).
+- With a constant f, as f(x) = 3: tidying `x/x + f(1/x)` drops the gap of `x/x` because `f(1/x)` has none at 0 either, then f is put in, and the tidied, stretched or reflected curve has a value at 0 where there was none. `docs/later.md` does not list this one.
+
+The kind excuses only a feature with no height on an oscillating curve, at most 3 in one test. The same fault met in any other way fails, on purpose: add the input, or fix the app.
 
 **The judges are tested too.** `features.test.ts` checks that a jump or a gap is refused as a root, steep real roots are accepted, and a turning point of the wrong kind is refused however gentle the bend.
 
-**Shares.** The quick properties take all 2,000. The slow ones take a stated share, which is in each test's name: searching, drawing and inverses 100, areas without a throw 200, roots and turning points 250, inverse formulas 300, area sums 400. They are this small so that `npm test` stays near a minute on a 4-core machine. On 31 December 2026 the shares were also widened to all 2,000 (seeds: default, 1, 2 and 3), which is how two of the known faults were found. A new seed can still turn up another such input, as seed 5 did with the first set of expressions. With the present set the default seed and seeds 1 to 7 pass, and every share widened to all 2,000 passes with the default seed and seed 1.
+**Shares.** The quick properties take all 2,000. The slow ones take a stated share, which is in each test's name: searching, drawing and inverses 100, areas without a throw 200, roots and turning points 250, inverse formulas 300, area sums 400. On this laptop `npm test` took 39 to 40 s, of which the property files took 13 s. No 4-core machine was measured cleanly.
+
+**Excuses, and their limits.** Each is narrow and says why in a comment. Differences put down to numbers too large to hold are capped at 40 points in a test; the most met in the seeds below was 30.
+
+**Seeds run** (the whole property suite): the default, 1 to 7, 11, 303, 5150, 86420, 20270101, 20270115, 1001 to 1040 and 40001 to 40020. 73 of these 74 passed; 40019 found one more oscillating-curve input, which is now listed and passes. Then 50001 to 50020, not used before: 17 passed and 3 failed (50005, a test judge too strict for a real root; 50006 and 50012, the constant-f fault on new inputs). Those three were cured or listed and pass. **So a new seed can still fail**: expect it roughly one night in seven on this evidence, more often from a new form of a known fault or an unmet edge of rounding than from nothing. Look at the input, then list it or cure the judge.
 
 **What was hard:** judging the app without trusting it. Most first failures were the test's own: a fixed number of quadrature panels that agreed with itself and was wrong at a corner; a gradient step too wide for `cos(tanh^-1(x/pi))`; a root such as `(cot x)^(1/6)` that no computer number lands on; `1/(1/y)` at `y = 0`. Each tolerance says why in a comment.
 
