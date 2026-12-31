@@ -36,7 +36,8 @@ function faultInRoot(f: RealFunction, x: number): string | null {
 
 /**
  * Steps to take the gradient over, as shares of x. A curve can turn so fast that a step is too wide for it: cos(atanh(x/pi))
- * turns 2e-5 short of pi, where a step of 3e-6 is out by 100, and again 4e-8 short of it, where that step is off the curve.
+ * turns 2e-5 short of pi, where a step of 3e-6 is out by 100, and again 4e-8 short of it, where that step is off the curve;
+ * coth x + (log_2 tanh x)^5 turns at x = 8.3e-7, so near 0 the steps must be shares of x itself.
  */
 const GRADIENT_STEPS = [1e-6, 1e-7, 1e-8, 1e-9];
 
@@ -46,8 +47,8 @@ function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 't
   const value = f(x);
   if (!(Math.abs(y - value) <= 1e-6 * Math.max(1, Math.abs(value)))) return `is given height ${y}, but f is ${value}`;
   const gradients: number[] = [];
-  for (const share of GRADIENT_STEPS) {
-    const step = share * Math.max(1, Math.abs(x));
+  const steps = GRADIENT_STEPS.flatMap((share) => [share * Math.max(1, Math.abs(x)), share * Math.abs(x)]).filter((step) => step > 0);
+  for (const step of steps) {
     const [before, after] = [f(x - step), f(x + step)];
     const gradient = (after - before) / (2 * step);
     gradients.push(gradient);
