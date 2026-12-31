@@ -31,6 +31,19 @@ export async function open(page: Page, address: string = APP_PATH): Promise<void
   await page.goto(address);
   await expect(page.getByRole('group', { name: 'Graph', exact: true })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
+  await raisePanel(page);
+}
+
+/** On a phone a link opens with the panel at Peek. This raises it, to reach the controls. Elsewhere it does nothing. */
+export async function raisePanel(page: Page): Promise<void> {
+  // A change of address is heard of a moment after it is made.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+  const grab = page.getByRole('button', { name: 'Panel size' });
+  if (await grab.isVisible() && await page.locator('.app').getAttribute('data-sheet') === 'peek') {
+    await grab.click();
+    // The graph is drawn at its new size a moment later, and what is read off it before then is about to go.
+    await expect.poll(() => page.locator('svg.graph').evaluate((picture) => Math.abs(Number(picture.getAttribute('viewBox')?.split(' ')[3]) - (picture.parentElement?.clientHeight ?? 0)))).toBeLessThan(2);
+  }
 }
 
 export const graphOf = (page: Page): Locator => page.getByRole('group', { name: 'Graph', exact: true });

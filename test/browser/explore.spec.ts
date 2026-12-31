@@ -84,6 +84,7 @@ test('E6 the box edits the chosen curve; up to 6, each chosen, removed and marke
   await page.getByRole('button', { name: 'Add a curve' }).click();
   await expect(boxOf(page)).toBeFocused();
   await boxOf(page).fill('y = x + 2');
+  await boxOf(page).press('Enter');
   await expect(curveList(page).getByRole('listitem')).toHaveCount(2);
   await expect(onGraph(page, '(2, 4)')).toBeVisible();
   await expect(onGraph(page, '(\u22121, 1)')).toBeVisible();
@@ -93,6 +94,7 @@ test('E6 the box edits the chosen curve; up to 6, each chosen, removed and marke
   for (const text of ['x', '2x', '3x', '4x']) {
     await page.getByRole('button', { name: 'Add a curve' }).click();
     await boxOf(page).fill(text);
+    await boxOf(page).press('Enter');
   }
   await expect(curveList(page).getByRole('listitem')).toHaveCount(6);
   await expect(page.getByRole('button', { name: 'Add a curve' })).toBeHidden();

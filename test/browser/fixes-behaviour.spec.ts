@@ -1,5 +1,5 @@
 // What the first review of the interface found, tried as a student would: with real key presses, at a human speed.
-import { boxAround, boxOf, curveList, expect, expectAddress, expectNoViolations, graphOf, linkTo, onGraph, open, pictureOf, screenPlaceOf, test } from './app.ts';
+import { boxAround, boxOf, curveList, expect, expectAddress, expectNoViolations, graphOf, linkTo, onGraph, open, pictureOf, raisePanel, screenPlaceOf, test } from './app.ts';
 import type { Page } from '@playwright/test';
 
 const HUMAN_MS = 150;
@@ -101,7 +101,8 @@ test('going into the box selects an equation the app put there, and a second cli
   await boxOf(page).click();
   await page.keyboard.type('x^3');
   await expect(boxOf(page)).toHaveValue('x^3');
-  await page.getByText('Graph sketcher').first().click();
+  // Away from the box. The app's name, which this used to click, is not on a phone's screen.
+  await graphOf(page).focus();
   // Now it is the student's own.
   await boxOf(page).click();
   await page.keyboard.press('End');
@@ -117,6 +118,7 @@ test('an example just chosen is ready to be typed over, and two clicks place the
   await expect(boxOf(page)).toHaveValue('2x');
   await open(page, linkTo(['y = sin x']));
   await page.reload();
+  await raisePanel(page);
   await boxOf(page).click();
   await boxOf(page).click();
   await page.keyboard.press('End');
@@ -250,6 +252,7 @@ test('slider values and the point are exact, or say they are rounded, and echo w
   await expect(end).toHaveValue('2pi');
   await expectAddress(page, /a=4\.795831/);
   await page.reload();
+  await raisePanel(page);
   await expect(value).toHaveValue('\u2248 4.80');
   await value.focus();
   await expect(value).toHaveValue(/^4\.795831/);
@@ -271,6 +274,7 @@ test('the point says when it is out of view, and the angle is called theta', asy
   await expect(page.getByText('(4, 16). This point is out of view.')).toBeVisible();
   await open(page, linkTo(['r = 1 + cos \u03b8']));
   await page.reload();
+  await raisePanel(page);
   await expect(page.getByRole('textbox', { name: 'Point on the curve: theta =' })).toBeVisible();
   await expect(page.getByText('Point on the curve: \u03b8 =')).toBeVisible();
 });
@@ -286,6 +290,7 @@ test('the table groups its rows under each curve, and says what it does not list
   await expectNoViolations(page);
   await open(page, linkTo(['x^2 + y^2 = 9']));
   await page.reload();
+  await raisePanel(page);
   await page.getByText('Key features', { exact: true }).first().click();
   await expect(page.getByText('This app lists key features for y = \u2026 curves only.')).toBeVisible();
 });
@@ -441,6 +446,7 @@ test('S1 a link opened just after typing is not lost to the late writing of the 
     await new Promise((resolve) => setTimeout(resolve, 700));
     dispatchEvent(new HashChangeEvent('hashchange'));
   }, linkTo(['y = sin x']).split('#')[1] ?? '');
+  await raisePanel(page);
   await expect(boxOf(page)).toHaveValue('y = sin x');
   await expectAddress(page, /sin/);
 });
