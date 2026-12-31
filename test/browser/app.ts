@@ -67,7 +67,13 @@ export async function expectAddress(page: Page, part: RegExp): Promise<void> {
 export interface Box { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 
 export async function boxAround(found: Locator): Promise<Box> {
-  const box = await found.boundingBox();
+  // The app draws a graph afresh by putting new curves in place of the old, and a curve measured at that moment has no
+  // place. So it is looked for again, for a short time only: what is really missing still fails.
+  let box: Box | null = null;
+  await expect.poll(async () => {
+    box = await found.boundingBox();
+    return box;
+  }, { message: 'Expected it to be on screen.', timeout: 2_000 }).not.toBeNull();
   if (box === null) throw new Error('Expected it to be on screen.');
   return box;
 }
