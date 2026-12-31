@@ -1,5 +1,6 @@
 // The equation box (spec 3, E1 to E4 and E6): draws as you type, explains a mistake after a pause, offers "Did you
 // mean", and runs commands on Enter.
+import { isFirstGraph } from '../app/state.ts';
 import { parseCommand } from '../core/command.ts';
 import { element } from '../draw/element.ts';
 import type { LineProblem } from '../draw/prepare.ts';
@@ -120,8 +121,10 @@ export function createEntry(context: CommandContext, announce: (words: string) =
   }
 
   function showHint(): void {
-    setText(hint, isCommandPending ? 'Press Enter to run this command.' : '');
-    setHidden(hint, !isCommandPending);
+    const firstHelp = isFirstGraph(session.state) ? 'Type an equation, or drag the graph to move it.' : '';
+    const words = isCommandPending ? 'Press Enter to run this command.' : firstHelp;
+    setText(hint, words);
+    setHidden(hint, words === '');
   }
 
   function enter(): void {

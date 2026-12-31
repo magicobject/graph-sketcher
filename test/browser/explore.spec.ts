@@ -9,6 +9,8 @@ test('first visit: a graph is already there, with a choice of level and six exam
   await open(page);
   await expect(boxOf(page)).toHaveValue('y = x^2 - 4');
   await expect(onGraph(page, 'min (0, \u22124)')).toBeVisible();
+  // One line of help, until something is changed (spec 4.2).
+  await expect(page.getByText('Type an equation, or drag the graph to move it.')).toBeVisible();
   const levels = page.getByRole('group', { name: 'Level' });
   await expect(levels.getByRole('button', { name: 'A-level' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('list', { name: 'Examples' }).getByRole('button')).toHaveCount(6);
@@ -23,6 +25,7 @@ test('first visit: once a curve is changed the level is on its button, which bri
   await open(page);
   await boxOf(page).fill('x^3');
   await expect(page.getByRole('group', { name: 'Level' })).toBeHidden();
+  await expect(page.getByText('Type an equation, or drag the graph to move it.')).toBeHidden();
   const button = page.getByRole('button', { name: 'Level: A-level' });
   if (await button.isVisible()) {
     await button.click();
@@ -145,7 +148,9 @@ test('E8 tapping the curve puts a dot on it, which drags along reading coordinat
   await dot.focus();
   for (let press = 0; press < 60; press += 1) {
     if ((await dot.getAttribute('aria-valuenow')) === '0') break;
+    const before = (await dot.getAttribute('aria-valuenow')) ?? '';
     await page.keyboard.press('ArrowLeft');
+    await expect(dot).not.toHaveAttribute('aria-valuenow', before);
   }
   await expect(dot).toHaveAttribute('aria-valuetext', '(0, \u22124)');
 });
