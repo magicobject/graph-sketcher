@@ -117,7 +117,6 @@ const CASES: readonly (readonly [string, readonly string[], string])[] = [
   ['y=arcsin(_^)', ['delete'], 'y=_^'],
   ['y=csc(_^)', ['delete'], 'y=_^'],
   ['y=log_3(_^)', ['delete'], 'y=_^'],
-  ['y=sin^2(_^)', ['delete'], 'y=_^'],
   ['y=arsinh(_^)', ['delete'], 'y=_^'],
   ['y=exp(_^)', ['delete'], 'y=_^'],
   ['y=e^(_^)', ['delete'], 'y=_^'],
@@ -153,6 +152,44 @@ const CASES: readonly (readonly [string, readonly string[], string])[] = [
   // A closing bar that was deleted can be put back.
   ['|x_^', ['modulus of x'], '|x|_^'],
   ['', ['modulus of x', 'x', 'right', 'delete', 'modulus of x'], '|x|_^'],
+  // A power straight after a power on a name goes into the brackets still waiting, never into the name.
+  ['', ['sine', 'to the power of', '2', 'x squared'], 'sin^2(x^2_^)'],
+  ['', ['sine', 'x squared', 'left', 'x squared'], 'sin^2(x^2_^)'],
+  ['', ['inverse sine', 'left', 'x squared'], 'sin^-1(x^2_^)'],
+  // With nowhere to put it, a key that would break up a name does nothing.
+  ['sin_^(x)', ['x squared', 'x squared'], 'sin^2_^(x)'],
+  ['sin_^(x)', ['x squared', '1 over x'], 'sin^2_^(x)'],
+  ['sin_^(x)', ['x squared', 'modulus of x', 'delete'], 'sin^_^(x)'],
+  ['sin^(2)_^(x)', ['x squared'], 'sin^(2)_^(x)'],
+  ['sin^2_^', ['x squared'], 'sin^2_^'],
+  ['log_2_^(x)', ['x squared'], 'log_2_^(x)'],
+  ['log_(3)_^(x)', ['1 over x'], 'log_(3)_^(x)'],
+  ['tan_^h(x)', ['x squared'], 'tan_^h(x)'],
+  ['cos_^ec(x)', ['x squared'], 'cos_^ec(x)'],
+  ['f_^(x)', ['sine'], 'f_^(x)'],
+  // A signed number, one letter or a closed bracket finishes the exponent: what follows goes into the brackets.
+  ['', ['sine', 'to the power of', 'minus', '1', 'x'], 'sin^-1(x_^)'],
+  ['', ['sine', 'to the power of', 'a', 'x'], 'sin^a(x_^)'],
+  ['', ['sine', 'to the power of', 'open bracket', '1', 'divide', '2', 'close bracket', 'x'], 'sin^(1/2)(x_^)'],
+  ['', ['sine', 'to the power of', '1', '2', 'x'], 'sin^12(x_^)'],
+  ['', ['sine', 'x squared', 'right', 'left', 'left', '1 over x'], 'sin^2(1/x_^)'],
+  ['', ['sine', 'to the power of', '2', '1 over x'], 'sin^2(1/x_^)'],
+  ['', ['sine', 'to the power of', '2', 'to the power of'], 'sin^2(x^_^)'],
+  // A power typed without brackets stays inside what the function is of.
+  ['sin x^2_^', ['x squared'], 'sin ((x^2)^2)_^'],
+  ['ln x^3_^', ['x squared'], 'ln ((x^3)^2)_^'],
+  ['\u221ax^2_^', ['x squared'], '\u221a((x^2)^2)_^'],
+  ['sin x^2_^', ['to the power of'], 'sin ((x^2)^_^)'],
+  ['sin 2^2_^', ['x squared'], 'sin ((2^2)^2)_^'],
+  // A deleted closing bar is put back where another modulus follows.
+  ['|x_^+|y|', ['modulus of x'], '|x|_^+|y|'],
+  // Delete takes the power off a name before it takes the name.
+  ['', ['sine', 'x squared', 'delete'], 'sin(_^)'],
+  ['', ['sine', 'x squared', 'delete', 'delete'], '_^'],
+  ['y=sin^n(_^)', ['delete'], 'y=sin(_^)'],
+  // An inverse is left alone: a power goes inside it.
+  ['arcsin(_^)', ['x squared'], 'arcsin(x^2_^)'],
+  ['arsinh(_^)', ['x squared'], 'arsinh(x^2_^)'],
 ];
 for (const [before, names, after] of CASES) {
   test(`keypad: ${names.join(', ')} on "${before}" gives "${after}"`, () => assert.equal(press(before, ...names), after));
@@ -291,11 +328,82 @@ const meaningOf = (line: string): unknown => {
   return read.ok ? read.statement : null;
 };
 
+// ---------- No key breaks up the name of a function ----------
+
+/** The names of functions in a line, in order. An inverse's "^-1" is part of its name. */
+const namesIn = (line: string): readonly string[] => foundNames(line).map(([name]) => name);
+const foundNames = (line: string) =>
+  [...line.matchAll(/(?:arc|ar|a)?(?:cosec|sin|cos|tan|sec|csc|cot)h?(?:\^[-\u2212]1(?!\d))?|ln|log(?:_\d+|_[a-z](?![a-z]))?|sqrt|cbrt|abs|exp|\u221a|\u221b|[fg]['\u2032]*(?=\()/g)];
+
+/** Whether every name of the first line is in the second, whole and in order. */
+function hasKept(before: readonly string[], after: string, edit: KeyEdit): boolean {
+  // The prime key adds its mark to an f or a g.
+  const plain = (name: string): string => (edit.kind === 'prime' ? name.replace(/'+$/, '') : name);
+  const found = namesIn(after).map(plain);
+  let from = 0;
+  return before.map(plain).every((name) => {
+    from = found.indexOf(name, from) + 1;
+    return from > 0;
+  });
+}
+
+/** The keys that build something round or beside what is there. */
+const BUILDS = (edit: KeyEdit): boolean => ['function', 'power', 'reciprocal', 'prime'].includes(edit.kind);
+const BUILDING_KEYS = ALL_KEYS.filter((key, index) => key.does.kind !== 'command' && BUILDS(key.does) && ALL_KEYS.findIndex((other) => other.name === key.name) === index);
+
+const NAMED_LINES: readonly string[] = [
+  'sin(x)', 'sin()', 'sin x', 'sin^2(x)', 'sin^2()', 'sin^2 x', 'sin^2', 'sin^()', 'sin^', 'sin^-', 'sin^-1(x)', 'sin^-1()', 'sin^-2 x', 'sin^12()', 'sin^a()',
+  'sin^(1/2)(x)', 'sin\u00b2x', 'arcsin(x)', 'arsinh x', 'cosec(x)+cot^2 x', 'sech^-1(x)', 'tanh(x)', 'a sin(x)', 'xsin x', 'sin(cos(x))', 'sin x^2', 'ln x^3',
+  'ln(x)', 'ln|x|', 'ln', 'log_2(x)', 'log_(3)(x)', 'log_()()', 'log_a x', 'log_(', 'log(', '\u221a(x)', '\u221ax^2', 'sqrt(x)', 'cbrt 8', 'abs(x)', 'exp(x)',
+  "f'(x)", "g''(f(x))", '|sin x|', '2sin(', 'y=cos(t)+1 for t>0',
+];
+
+/**
+ * The only presses that may take a name away, both because the key types over what is selected:
+ * 1. a selection with an equals or an inequality sign in it cannot go inside anything, so it is replaced;
+ * 2. the prime key is a mark like any other, and types over a selection.
+ * What is outside the selection keeps its names even then.
+ */
+const typesOver = (selected: string, edit: KeyEdit): boolean => selected !== '' && (/[=<>\u2264\u2265]/.test(selected) || edit.kind === 'prime');
+
+test('no key that builds something breaks up the name of a function, at any place or on any selection', () => {
+  const wrong: string[] = [];
+  let tried = 0;
+  for (const line of NAMED_LINES) {
+    for (let start = 0; start <= line.length; start += 1) {
+      for (let end = start; end <= line.length; end += 1) {
+        for (const key of BUILDING_KEYS) {
+          const edit = key.does;
+          if (edit.kind === 'command') continue;
+          tried += 1;
+          const got = pressKey({ text: line, start, end }, edit).text;
+          const isTypedOver = typesOver(line.slice(start, end), edit);
+          // An f or a g is a function only with its bracket, so typing over the bracket ends it too.
+          const reachOf = (name: RegExpExecArray): number => name.index + name[0].length + (/^[fg]/.test(name[0]) ? 1 : 0);
+          const had = foundNames(line).filter((name) => !isTypedOver || reachOf(name) <= start || name.index >= end).map(([name]) => name);
+          if (!hasKept(had, got, edit)) wrong.push(key.name + ' on ' + markedOf({ text: line, start, end }) + ' gives ' + got);
+        }
+      }
+    }
+  }
+  assert.ok(tried > 50_000, 'only ' + tried);
+  wrong.sort((a, b) => a.length - b.length);
+  assert.deepEqual(wrong.slice(0, 12), [], wrong.length + ' of ' + tried + ' presses');
+});
+
 /** A value in the lines above that already has a power: a power key must take all of it. */
 const POWERED = /(2\^3\^x|2\^3|x\^-?\d|e\^x)$/;
 
 /** The thing before the cursor that a power would go on: a number, a letter, or a bracket with its function. */
 const BASE = /(\d*\.?\d+|(?:sin|cos|ln|log_2|f'?|\u221a)?\((?:[^()]|\([^()]*\))*\)|\|[^|]*\||[a-z\u03b8])$/;
+
+/** The presses that may leave a line that cannot be read, one by one. */
+const UNREADABLE: readonly ((edit: KeyEdit, line: string, selected: string, got: string) => boolean)[] = [
+  // f( or g( round what stands before "=" is read as the start of a definition, which y is no letter for.
+  (edit, _line, selected, got) => edit.kind === 'function' && /^[fg]\($/.test(edit.before) && selected === 'y' && /^[fg]\(y\)=/.test(got),
+  // A selection that takes "or x>" out of "for x>1" leaves an f on its own, which means nothing without a bracket.
+  (_edit, line, selected) => selected.startsWith('or ') && line.includes(`f${selected}`),
+];
 
 test('every key that builds something, at every place and on every selection, means the plain thing or cannot be read', () => {
   const keys = ALL_KEYS.filter((key, index) => ['function', 'power', 'reciprocal', 'prime'].includes(key.does.kind) && ALL_KEYS.findIndex((other) => other.name === key.name) === index);
@@ -331,6 +439,8 @@ test('every key that builds something, at every place and on every selection, me
             const call = edit.between === undefined ? `${edit.before}${inside || 'x'}${edit.after}` : `${edit.before}2${edit.between}${inside || 'x'}${edit.after}`;
             // A space keeps a letter before the name from joining it, as the key does.
             plain = `${before}(${call})${after}`;
+            // With a selection taken in, a log's base is still to be typed, and the cursor is in it.
+            if (edit.between !== undefined && inside !== '') state = pressKey(state, editOf('2'));
           }
           const named = edit.kind === 'power' && selected === '' ? /(sin|cos) ?$/.exec(before) : null;
           if (named !== null) {
@@ -357,9 +467,12 @@ test('every key that builds something, at every place and on every selection, me
           }
           if (edit.kind === 'prime') continue;
           const got = meaningOf(state.text);
-          if (got === null || plain === null) continue;
+          if (plain === null) continue;
           const meant = meaningOf(plain);
-          if (meant !== null && JSON.stringify(got) === JSON.stringify(meant)) continue;
+          // Where the plain thing cannot be read there is nothing to compare: the names are checked above.
+          if (meant === null) continue;
+          if (got !== null && JSON.stringify(got) === JSON.stringify(meant)) continue;
+          if (got === null && UNREADABLE.some((allowed) => allowed(edit, line, selected, state.text))) continue;
           wrong.push(`${key.name} on ${before}[${selected}]${after} gives ${state.text}, not ${plain}`);
         }
       }
@@ -414,7 +527,17 @@ function typedExpression(random: (below: number) => number): Typed {
       case 4: {
         // sin squared x, as it is written: the power straight after the name.
         const [name, written] = pick([['sine', 'sin'], ['cosine', 'cos'], ['hyperbolic sine', 'sinh']] as const);
-        return call([name, 'x squared'], 'close bracket', (inside) => `((${written}(${inside}))^2)`, below);
+        const power = pick([
+          { keys: ['x squared'], written: '2' }, { keys: ['to the power of', '3'], written: '3' }, { keys: ['to the power of', '1', '2'], written: '12' },
+          { keys: ['to the power of', 'minus', '2'], written: '-2' }, { keys: ['to the power of', '2'], written: '2' },
+        ]);
+        // A power key straight after that power is already for what the function is of, and brings its x.
+        if (random(4) === 0) return { keys: [name, ...power.keys, 'x squared', 'close bracket'], meaning: `((${written}(x^2))^(${power.written}))` };
+        const made = call([name, ...power.keys], 'close bracket', (inside) => `((${written}(${inside}))^(${power.written}))`, below);
+        // A figure typed straight after a figure is more of the exponent: a student steps into the brackets first.
+        const firstInside = made.keys[power.keys.length + 1] ?? '';
+        const isStepNeeded = power.keys[0] === 'to the power of' && /^\d$/.test(firstInside);
+        return isStepNeeded ? { ...made, keys: [name, ...power.keys, 'right', ...made.keys.slice(power.keys.length + 1)] } : made;
       }
       case 5: return call(['log to base 2'], 'close bracket', (inside) => `log_2(${inside})`, below);
       default: return leaf();
@@ -483,4 +606,30 @@ test('thousands of expressions, typed key by key as a student would, mean what w
   assert.ok(keysPressed > 40_000, `only ${keysPressed} keys`);
   wrong.sort((a, b) => a.length - b.length);
   assert.deepEqual(wrong.slice(0, 8), [], `${wrong.length} of ${checked} expressions`);
+});
+
+test('with the arrows and delete pressed at random among the others, no key breaks up a name', () => {
+  const random = randomFrom(20270101);
+  const wrong: string[] = [];
+  let checked = 0;
+  for (let expression = 0; expression < 1500; expression += 1) {
+    let state = stateOf('');
+    const pressed: string[] = [];
+    for (const wanted of typedExpression(random).keys) {
+      const strays = random(5) === 0 ? Array.from({ length: 1 + random(4) }, () => ['left', 'right', 'delete'][random(3)] ?? 'left') : [];
+      for (const name of [...strays, wanted]) {
+        const edit = editOf(name);
+        const next = pressKey(state, edit);
+        pressed.push(name);
+        if (BUILDS(edit)) {
+          checked += 1;
+          if (!hasKept(namesIn(state.text), next.text, edit)) wrong.push(pressed.join(', ') + ' gives ' + next.text + ' from ' + markedOf(state));
+        }
+        state = next;
+      }
+    }
+  }
+  assert.ok(checked > 5_000, 'only ' + checked);
+  wrong.sort((a, b) => a.length - b.length);
+  assert.deepEqual(wrong.slice(0, 8), [], wrong.length + ' of ' + checked + ' presses');
 });

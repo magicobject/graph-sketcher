@@ -107,13 +107,59 @@ function isClosedAhead(before: string, after: string): boolean {
 /** Whether the bar ahead closes what is being written, rather than another modulus beginning inside it. */
 const closesModulus = (before: string): boolean => barsOf(before).open > 0 && endsWithValue(before);
 
-/** A function's name, which nothing can be put into. */
-const FUNCTION_NAMES = /(?:arc|ar|a)?(?:sin|cos|tan|sec|cosec|csc|cot)h?|ln|log(?:_\d+)?|sqrt|cbrt|abs|exp|\u221a|\u221b|[fg]['\u2032]*(?=\()/gi;
+/** A function's name, with a log's base or an inverse's "^-1". "cosec" comes before "cos", which it begins with. */
+const FUNCTION_NAMES = /(?:arc|ar|a)?(?:cosec|sin|cos|tan|sec|csc|cot)h?(?:\^[-\u2212]1(?!\d))?|ln|log(?:_(?:\d+|[a-z](?![a-z]))?)?|sqrt|cbrt|abs|exp|\u221a|\u221b|[fg]['\u2032]*(?=\()/gi;
+
+/** A finished power with no brackets: a signed number or one letter, or a raised figure from a phone's keyboard. */
+const SIMPLE_POWER = /(?:\^\s*[-\u2212]?(?:\d*\.?\d+|[a-z\u03c0\u03b8])|\u207b?[\u00b9\u00b2\u00b3])$/i;
+
+/** Where the bracket that the text ends by closing was opened, or -1. */
+function openingOfLast(text: string): number {
+  let open = 0;
+  for (let at = text.length - 1; at >= 0; at -= 1) {
+    if (text[at] === ')') open += 1;
+    if (text[at] === '(') open -= 1;
+    if (open === 0) return at;
+  }
+  return -1;
+}
+
+/** The text without the finished power it ends with, or null where it does not end with one. */
+function withoutLastPower(text: string): string | null {
+  const simple = SIMPLE_POWER.exec(text);
+  if (simple !== null) return text.slice(0, simple.index);
+  if (!text.endsWith(')')) return null;
+  const caret = /\^\s*[-\u2212]?$/.exec(text.slice(0, openingOfLast(text)));
+  return caret === null ? null : text.slice(0, caret.index);
+}
+
+/** Whether what comes at this place is what a function is of: its name ends here, with any base or power on it. */
+function isAwaitingArgument(text: string, at: number): boolean {
+  let head = text.slice(0, at).trimEnd();
+  if (head.endsWith(')') && /log_$/i.test(head.slice(0, openingOfLast(head)))) return true;
+  const nameEnds = new Set([...text.matchAll(FUNCTION_NAMES)].map((name) => name.index + name[0].length));
+  for (;;) {
+    if (nameEnds.has(head.length)) return true;
+    const under = withoutLastPower(head);
+    if (under === null) return false;
+    head = under.trimEnd();
+  }
+}
+
+/** Whether a function key here would come between an f, a g or a log's base and the bracket that belongs to it. */
+const isBeforeItsBracket = (text: string, at: number): boolean => /(?:[fg]['\u2032]*|log_+)$/i.test(text.slice(0, at)) && text.startsWith('(', at);
 
 /** Whether this place is within a function's name or, where `atEnd` counts, between the name and what it is of. */
 function isInName(text: string, at: number, atEnd: boolean): boolean {
-  const place = atEnd ? text.slice(0, at).trimEnd().length : at;
-  return [...text.matchAll(FUNCTION_NAMES)].some((name) => place > name.index && (place < name.index + name[0].length || (atEnd && place === name.index + name[0].length)));
+  if (atEnd && isAwaitingArgument(text, at)) return true;
+  return [...text.matchAll(FUNCTION_NAMES)].some((name) => at > name.index && at < name.index + name[0].length);
+}
+
+/** Whether the text ends with a trig name and a finished power on it, as sin^-1, sin^a and sin^(1/2) do. */
+function endsWithPoweredTrig(text: string): boolean {
+  let head = text;
+  for (let under = withoutLastPower(head); under !== null; under = withoutLastPower(head)) head = under;
+  return head !== text && TRIG_END.test(head);
 }
 
 /**
@@ -142,7 +188,8 @@ function valueStart(before: string): number {
       if (before[at] === ')' || before[at] === ']') open += 1;
       if (before[at] === '(' || before[at] === '[') open -= 1;
       if (open === 0) {
-        const name = FUNCTION_OPENING.exec(before.slice(0, at + 1));
+        // With a space before the bracket it is still the function's.
+        const name = FUNCTION_OPENING.exec(`${before.slice(0, at).trimEnd()}(`);
         return name === null ? at : name.index;
       }
     }
@@ -159,15 +206,18 @@ function poweredStart(value: string): number | null {
   for (;;) {
     const under = /\^\s*[-\u2212]?\s*$/.exec(value.slice(0, from));
     if (under === null) return isPowered ? from : null;
-    from = valueStart(value.slice(0, under.index).trimEnd());
+    const base = value.slice(0, under.index).trimEnd();
+    // The power is on a function's name, as in sin^|x|: the name is not part of what is raised.
+    if (isAwaitingArgument(base, base.length)) return isPowered ? from : null;
+    from = valueStart(base);
     isPowered = true;
   }
 }
 
 /** A trig or hyperbolic name at the end of the text. It may turn out to be an inverse: "arcsin" or "asin". */
 const TRIG_END = /(?:arc|ar|a)?(?:sin|cos|tan|sec|cosec|csc|cot)h?$/i;
-/** Such a name with its power typed, as sin^3 is before its brackets are gone into. */
-const POWERED_TRIG_END = /(?:sin|cos|tan|sec|cosec|csc|cot)h?\^\d+$/i;
+/** The empty call of such a name with a power on it, and that power. "^-1" is not one: it is the inverse's name. */
+const POWER_IN_CALL = /(?:sin|cos|tan|sec|cosec|csc|cot)h?(\^(?![-\u2212]1\($)[-\u2212]?(?:\d+|[a-z\u03c0\u03b8])|[\u00b2\u00b3])\($/i;
 
 /**
  * A power key straight after a trig name puts the power on the name, as sin^2 x is written. That is also so inside
@@ -180,7 +230,8 @@ function powerOnName(state: TextState, exponent: '' | '2' | '3'): TextState | nu
   const isInEmptyBrackets = before.endsWith('(') && text.startsWith(')', start);
   const head = isInEmptyBrackets ? before.slice(0, -1) : before.trimEnd();
   const name = TRIG_END.exec(head)?.[0];
-  if (name === undefined || name.toLowerCase().startsWith('a')) return null;
+  // An inverse is left alone, and so is a name that goes on past the cursor, as tanh does after "tan".
+  if (name === undefined || name.toLowerCase().startsWith('a') || isInName(text, head.length, false)) return null;
   const tail = text.slice(head.length);
   // It already has a power, or a figure would join on.
   if (/^\s*[\d.^\u00b2\u00b3]/.test(tail)) return null;
@@ -202,6 +253,8 @@ function deleted(state: TextState): TextState {
   const after = text.slice(start);
   // The power just put on a name is taken off again, and the cursor goes back into the brackets.
   if (before.endsWith('^') && TRIG_END.test(before.slice(0, -1)) && after.startsWith('()')) return movedTo(before.slice(0, -1) + after, start);
+  const power = after.startsWith(')') ? POWER_IN_CALL.exec(before)?.[1] : undefined;
+  if (power !== undefined) return movedTo(`${before.slice(0, -1 - power.length)}(${after}`, start - power.length);
   const word = /\s*for\s*$/i.exec(before);
   if (word !== null) return replaced({ text, start: word.index, end: start }, '');
   const opening = FUNCTION_OPENING.exec(before)?.[0];
@@ -223,7 +276,11 @@ function raised(state: TextState, from: number, base: string, exponent: '' | '2'
   const power = `${base}^${exponent}`;
   const joinsAfter = /^\s*[\^\u00b2\u00b3]/.test(after) || (exponent !== '' && /^[\d.]/.test(after));
   const joinsBefore = /[\d.]$/.test(head) && /^[\d.]/.test(base);
-  const put = joinsAfter || joinsBefore ? `(${power})` : power;
+  // After a bare name, as in "sin x^2", a bracket would be taken for all the function is of: the power stays inside.
+  const isArgument = power.startsWith('(') && isAwaitingArgument(head, head.length);
+  // A power that follows could not be kept inside with it.
+  if (isArgument && joinsAfter) return state;
+  const put = joinsAfter || joinsBefore || isArgument ? `(${power})` : power;
   // With the exponent still to type, the cursor stays where it goes.
   return movedTo(head + put + after, head.length + put.length - (exponent === '' && put !== power ? 1 : 0));
 }
@@ -237,17 +294,19 @@ export function pressKey(state: TextState, edit: KeyEdit): TextState {
   const before = text.slice(0, start);
   const after = text.slice(end);
   // After sin^3, what is not more of the exponent goes into the brackets still waiting.
-  const isForBrackets = edit.kind === 'function' || (edit.kind === 'insert' && !/^[\d.]$/.test(edit.text));
-  if (isForBrackets && selected === '' && after.startsWith('()') && POWERED_TRIG_END.test(before)) return pressKey(movedTo(text, start + 1), edit);
+  const isForBrackets = edit.kind !== 'delete' && edit.kind !== 'left' && edit.kind !== 'right'
+    && !(edit.kind === 'insert' && /^[\d.]$/.test(edit.text) && /[\d.]$/.test(before));
+  if (isForBrackets && selected === '' && after.startsWith('()') && endsWithPoweredTrig(before)) return pressKey(movedTo(text, start + 1), edit);
   if (edit.kind === 'power') {
     const named = powerOnName(state, edit.exponent);
     if (named !== null) return named;
   }
-  // What builds something leaves alone a function's name. A power, one over and a modulus would also take hold of it
-  // from just after.
-  if (edit.kind === 'function' || edit.kind === 'power' || edit.kind === 'reciprocal') {
-    const takesHold = edit.kind !== 'function' || edit.before === '|';
-    if (isInName(text, start, takesHold) || isInName(text, end, takesHold) || !isWhole(inside)) return state;
+  // What builds something leaves alone a function's name. A power, one over, a modulus and a prime would also take
+  // hold of it from just after. A prime belongs after an f or a g, and no function comes between one and its bracket.
+  if (edit.kind === 'function' || edit.kind === 'power' || edit.kind === 'reciprocal' || edit.kind === 'prime') {
+    const takesHold = edit.kind === 'prime' ? !/[fg]['\u2032]*$/i.test(before) : edit.kind !== 'function' || edit.before === '|';
+    const isParting = edit.kind === 'function' && (isBeforeItsBracket(text, start) || isBeforeItsBracket(text, end));
+    if (isParting || isInName(text, start, takesHold) || isInName(text, end, takesHold) || (edit.kind !== 'prime' && !isWhole(inside))) return state;
   }
   switch (edit.kind) {
     case 'insert': {
@@ -257,8 +316,8 @@ export function pressKey(state: TextState, edit: KeyEdit): TextState {
     case 'function': {
       if (edit.before === '|' && selected === '' && closesModulus(before)) {
         if (after.startsWith('|')) return movedTo(text, start + 1);
-        // Its closing bar was deleted: this puts it back.
-        if (!after.includes('|')) return replaced(state, '|');
+        // Its closing bar was deleted, so that there is an odd number of them: this puts it back.
+        if (!after.includes('|') || text.split('|').length % 2 === 0) return replaced(state, '|');
       }
       // A space after a letter: "a" then the sin key must not read as "asin", the inverse. A modulus opened after a
       // value inside another would close that one instead, so it is multiplied.
@@ -486,6 +545,8 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostC
   }
 
   function run(which: KeyCommand): void {
+    // A finger still on a key has its letter typed before that key goes.
+    typeWaiting();
     if (which === 'done') return onDone();
     if (which !== 'hyperbolic') pageBefore = view.page;
     view = which === 'hyperbolic' ? { ...view, isHyperbolic: !view.isHyperbolic } : { ...view, page: which, isHyperbolic: false };
@@ -498,24 +559,21 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostC
    */
   let hasPressTyped = false;
   /**
-   * A finger's key that types when it lifts, because what is round the keys scrolls and the finger may be starting to.
-   * A second finger coming down means the first was typing, so it is typed then, and the letters stay in order.
+   * The fingers' keys that type when they lift, in the order they landed, because what is round the keys scrolls and a
+   * finger may be starting to. A finger that lifts types those that landed before it too, so the letters stay in order.
    */
-  let waiting: { readonly pointer: number; readonly type: () => void } | null = null;
-  const typeWaiting = (): void => {
-    const press = waiting;
-    waiting = null;
-    press?.type();
+  let waiting: { readonly pointer: number; readonly type: () => void }[] = [];
+  const typeWaiting = (count = waiting.length): void => {
+    for (const press of waiting.splice(0, count)) press.type();
+  };
+  const forget = (pointer: number): void => {
+    waiting = waiting.filter((press) => press.pointer !== pointer);
   };
   root.addEventListener('pointerdown', (event) => {
     if (event.isPrimary) hasPressTyped = false;
-    typeWaiting();
   }, { capture: true });
-  const forget = (pointer: number): void => {
-    if (waiting?.pointer === pointer) waiting = null;
-  };
-  // The browser has taken the finger for a scroll.
-  root.addEventListener('pointercancel', (event) => forget(event.pointerId));
+  // The browser has taken the fingers to scroll or to zoom: none of them was typing.
+  root.addEventListener('pointercancel', () => (waiting = []));
 
   function makeKey(key: Key): HTMLButtonElement {
     const does = key.does;
@@ -528,11 +586,13 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostC
       if (repeats !== null) clearTimeout(repeats);
       repeats = null;
     };
-    const again = (): void => {
-      waiting = null;
+    const again = (pointer: number): void => {
+      // Held down, it is no scroll: what landed before it is typed, and its own press is not typed again.
+      typeWaiting(waiting.findIndex((press) => press.pointer === pointer));
+      forget(pointer);
       hasPressTyped = true;
       act();
-      repeats = setTimeout(again, REPEAT_EVERY_MS);
+      repeats = setTimeout(again, REPEAT_EVERY_MS, pointer);
     };
     const drawn: Children = key.raised === undefined ? [key.face] : [key.face, element('sup', {}, [key.raised])];
     const made = element('button', { type: 'button', class: `key${key.look === undefined ? '' : ` key-${key.look}`}${key.face.length + (key.raised === undefined ? 0 : 1) > 4 ? ' key-long' : ''}${key.span === 2 ? ' key-wide' : ''}`, 'aria-label': labelOf(key), 'data-key': key.name }, drawn);
@@ -554,21 +614,21 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostC
           hasPressTyped = true;
           act();
         };
-        if (canScroll(made)) waiting = { pointer: event.pointerId, type };
+        if (canScroll(made)) waiting.push({ pointer: event.pointerId, type });
         else type();
       }
-      if (does.kind === 'delete') repeats = setTimeout(again, REPEAT_AFTER_MS);
+      if (does.kind === 'delete') repeats = setTimeout(again, REPEAT_AFTER_MS, event.pointerId);
     });
     // A finger keeps the key it landed on, wherever it goes, so sliding off has to be noticed.
     made.addEventListener('pointermove', (event) => {
       const { left, right, top, bottom } = made.getBoundingClientRect();
       if (event.clientX >= left && event.clientX <= right && event.clientY >= top && event.clientY <= bottom) return;
       stop();
+      // A small slide still ends in a click, which must not type what the slide took back.
+      if (waiting.some((press) => press.pointer === event.pointerId)) hasPressTyped = true;
       forget(event.pointerId);
     });
-    made.addEventListener('pointerup', (event) => {
-      if (waiting?.pointer === event.pointerId) typeWaiting();
-    });
+    made.addEventListener('pointerup', (event) => typeWaiting(waiting.findIndex((press) => press.pointer === event.pointerId) + 1));
     for (const end of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture', 'blur']) made.addEventListener(end, stop);
     // A long press on a phone must not bring up a menu.
     made.addEventListener('contextmenu', (event) => event.preventDefault());

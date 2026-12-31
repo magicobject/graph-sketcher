@@ -20,6 +20,7 @@ const MATHS: readonly (readonly [string, string])[] = [
 /** The same, where the maths keys are what there is to type with. */
 const MATHS_KEYS: readonly (readonly [string, string])[] = [
   ['Powers', 'x\u00b2 and x\u207f on the 123 page'],
+  ['sin\u00b2x', 'sin, then x\u00b2, then x'],
   ['Fractions', '/ on the 123 page'],
   ['Roots', '\u221a on the 123 page'],
   ['\u03c0 and \u03b8', '\u03c0 on the 123 page, \u03b8 on the abc page'],
