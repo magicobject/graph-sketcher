@@ -9,12 +9,12 @@ export interface KnownFault {
   readonly input: string;
   /** A line a student could type that does it. */
   readonly typed: string;
-  /** What known-faults.test.ts looks for: a feature with no height, a minimum where the curve has no value, or a root where f is far from 0. */
-  readonly symptom: 'feature-with-no-height' | 'minimum-at-a-hole' | 'root-that-is-not-zero';
+  /** What known-faults.test.ts looks for: a feature with no height, a minimum where the curve has no value, a root where f is far from 0, or a tidied curve with a value at 0 where the typed one has none. */
+  readonly symptom: 'feature-with-no-height' | 'minimum-at-a-hole' | 'root-that-is-not-zero' | 'gap-filled-beside-a-constant';
   readonly reason: string;
 }
 
-// All are one sort of curve: it oscillates without end as x comes to the edge of its domain, and features near that edge
+// All but the last are one sort of curve: it oscillates without end as x comes to the edge of its domain, and features near that edge
 // are wrong. None was met with the default seed.
 const NO_HEIGHT = 'Turning points or points of inflection are labelled where there is no curve, with a height that is not a number.';
 const AT_A_HOLE = 'A place where the curve has no value is labelled a minimum of height 0 (and one of them a root), instead of a hole.';
@@ -63,6 +63,20 @@ export const KNOWN_FAULTS: readonly KnownFault[] = [
     symptom: 'root-that-is-not-zero',
     reason: 'The same fault as the one above, beside x = 1: at x = 1.000000000000013 a root is reported where f is 92. '
       + 'Found with PROPERTY_SEED=5150.',
+  },
+  {
+    input: 'cot(atanh(power(add(multiply(x, x), log(x, pi)), subtract(10, x))))',
+    typed: 'cot(tanh^-1((x*x + log_x(pi))^(10 - x)))',
+    symptom: 'root-that-is-not-zero',
+    reason: 'The same fault again, beside x = 10: a root is reported at x = 10.000000000000009, where f is 19. '
+      + 'Found with PROPERTY_SEED=1021.',
+  },
+  {
+    input: 'divide(pi, subtract(f(acosech(x)), add(x, divide(divide(x, x), subtract(2, 4)))))',
+    typed: 'x/x + f(1/x)',
+    symptom: 'gap-filled-beside-a-constant',
+    reason: 'With f(x) = 3, tidying drops the gap of x/x because f(1/x) has none at 0 either, and then 3 is put in for f(1/x): '
+      + 'the tidied or stretched curve has a value at 0, where there was none. Found with PROPERTY_SEED=40003.',
   },
 ];
 

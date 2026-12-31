@@ -8,11 +8,13 @@ import { parseStatement } from '../../src/core/parse.ts';
 import { withParts } from '../../src/core/references.ts';
 import type { Expr, VariableName } from '../../src/core/types.ts';
 import { CASE_COUNT, corpus, type Case } from './generator.ts';
+import { KNOWN_FAULTS } from './known-faults.ts';
 import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, isSameValue, show, spreadAt, type Failure } from './support.ts';
 
 /** Regrouping and tidying move a value by rounding only, which is far inside this. */
 /** More points than this excused as a number too large to hold would hide a fault. */
 const MOST_OVERFLOWED = 40;
+const HUGE = 1e6;
 const TOLERANCE = 1e-9;
 
 /** A domain is not written (spec 2.1). */
@@ -64,7 +66,11 @@ function compare(one: Case, original: Expr, changed: Expr, mustKeepGaps = false)
     const isOverflow = (Number.isNaN(before) || Number.isNaN(after)) && (spreadBefore.overflows || spreadAfter.overflows);
     const isFilledGap = mustKeepGaps && Number.isNaN(before) && !Number.isNaN(after) && !spreadBefore.hasExactValue;
     const isRounding = (!isFilledGap && couldBe(after, spreadBefore, TOLERANCE)) || couldBe(before, spreadAfter, TOLERANCE);
-    if (isRounding) comparison.excused += 1;
+    // Typed back, brackets that add in another order can move a point off a pole: cosec(pi + u - u) at 100, where u is x^3,
+    // has no value one way and 2e11 the other. Only where the nudged values run huge both ways, and never for tidying.
+    const isBesidePole = !mustKeepGaps && Number.isNaN(before) && !spreadBefore.hasExactValue
+      && spreadBefore.lowest < -HUGE && spreadBefore.highest > HUGE && Math.abs(after) > HUGE;
+    if (isRounding || isBesidePole) comparison.excused += 1;
     else if (isOverflow) comparison.overflowed += 1;
     else comparison.problem ??= { point, what: `was ${before}, became ${after}` };
   }
@@ -140,7 +146,7 @@ test('property 2: simplify changes no value and fills no gap', (context) => {
   }
   context.diagnostic(`checked ${checkedCount}, changed by tidying ${changedCount}, points with no value ${gapPoints}, points excused as rounding ${excusedPoints}, as too large to hold ${overflowedPoints}`);
   assert.ok(overflowedPoints <= MOST_OVERFLOWED, `${overflowedPoints} points put down to numbers too large to hold`);
-  assertOnlyKnownFaults(failures);
+  assertOnlyKnownFaults(failures, KNOWN_FAULTS);
   assert.ok(checkedCount >= 0.99 * CASE_COUNT, `only ${checkedCount} checked`);
   assert.ok(changedCount >= 0.15 * CASE_COUNT, `tidying changed only ${changedCount}`);
   assert.ok(gapPoints >= 2 * CASE_COUNT, `only ${gapPoints} points had no value`);

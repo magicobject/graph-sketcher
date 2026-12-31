@@ -37,6 +37,19 @@ function blurAt(f: RealFunction, x: number, yRounding: number): number {
   return (8 * yRounding) / gradient;
 }
 
+/**
+ * Whether the curve is level to within rounding all the way from x to the answer (or, with no answer, a thousandth of the
+ * stretch either side of x), so that y says nothing of which of those places it came from: coth(e - sin^-1(x^4)) in degrees
+ * is -1 to the last figure, and e^(x^5) is exactly 0 at -3.8. The answer itself may be the left-out end of the stretch.
+ */
+function isLevel(f: RealFunction, x: number, back: number, y: number, yRounding: number, width: number): boolean {
+  const aside = 1e-3 * width;
+  const places = Number.isNaN(back) ? [x - aside, x + aside] : [0.25, 0.5, 0.75].map((share) => x + share * (back - x));
+  const isStillY = (value: number): boolean => Math.abs(value - y) <= 16 * yRounding;
+  const atAnswer = f(back);
+  return places.every((place) => isStillY(f(place))) && (Number.isNaN(atAnswer) || isStillY(atAnswer));
+}
+
 /** Every formula found for this curve, tried at 20 places on its stretch. */
 function checkInverses(one: Case, asTyped: Expr, unit: AngleUnit, failures: Failure[], tally: Tally): void {
   const curve = unit === 'degrees' ? normaliseAngles(asTyped, unit) : asTyped;
@@ -64,9 +77,7 @@ function checkInverses(one: Case, asTyped: Expr, unit: AngleUnit, failures: Fail
       const isAtEdge = Number.isNaN(back) && [y - 8 * yRounding, y + 8 * yRounding].some((near) => Math.abs(g(near) - x) <= allowed + blur);
       // An answer that is only excused as rounding must still be one that f takes back to y.
       const isBlurred = Math.abs(back - x) <= allowed + blur && Math.abs(f(back) - y) <= 16 * yRounding;
-      // A curve that is level to the last figure, as e^(x^3) is at -9 where it is too small to hold: y says nothing of x.
-      const saysNothing = Number.isNaN(back) && blur === Infinity;
-      if (isAtEdge || isBlurred || saysNothing) {
+      if (isAtEdge || isBlurred || isLevel(f, x, back, y, yRounding, width)) {
         tally.blurredCount += 1;
         continue;
       }

@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { findFeatures } from '../../src/core/analyse.ts';
+import { simplify } from '../../src/core/differentiate.ts';
 import { compile } from '../../src/core/evaluate.ts';
 import { parseStatement } from '../../src/core/parse.ts';
+import { expandReferences } from '../../src/core/references.ts';
 import type { Expr } from '../../src/core/types.ts';
 import { KNOWN_FAULTS, oscillatesWithoutEnd, type KnownFault } from './known-faults.ts';
 
@@ -24,6 +26,14 @@ function hasSymptom(curve: Expr, symptom: KnownFault['symptom']): boolean {
       const f = compile(curve, 'x', {});
       return features.some((feature) => feature.kind === 'root' && Math.abs(f(feature.x)) > 1);
     }
+    case 'gap-filled-beside-a-constant': {
+      const atZero = (expr: Expr): number => {
+        const expansion = expandReferences(expr, { f: { kind: 'number', value: 3 } });
+        assert.ok(expansion.ok, 'f should go in');
+        return compile(expansion.expr, 'x', {})(0);
+      };
+      return Number.isNaN(atZero(curve)) && !Number.isNaN(atZero(simplify(curve)));
+    }
     default: {
       const unreachable: never = symptom;
       return unreachable;
@@ -31,8 +41,8 @@ function hasSymptom(curve: Expr, symptom: KnownFault['symptom']): boolean {
   }
 }
 
-test('there are 7 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
-  assert.equal(KNOWN_FAULTS.length, 7);
+test('there are 9 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
+  assert.equal(KNOWN_FAULTS.length, 9);
   for (const { typed, symptom } of KNOWN_FAULTS) {
     const result = parseStatement(typed);
     assert.ok(result.ok && result.statement.kind === 'cartesian', `${typed} should be understood`);

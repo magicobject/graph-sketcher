@@ -31,9 +31,8 @@ function panel(f: RealFunction, from: number, to: number): number {
 }
 
 /** Where the sampled curve changes sign, closed in on by halving. */
-function signChanges(f: RealFunction, from: number, to: number): readonly number[] {
+function signChanges(f: RealFunction, from: number, to: number, steps = 400): readonly number[] {
   const changes: number[] = [];
-  const steps = 400;
   for (let step = 0; step < steps; step += 1) {
     let low = from + ((to - from) * step) / steps;
     let high = from + ((to - from) * (step + 1)) / steps;
@@ -86,9 +85,13 @@ function adaptive(f: RealFunction, from: number, to: number, allowed: number): n
 }
 
 /** The areas above and below, or null where this simple method does not settle (a steep end, a narrow peak). */
-function separateAreas(f: RealFunction, from: number, to: number): Areas | null {
-  const edges = [from, ...signChanges(f, from, to), to];
-  if (edges.length > 40) return null;
+function separateAreas(f: RealFunction, from: number, to: number, finely = false): Areas | null {
+  // Finely: the range is first cut ever smaller towards both ends, where cos(log x) swings at a scale no even sampling
+  // sees, and sampled ten times as closely, for two changes of sign as near as those of g''(x^(1/7)) at -1/128 and 0.
+  const halvings = finely ? Array.from({ length: 40 }, (_, k) => (to - from) * 2 ** -(k + 1)) : [];
+  const cuts = [from, ...halvings.map((part) => from + part).reverse(), ...halvings.map((part) => to - part), to].filter((cut, place, all) => place === 0 || cut > (all[place - 1] ?? cut));
+  const edges = [from, ...cuts.slice(1).flatMap((cut, place) => [...signChanges(f, cuts[place] ?? from, cut, finely ? 4000 : 400), cut])];
+  if (edges.length > (finely ? 400 : 40)) return null;
   // The size of the whole area, roughly, to say how close is close.
   let roughSize = 0;
   for (let part = 1; part < edges.length; part += 1) roughSize += Math.abs(panel(f, edges[part - 1] ?? 0, edges[part] ?? 0));
@@ -173,7 +176,11 @@ test('property 6: areas add up and integral = above - below (400 of the 2,000)',
     // A curve that is nothing but rounding, as root(sin pi) is, gives a quadrature of its values nothing true to add up.
     const isAllRounding = [0.1, 0.3, 0.5, 0.7, 0.9].every((share) => couldBe(0, spreadAt(curve, 'x', a + (c - a) * share, one.parameters), 0));
     if (isAllRounding) continue;
-    const separate = separateAreas(f, Math.min(a, c), Math.max(a, c));
+    // A disagreement is believed only when a much finer look (which can also fail to settle) still disagrees.
+    const [low, high] = [Math.min(a, c), Math.max(a, c)];
+    const isAsGiven = (areas: Areas): boolean => (['above', 'below'] as const).every((part) => agrees(whole[part], areas[part], whole.totalArea, QUADRATURE_TOLERANCE));
+    const rough = separateAreas(f, low, high);
+    const separate = rough !== null && isAsGiven(rough) ? rough : separateAreas(f, low, high, true);
     if (separate === null) continue;
     comparedCount += 1;
     for (const part of ['above', 'below'] as const) {
@@ -187,20 +194,26 @@ test('property 6: areas add up and integral = above - below (400 of the 2,000)',
       fail('there is an area but no running total');
       continue;
     }
+    const isFine = separate !== rough;
     let expected = 0;
     let from = a;
     for (const { x, y } of totals) {
       if (x !== from) {
-        const step = separateAreas(f, Math.min(from, x), Math.max(from, x));
+        const step = separateAreas(f, Math.min(from, x), Math.max(from, x), isFine);
         if (step === null) break;
         expected += direction * (step.above - step.below);
         from = x;
       }
       totalsCount += 1;
-      if (!agrees(y, expected, whole.totalArea, QUADRATURE_TOLERANCE)) {
-        fail(`running total at ${x} is ${y}, by the separate quadrature ${expected}`);
-        break;
+      if (agrees(y, expected, whole.totalArea, QUADRATURE_TOLERANCE)) continue;
+      // Looked at again from the start, finely.
+      const again = x === a ? null : separateAreas(f, Math.min(a, x), Math.max(a, x), true);
+      if (again !== null && agrees(y, direction * (again.above - again.below), whole.totalArea, QUADRATURE_TOLERANCE)) {
+        expected = direction * (again.above - again.below);
+        continue;
       }
+      if (again !== null) fail(`running total at ${x} is ${y}, by the separate quadrature ${direction * (again.above - again.below)}`);
+      break;
     }
   }
   context.diagnostic(`added up ${addedCount}, against quadrature ${comparedCount}, running totals ${totalsCount}, whole range refused ${refusedCount}, limits backwards ${backwardsCount}`);

@@ -7,6 +7,7 @@ import { applySteps, movePoint } from '../../src/core/transform.ts';
 import type { Expr, RealFunction, TransformStep } from '../../src/core/types.ts';
 import { CASE_COUNT, corpus, type Case } from './generator.ts';
 import { randomFor, type Random } from './random.ts';
+import { KNOWN_FAULTS } from './known-faults.ts';
 import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, show, spreadAt, type Failure } from './support.ts';
 
 const TOLERANCE = 1e-9;
@@ -137,7 +138,11 @@ function compare(one: Case, original: Expr, returned: Expr, pairs: readonly Pair
     const spread = spreadAt(original, one.variable, point, one.parameters);
     // 1/f alone, where f is exactly 0 by hand and the tidied curve is 1 over something within rounding of 0.
     const isReciprocalOfRounding = !isRoundTrip && steps.every((step) => step.kind === 'reciprocal') && before(point) === 0 && Math.abs(got) >= RECIPROCAL_OF_ROUNDING;
-    const isRounding = isReciprocalOfRounding || (rightSize > 0 && isWithinRoundingOfShift(target, point, nudge, got)) || isMatch(stepped(point)) || [point - nudge, point + nudge].some((near) => isMatch(target(near)) || isMatch(stepped(near)))
+    // A step alone, at the very end of a curve: the changed curve, nudged, sometimes has no value there and sometimes
+    // the value expected, as cos^-1(u/u) does where tidying has rewritten u/u so that it can come to more than 1.
+    const changedSpread = !isRoundTrip && Number.isNaN(got) ? spreadAt(returned, one.variable, point, one.parameters) : null;
+    const isEndOfCurve = changedSpread !== null && changedSpread.sometimesMissing && Math.abs(changedSpread.lowest - expected) <= 1e-6 * Math.max(1, Math.abs(expected));
+    const isRounding = isEndOfCurve || isReciprocalOfRounding || (rightSize > 0 && isWithinRoundingOfShift(target, point, nudge, got)) || isMatch(stepped(point)) || [point - nudge, point + nudge].some((near) => isMatch(target(near)) || isMatch(stepped(near)))
       || (isRoundTrip && couldBe(got, spread, TOLERANCE))
       // A step alone: how far rounding moves what was written, carried through the same steps.
       || (!isRoundTrip && couldBe(expected, spreadAt(returned, one.variable, point, one.parameters), TOLERANCE));
@@ -225,7 +230,7 @@ test('property 8: a step, or three, followed by the opposite gives the original 
   }
   context.diagnostic(`checked ${checkedCount} expressions at ${judgedPoints} points, ${movedCount} points moved, ${singleCount} points after one step alone, ${excusedPoints} points excused as rounding, ${overflowedPoints} as too large to hold`);
   assert.ok(overflowedPoints <= MOST_OVERFLOWED, `${overflowedPoints} points put down to numbers too large to hold`);
-  assertOnlyKnownFaults(failures);
+  assertOnlyKnownFaults(failures, KNOWN_FAULTS);
   assert.ok(checkedCount >= 0.9 * CASE_COUNT, `only ${checkedCount} checked`);
   assert.ok(judgedPoints >= 18 * 0.9 * CASE_COUNT, `only ${judgedPoints} points judged`);
   assert.ok(movedCount >= 10 * CASE_COUNT, `only ${movedCount} points moved`);

@@ -23,10 +23,15 @@ function sizeNearby(f: RealFunction, x: number): number {
  * jumping, so f there must also be much nearer 0 than it is a little way off.
  */
 function faultInRoot(f: RealFunction, x: number): string | null {
-  const size = sizeNearby(f, x);
+  let size = sizeNearby(f, x);
   const value = f(x);
   // Within 1e-9 of x, the places a root can be to the accuracy a computer can hold.
-  const distance = 1e-9 * Math.max(1, Math.abs(x));
+  let distance = 1e-9 * Math.max(1, Math.abs(x));
+  // A piece of curve narrower than the distances above, as cosh^-1 of a fast quotient has beside -3 pi, is looked at closer.
+  if (size === 0) {
+    distance = 1e-12 * Math.max(1, Math.abs(x));
+    size = Math.max(0, ...[1, 10, 100].flatMap((times) => [f(x - times * distance), f(x + times * distance)]).filter((value) => !Number.isNaN(value)).map(Math.abs));
+  }
   const [left, right] = [f(x - distance), f(x + distance)];
   if (Number.isNaN(value)) {
     // The end of a curve, at a place no computer number hits exactly, as for a square root: just inside, it is nearly 0.
@@ -67,6 +72,24 @@ function turnsAt(f: RealFunction, x: number, nature: 'maximum' | 'minimum'): boo
   });
 }
 
+/**
+ * What rounding can move a value by. A share of 1e-12 is too much for a huge one: pi/x + 0.25/ln x + (x + 1000000)^3 is
+ * 1e18 and has a maximum at 1 - 2.9e-7, where f moves by less than 1e-12 of that.
+ */
+const slackAt = (value: number): number => 1e-12 + 16 * Number.EPSILON * Math.abs(value);
+
+/**
+ * Whether the doubles themselves show the turn: f at 1 and 2 doubles either side of x is strictly beyond the value at x.
+ * Needed where the curve turns within a few doubles, as sinh(cosec(tanh^-1 x - ...)) does 2.6e-15 short of 1.
+ */
+function turnsBetweenDoubles(f: RealFunction, x: number, nature: 'maximum' | 'minimum'): boolean {
+  const value = f(x);
+  // The spacing of doubles just below x, or twice it.
+  const spacing = Math.abs(x) * Number.EPSILON;
+  const rising = nature === 'maximum' ? -1 : 1;
+  return [-2, -1, 1, 2].every((count) => rising * (f(x + count * spacing) - value) > slackAt(value));
+}
+
 /** No step goes as far as 0, where there may be an asymptote, unless x is 0 but for rounding. */
 const farthestStep = (x: number): number => (Math.abs(x) > 1e-9 ? Math.abs(x) / 2 : Infinity);
 
@@ -77,21 +100,32 @@ const WIDEST_STEP = 1e-2;
  * Whether f either side is below a maximum, or above a minimum. A gentle curve moves less than rounding over a small
  * step, so the step is doubled until f differs from the height on both sides.
  */
-function isOfNature(f: RealFunction, x: number, value: number, firstStep: number, nature: 'maximum' | 'minimum'): boolean {
-  const slack = 1e-12 * Math.max(1, Math.abs(value));
+function isOfNature(f: RealFunction, x: number, value: number, firstStep: number, nature: 'maximum' | 'minimum', noise: number): boolean {
+  // A difference has to stand clear of what rounding can do here.
+  const slack = slackAt(value) + noise;
   const widest = Math.min(WIDEST_STEP * Math.max(1, Math.abs(x)), farthestStep(x));
-  let step = firstStep;
+  // Not wider than 1e-9 to begin with: the step the gradient passed at can itself cross an asymptote 3e-7 away.
+  let step = Math.min(firstStep, 1e-9 * Math.max(1, Math.abs(x)));
   const differs = (other: number): boolean => Math.abs(other - value) > slack;
   while (step * 2 <= widest && !(differs(f(x - step)) && differs(f(x + step)))) step *= 2;
   const isBeyond = (other: number): boolean => (nature === 'maximum' ? other > value + slack : other < value - slack);
   return !isBeyond(f(x - step)) && !isBeyond(f(x + step));
 }
 
-function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 'turning-point' }>): string | null {
+const WRONG_HEIGHT = 'is given height';
+
+/** Whether f moves at least as far from one double to the next, beside x, as it is from the height given. */
+function isWithinOneDouble(f: RealFunction, x: number, height: number): boolean {
+  const value = f(x);
+  const spacing = Math.abs(x) * Number.EPSILON;
+  return Math.max(Math.abs(f(x - spacing) - value), Math.abs(f(x + spacing) - value)) >= Math.abs(height - value);
+}
+
+function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 'turning-point' }>, noise = 0): string | null {
   const { x, y, nature } = point;
   const size = sizeNearby(f, x);
   const value = f(x);
-  if (!(Math.abs(y - value) <= 1e-6 * Math.max(1, Math.abs(value)))) return `is given height ${y}, but f is ${value}`;
+  if (!(Math.abs(y - value) <= 1e-6 * Math.max(1, Math.abs(value)))) return `${WRONG_HEIGHT} ${y}, but f is ${value}`;
   const gradients: number[] = [];
   // Near 0, shares of x large enough to work a gradient out with, since the steps as large as x are left out.
   const steps = [...GRADIENT_STEPS.flatMap((share) => [share * Math.max(1, Math.abs(x)), share * Math.abs(x)]), 1e-3 * Math.abs(x), 1e-4 * Math.abs(x)]
@@ -101,9 +135,9 @@ function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 't
     const gradient = (after - before) / (2 * step);
     gradients.push(gradient);
     if (!(Math.abs(gradient) <= 1e-4 * size)) continue;
-    return isOfNature(f, x, value, step, nature) ? null : `is called a ${nature} and is not one`;
+    return isOfNature(f, x, value, step, nature, noise) ? null : `is called a ${nature} and is not one`;
   }
-  if (turnsAt(f, x, nature)) return null;
+  if (turnsAt(f, x, nature) || turnsBetweenDoubles(f, x, nature)) return null;
   return `has gradient ${gradients.join(', then ')} over smaller and smaller steps, where f nearby is ${size}`;
 }
 
@@ -157,7 +191,15 @@ test('property 5: roots give f close to 0 and turning points have gradient close
           excusedCount += 1;
         }
       } else if (feature.kind === 'turning-point') {
-        fault = faultInTurningPoint(f, feature);
+        // How far rounding can move f here: coth x is 1 + 1.1e-8 at 9.5, and keeps eight figures of the 1.1e-8.
+        const { lowest, highest } = spreadAt(curve, 'x', feature.x, one.parameters);
+        fault = faultInTurningPoint(f, feature, highest > lowest ? highest - lowest : 0);
+        // The true height can be one that no double reaches: log(sin(tanh^-1 x)) has a maximum of 0 at 1.9e-15 short of
+        // -1, where one double to the next moves f by more than the 8e-5 that the nearest is out by.
+        if (fault !== null && fault.startsWith(WRONG_HEIGHT) && isWithinOneDouble(f, feature.x, feature.y)) {
+          fault = null;
+          excusedCount += 1;
+        }
         turningCount += 1;
       } else continue;
       judged += 1;
@@ -167,10 +209,10 @@ test('property 5: roots give f close to 0 and turning points have gradient close
     }
     if (judged > 0) checkedCount += 1;
   }
-  context.diagnostic(`checked ${checkedCount} expressions: ${rootCount} roots, ${turningCount} turning points, ${excusedCount} roots put down to rounding`);
+  context.diagnostic(`checked ${checkedCount} expressions: ${rootCount} roots, ${turningCount} turning points, ${excusedCount} features put down to rounding`);
   assertOnlyKnownFaults(failures, KNOWN_FAULTS);
   assert.ok(checkedCount >= 90, `only ${checkedCount} expressions had a root or turning point`);
   assert.ok(rootCount >= 130, `only ${rootCount} roots`);
   assert.ok(turningCount >= 90, `only ${turningCount} turning points`);
-  assert.ok(excusedCount <= 0.03 * rootCount, `${excusedCount} roots put down to rounding`);
+  assert.ok(excusedCount <= 0.03 * rootCount, `${excusedCount} features put down to rounding`);
 });
