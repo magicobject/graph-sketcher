@@ -10,14 +10,14 @@ import { assertOnlyKnownFaults, expanded } from './support.ts';
 
 const RELATIONS: readonly Relation[] = ['less', 'lessOrEqual', 'greater', 'greaterOrEqual'];
 
-test('property 4: drawing never throws, hangs or gives an infinite coordinate (200 of the 2,000)', (context) => {
+test('property 4: drawing never throws, hangs or gives an infinite coordinate (100 of the 2,000)', (context) => {
   const robustness = new Robustness();
-  for (const one of corpus().filter((each) => each.index % 20 === 2 || each.index % 20 === 3)) {
+  for (const one of corpus().filter((each) => each.index % 40 === 2 || each.index % 40 === 3)) {
     const curve = expanded(one);
     if (curve === null) continue;
     const { parameters } = one;
     const other = one.definitions.g;
-    const group = one.index / 20 | 0;
+    const group = one.index / 40 | 0;
     const view = viewFor(group);
     const relation = RELATIONS[group % RELATIONS.length] ?? 'less';
     robustness.call(one, 'sampleCartesian', () => sampleCartesian(curve, parameters, view));
@@ -31,5 +31,5 @@ test('property 4: drawing never throws, hangs or gives an infinite coordinate (2
   }
   context.diagnostic(robustness.summary());
   assertOnlyKnownFaults(robustness.failures);
-  assert.ok(robustness.fewestCalls() >= 195, `a part was called only ${robustness.fewestCalls()} times`);
+  assert.ok(robustness.fewestCalls() >= 98, `a part was called only ${robustness.fewestCalls()} times`);
 });

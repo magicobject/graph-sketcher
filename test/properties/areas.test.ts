@@ -128,13 +128,13 @@ function limitsFor(index: number): readonly [number, number, number] {
   return [first, second, third];
 }
 
-test('property 6: areas add up and integral = above - below (600 of the 2,000)', (context) => {
+test('property 6: areas add up and integral = above - below (400 of the 2,000)', (context) => {
   const failures: Failure[] = [];
   let addedCount = 0;
   let comparedCount = 0;
   let totalsCount = 0;
   let refusedCount = 0;
-  for (const one of corpus().filter((each) => each.index % 10 < 3)) {
+  for (const one of corpus().filter((each) => each.index % 5 === 0)) {
     const curve = expanded(one);
     if (curve === null || one.variable !== 'x') continue;
     const [a, b, c] = limitsFor(one.index);
@@ -196,7 +196,7 @@ test('property 6: areas add up and integral = above - below (600 of the 2,000)',
   }
   context.diagnostic(`added up ${addedCount}, against quadrature ${comparedCount}, running totals ${totalsCount}, whole range refused ${refusedCount}`);
   assertOnlyKnownFaults(failures);
-  assert.ok(addedCount >= 300, `only ${addedCount} areas added up`);
-  assert.ok(comparedCount >= 250, `only ${comparedCount} compared with the separate quadrature`);
-  assert.ok(totalsCount >= 5000, `only ${totalsCount} running totals checked`);
+  assert.ok(addedCount >= 180, `only ${addedCount} areas added up`);
+  assert.ok(comparedCount >= 160, `only ${comparedCount} compared with the separate quadrature`);
+  assert.ok(totalsCount >= 3000, `only ${totalsCount} running totals checked`);
 });

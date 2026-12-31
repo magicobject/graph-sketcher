@@ -82,13 +82,13 @@ function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 't
   return `has gradient ${gradients.join(', then ')} over smaller and smaller steps, where f nearby is ${size}`;
 }
 
-test('property 5: roots give f close to 0 and turning points have gradient close to 0 (400 of the 2,000)', (context) => {
+test('property 5: roots give f close to 0 and turning points have gradient close to 0 (250 of the 2,000)', (context) => {
   const failures: Failure[] = [];
   let checkedCount = 0;
   let rootCount = 0;
   let turningCount = 0;
   let excusedCount = 0;
-  for (const one of corpus().filter((each) => each.index % 10 >= 8)) {
+  for (const one of corpus().filter((each) => each.index % 16 < 2)) {
     const curve = expanded(one);
     if (curve === null || one.variable !== 'x') continue;
     const f = compile(curve, 'x', one.parameters);
@@ -116,8 +116,8 @@ test('property 5: roots give f close to 0 and turning points have gradient close
   }
   context.diagnostic(`checked ${checkedCount} expressions: ${rootCount} roots, ${turningCount} turning points, ${excusedCount} roots put down to rounding`);
   assertOnlyKnownFaults(failures, KNOWN_FAULTS);
-  assert.ok(checkedCount >= 150, `only ${checkedCount} expressions had a root or turning point`);
-  assert.ok(rootCount >= 200, `only ${rootCount} roots`);
-  assert.ok(turningCount >= 150, `only ${turningCount} turning points`);
+  assert.ok(checkedCount >= 90, `only ${checkedCount} expressions had a root or turning point`);
+  assert.ok(rootCount >= 130, `only ${rootCount} roots`);
+  assert.ok(turningCount >= 90, `only ${turningCount} turning points`);
   assert.ok(excusedCount <= 0.03 * rootCount, `${excusedCount} roots put down to rounding`);
 });

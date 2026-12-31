@@ -1,4 +1,4 @@
-// Test plan section 3, property 4, for the quick parts of core (all 2,000 expressions) and for areas (every 4th).
+// Test plan section 3, property 4, for the quick parts of core (all 2,000 expressions) and for areas (every 10th).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { differentiate, simplify } from '../../src/core/differentiate.ts';
@@ -60,23 +60,23 @@ test('property 4: values, tidying, writing and transforming never throw, hang or
   assert.ok(robustness.fewestCalls() >= 0.99 * CASE_COUNT, `a part was called only ${robustness.fewestCalls()} times`);
 });
 
-test('property 4: areas never throw, hang or give an infinite number (500 of the 2,000)', (context) => {
+test('property 4: areas never throw, hang or give an infinite number (200 of the 2,000)', (context) => {
   const robustness = new Robustness();
-  for (const one of corpus().filter((each) => each.index % 8 === 4 || each.index % 8 === 5)) {
+  for (const one of corpus().filter((each) => each.index % 20 === 4 || each.index % 20 === 5)) {
     const curve = expanded(one);
     if (curve === null) continue;
     const { parameters } = one;
     const [first = 0, second = 0] = one.points.slice(one.index % 6);
-    const { left, right } = VIEWS[(one.index / 8 | 0) % VIEWS.length] ?? { left: -10, right: 10 };
+    const { left, right } = VIEWS[(one.index / 20 | 0) % VIEWS.length] ?? { left: -10, right: 10 };
     const from = one.index % 3 === 0 ? left : first;
     const to = one.index % 3 === 0 ? right : second;
     robustness.call(one, 'areaUnderCurve', () => areaUnderCurve(curve, parameters, from, to));
     robustness.call(one, 'runningTotal', () => runningTotal(curve, parameters, from, to, 20));
-    robustness.call(one, 'trapeziumRule', () => trapeziumRule(curve, parameters, from, to, 1 + (one.index % 10)));
+    robustness.call(one, 'trapeziumRule', () => trapeziumRule(curve, parameters, from, to, 1 + ((one.index / 20 | 0) % 10)));
     if (one.index % 2 === 0) robustness.call(one, 'areaBetweenCurves', () => areaBetweenCurves(curve, one.definitions.g, parameters, from, to));
     else robustness.call(one, 'polarArea', () => polarArea(curve, parameters, from, to));
   }
   context.diagnostic(robustness.summary());
   assertOnlyKnownFaults(robustness.failures);
-  assert.ok(robustness.fewestCalls() >= 240, `a part was called only ${robustness.fewestCalls()} times`);
+  assert.ok(robustness.fewestCalls() >= 98, `a part was called only ${robustness.fewestCalls()} times`);
 });

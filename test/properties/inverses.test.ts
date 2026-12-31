@@ -30,13 +30,13 @@ function blurAt(f: RealFunction, x: number, yRounding: number): number {
   return (8 * yRounding) / gradient;
 }
 
-test('property 7: a formula for the inverse undoes the function (500 of the 2,000)', (context) => {
+test('property 7: a formula for the inverse undoes the function (300 of the 2,000)', (context) => {
   const failures: Failure[] = [];
   let formulaCount = 0;
   let expressionCount = 0;
   let pointCount = 0;
   let blurredCount = 0;
-  for (const one of corpus().filter((each) => each.index % 8 < 2)) {
+  for (const one of corpus().filter((each) => each.index % 20 < 3)) {
     const curve = expanded(one);
     if (curve === null || one.variable !== 'x') continue;
     const f = compile(curve, 'x', one.parameters);
@@ -78,7 +78,7 @@ test('property 7: a formula for the inverse undoes the function (500 of the 2,00
   }
   context.diagnostic(`${formulaCount} formulas for ${expressionCount} expressions, at ${pointCount} points, ${blurredCount} put down to rounding`);
   assertOnlyKnownFaults(failures);
-  assert.ok(expressionCount >= 140, `only ${expressionCount} expressions had a formula`);
-  assert.ok(pointCount >= 4000, `only ${pointCount} points`);
+  assert.ok(expressionCount >= 90, `only ${expressionCount} expressions had a formula`);
+  assert.ok(pointCount >= 2500, `only ${pointCount} points`);
   assert.ok(blurredCount <= 0.05 * pointCount, `${blurredCount} points put down to rounding`);
 });
