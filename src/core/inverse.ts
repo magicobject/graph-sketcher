@@ -65,7 +65,7 @@ export function oneToOnePieces(expr: Expr, parameters: ParameterValues, range: I
     if (group !== null && !group.some((earlier) => sharesValue(earlier, stretch))) group.push(stretch);
     else groups.push((group = [stretch]));
   }
-  const hasValueAt = (x: number): boolean => !Number.isNaN(analysis.curve.valueAt(x));
+  const { hasValueAt } = analysis;
   const pieces = groups.map((members) => {
     const from = members[0]?.from ?? NaN;
     const to = members.at(-1)?.to ?? NaN;

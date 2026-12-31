@@ -214,6 +214,11 @@ const LOST_ANGLE = 1;
 const SOMEWHERE_ON_WAVE: Reading = { value: 0, error: 1, gap: null };
 /** The other functions of an angle have breaks, so they could be anything. */
 const HAS_REPEATED_BREAKS: ReadonlySet<FunctionName> = new Set<FunctionName>(['tan', 'sec', 'cosec', 'cot']);
+/** Like 1/u, these grow without limit as u comes to 0. tan and the like do so too, but evaluate.ts gives them no value there. */
+const GROWS_AT_ZERO: ReadonlySet<FunctionName> = new Set<FunctionName>(['coth', 'cosech', 'acosech', 'asech']);
+
+/** An input that is out by less than this is not a 0 that rounding hides, but too small to hold, as e^x is far to the left. */
+const LEAST_ROUNDING = 1e-300;
 
 function callReader(name: FunctionName, argument: Reader): Reader {
   const apply = compileInXAndY({ kind: 'call', name, argument: FIRST }, {});
@@ -226,6 +231,7 @@ function callReader(name: FunctionName, argument: Reader): Reader {
       if (name === 'sin' || name === 'cos') return SOMEWHERE_ON_WAVE;
       if (HAS_REPEATED_BREAKS.has(name)) return UNCERTAIN;
     }
+    if (GROWS_AT_ZERO.has(name) && inside.error > LEAST_ROUNDING && Math.abs(inside.value) <= inside.error) return UNCERTAIN;
     const isStillTooLarge = isTooLarge(inside) && GROWS_WITHOUT_LIMIT.has(name);
     return isStillTooLarge || isPastLargest(name, inside.value) ? TOO_LARGE : throughStep(step, inside, isClosed, isTrueZero);
   };
