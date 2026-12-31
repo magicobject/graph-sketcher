@@ -291,9 +291,10 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
   let wheelRest: ReturnType<typeof setTimeout> | null = null;
   watchWheel(picture, (at, factor) => {
     if (latest === null) return;
-    const to = mappingOf(latest.view);
+    const { view } = model.snapshot();
+    const to = mappingOf(view);
     closePopup();
-    setWindow(zoomAbout(latest.view, factor, { x: to.plotX(at.x), y: to.plotY(at.y) }), `wheel-${gestureCount}`);
+    setWindow(zoomAbout(view, factor, { x: to.plotX(at.x), y: to.plotY(at.y) }), `wheel-${gestureCount}`);
     if (wheelRest !== null) clearTimeout(wheelRest);
     wheelRest = setTimeout(() => {
       gestureCount += 1;
@@ -310,14 +311,15 @@ export function createGraphView(session: Session, model: Model, redraw: () => vo
 
   function zoom(factor: number): void {
     if (latest === null) return;
-    const { view } = latest;
+    // The view as it is now: presses come faster than the screen is redrawn, and each must count.
+    const { view } = model.snapshot();
     setWindow(zoomAbout(view, factor, { x: (view.left + view.right) / 2, y: (view.bottom + view.top) / 2 }), `zoom-${(gestureCount += 1)}`);
   }
 
   root.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') return closePopup();
     if (event.target !== root || latest === null || event.ctrlKey || event.metaKey || event.altKey) return;
-    const { view } = latest;
+    const { view } = model.snapshot();
     const across = view.widthPx * KEY_PAN_SHARE;
     const down = view.heightPx * KEY_PAN_SHARE;
     const moves: Readonly<Record<string, readonly [number, number]>> = { ArrowLeft: [across, 0], ArrowRight: [-across, 0], ArrowUp: [0, down], ArrowDown: [0, -down] };
