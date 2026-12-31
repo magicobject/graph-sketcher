@@ -92,7 +92,7 @@ Offered when the reading is correct but probably not what was wanted. `reads` is
 | Function without a bracket whose argument has no letter, then straight away another function | `ln 2sin x` | `ln(2sin x)` |
 | `asin`, `acos`, `atan` and their `h` forms, with a slider in the bracket | `asin(bx + c)` | `a sin(bx + c)` |
 | `sqrt` or `√` without a bracket on a number, side by side with a letter | `sqrt 2x` | `sqrt(2x)` |
-| `x`, `y`, `t`, `r`, `θ` or a closing round bracket, then a whole number from 2 to 99 with no space or sign between, and not itself in a power | `x2 + 3`, `3x2`, `(x + 1)2` | `x^2`, `3x^2`, `(x + 1)^2` |
+| `x`, `y`, `t`, `r`, `θ` or the closing round bracket of a bracket with a letter in it, then a whole number from 2 to 99 with no space or sign between, and not itself in a power | `x2 + 3`, `3x2`, `(x + 1)2` | `x^2`, `3x^2`, `(x + 1)^2` |
 
 Nothing is offered for anything else. At most one per pattern, left to right.
 
