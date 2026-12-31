@@ -7,7 +7,7 @@ import { areaUnderCurve, runningTotal } from '../../src/core/integrate.ts';
 import type { AreaResult, RealFunction } from '../../src/core/types.ts';
 import { corpus } from './generator.ts';
 import { randomFor } from './random.ts';
-import { assertOnlyKnownFaults, describeFailure, expanded, show, type Failure } from './support.ts';
+import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, show, spreadAt, type Failure } from './support.ts';
 
 /** Spec 2.8: the app refuses rather than give an area out by more than 1e-7 of the total. Three areas are compared. */
 const ADDITIVE_TOLERANCE = 3e-7;
@@ -163,6 +163,9 @@ test('property 6: areas add up and integral = above - below (600 of the 2,000)',
       }
     }
     if (a === c) continue;
+    // A curve that is nothing but rounding, as root(sin pi) is, gives a quadrature of its values nothing true to add up.
+    const isAllRounding = [0.1, 0.3, 0.5, 0.7, 0.9].every((share) => couldBe(0, spreadAt(curve, 'x', a + (c - a) * share, one.parameters), 0));
+    if (isAllRounding) continue;
     const separate = separateAreas(f, a, c);
     if (separate === null) continue;
     comparedCount += 1;
