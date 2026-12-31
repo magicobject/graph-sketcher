@@ -158,7 +158,7 @@ button {
 }
 
 button.primary, button[aria-pressed="true"], button[aria-checked="true"] { color: var(--white); background: var(--navy); border-color: var(--navy); }
-button:disabled { cursor: default; border-style: dashed; color: var(--soft); background: var(--paper); }
+button:disabled { cursor: default; border-color: var(--line); color: var(--soft); background: var(--paper); }
 
 /* Inputs */
 
