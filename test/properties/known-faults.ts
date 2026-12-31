@@ -8,8 +8,8 @@ export interface KnownFault {
   readonly input: string;
   /** A line a student could type that does it. */
   readonly typed: string;
-  /** What known-faults.test.ts looks for: a feature with no height, or a minimum where the curve has no value. */
-  readonly symptom: 'feature-with-no-height' | 'minimum-at-a-hole';
+  /** What known-faults.test.ts looks for: a feature with no height, a minimum where the curve has no value, or a root where f is far from 0. */
+  readonly symptom: 'feature-with-no-height' | 'minimum-at-a-hole' | 'root-that-is-not-zero';
   readonly reason: string;
 }
 
@@ -48,6 +48,13 @@ export const KNOWN_FAULTS: readonly KnownFault[] = [
     typed: 'sech(cosech^-1(sin(ln x)))',
     symptom: 'minimum-at-a-hole',
     reason: `${AT_A_HOLE} The simplest form of the one above: sin(ln x) is 0 at x = e^(-12 pi), where a minimum is reported.`,
+  },
+  {
+    input: 'cot(log(3, cosech(multiply(subtract(6, x), multiply(1, 1)))))',
+    typed: 'cot(ln(6 - x))',
+    symptom: 'root-that-is-not-zero',
+    reason: 'A root is reported where the curve jumps from one end of the graph to the other. At x = 5.999999999999998, 6 - x is '
+      + '2 to the -49, its logarithm is -10.81 pi and f is 1.48. PROPERTY_SEED=5, case 1617, has the same with f = -25.7.',
   },
 ];
 

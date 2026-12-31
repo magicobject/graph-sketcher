@@ -20,6 +20,10 @@ function hasSymptom(curve: Expr, symptom: KnownFault['symptom']): boolean {
       const f = compile(curve, 'x', {});
       return features.some((feature) => feature.kind === 'turning-point' && feature.nature === 'minimum' && f(feature.x) < HOLE_HEIGHT);
     }
+    case 'root-that-is-not-zero': {
+      const f = compile(curve, 'x', {});
+      return features.some((feature) => feature.kind === 'root' && Math.abs(f(feature.x)) > 1);
+    }
     default: {
       const unreachable: never = symptom;
       return unreachable;
@@ -27,8 +31,8 @@ function hasSymptom(curve: Expr, symptom: KnownFault['symptom']): boolean {
   }
 }
 
-test('there are 5 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
-  assert.equal(KNOWN_FAULTS.length, 5);
+test('there are 6 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
+  assert.equal(KNOWN_FAULTS.length, 6);
   for (const { typed, symptom } of KNOWN_FAULTS) {
     const result = parseStatement(typed);
     assert.ok(result.ok && result.statement.kind === 'cartesian', `${typed} should be understood`);
