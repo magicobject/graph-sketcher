@@ -124,6 +124,35 @@ const CASES: readonly (readonly [string, readonly string[], string])[] = [
   ['y=log_(3)(_^)', ['delete'], 'y=_^'],
   ['x^2 for _^', ['delete'], 'x^2_^'],
   ['x^2for_^', ['delete'], 'x^2_^'],
+  // A power after a power: what already has one is bracketed, or it would be the power that was raised.
+  ['', ['e to the power of', 'x', 'close bracket', 'x squared'], '(e^(x))^2_^'],
+  ['', ['x', 'to the power of', '3', 'x squared'], '(x^3)^2_^'],
+  ['x^-1_^', ['x squared'], '(x^-1)^2_^'],
+  ['x^2_^', ['x squared'], '(x^2)^2_^'],
+  ['x\u00b2_^', ['x squared'], '(x\u00b2)^2_^'],
+  ['2^x^3_^', ['to the power of'], '(2^x^3)^_^'],
+  ['sin(x)^2_^', ['x squared'], '(sin(x)^2)^2_^'],
+  ['x^(2)_^+1', ['x squared'], '(x^(2))^2_^+1'],
+  ['y=3x^2 _^for x>1', ['x squared'], 'y=3(x^2)^2_^ for x>1'],
+  // A bracket typed by hand round a modulus: the key's brackets inside it are still stepped over.
+  ['', ['1', 'divide', 'open bracket', 'modulus of x', 'sine', 'x', 'close bracket', 'modulus of x', 'plus', '1', 'close bracket'], '1/(|sin(x)|+1)_^'],
+  ['(|sin(x_^)|', ['close bracket'], '(|sin(x)_^|'],
+  // A power straight after a trig name goes on the name.
+  ['', ['sine', 'x squared', 'x'], 'sin^2(x_^)'],
+  ['', ['hyperbolic cosine', 'x squared'], 'cosh^2(_^)'],
+  ['', ['tangent', 'to the power of'], 'tan^_^()'],
+  ['', ['sine', 'to the power of', '3', 'x'], 'sin^3(x_^)'],
+  ['', ['sine', 'to the power of', '3', 'right', 'x'], 'sin^3(x_^)'],
+  ['', ['sine', 'to the power of', 'delete'], 'sin(_^)'],
+  ['sin_^(x)', ['x squared'], 'sin^2_^(x)'],
+  ['sin_^ x', ['x squared'], 'sin^2_^ x'],
+  ['y=a sin_^', ['x squared'], 'y=a sin^2_^'],
+  ['', ['inverse sine', 'x squared'], 'sin^-1(x^2_^)'],
+  ['sin^2(_^)', ['x squared'], 'sin^2(x^2_^)'],
+  ['', ['natural log', 'x squared'], 'ln(x^2_^)'],
+  // A closing bar that was deleted can be put back.
+  ['|x_^', ['modulus of x'], '|x|_^'],
+  ['', ['modulus of x', 'x', 'right', 'delete', 'modulus of x'], '|x|_^'],
 ];
 for (const [before, names, after] of CASES) {
   test(`keypad: ${names.join(', ')} on "${before}" gives "${after}"`, () => assert.equal(press(before, ...names), after));
@@ -189,7 +218,7 @@ const BRACKETED: Readonly<Record<string, string>> = {
   'sec^-1 x + cosec^-1 x + cot^-1 x': 'sec^-1(x) + cosec^-1(x) + cot^-1(x)', 'sinh^-1 x + cosh^-1 x + tanh^-1 x': 'sinh^-1(x) + cosh^-1(x) + tanh^-1(x)',
   'sech^-1 x + cosech^-1 x + coth^-1 x': 'sech^-1(x) + cosech^-1(x) + coth^-1(x)', 'r = sqrt(cos 2\u03b8)': 'r = sqrt(cos(2\u03b8))', 'ln|x|': 'ln(|x|)', 'ln x': 'ln(x)', 'log x': 'log(x)', 'log_2 x': 'log_2(x)', 'log_a x': 'log_(a)(x)',
   '\u221ax': '\u221a(x)', '\u221bx': '\u221b(x)', '\u221a-x': '\u221a(-x)', 'sin^2 x': 'sin(x)^2', 'sin^-2 x': 'sin(x)^-2', 'sin 2x + 1': 'sin(2x) + 1', 'sin x(x + 1)': 'sin(x)(x + 1)',
-  'sin 2(x + 30)': 'sin(2(x + 30))', 'sin x/2': 'sin(x)/2', 'ln sin x': 'ln(sin(x))', 'ln 1/x': 'ln(1)/x', 'ln 2sin x': 'ln(2)sin(x)', 'sqrt 2x': '\u221a(2)x',
+  'sin 2(x + 30)': 'sin(2(x + 30))', '2^3^x': '2^(3^x)', 'sin x/2': 'sin(x)/2', 'ln sin x': 'ln(sin(x))', 'ln 1/x': 'ln(1)/x', 'ln 2sin x': 'ln(2)sin(x)', 'sqrt 2x': '\u221a(2)x',
 };
 
 /** The other spellings the parser takes, written the way the keys write them. */
@@ -262,6 +291,9 @@ const meaningOf = (line: string): unknown => {
   return read.ok ? read.statement : null;
 };
 
+/** A value in the lines above that already has a power: a power key must take all of it. */
+const POWERED = /(2\^3\^x|2\^3|x\^-?\d|e\^x)$/;
+
 /** The thing before the cursor that a power would go on: a number, a letter, or a bracket with its function. */
 const BASE = /(\d*\.?\d+|(?:sin|cos|ln|log_2|f'?|\u221a)?\((?:[^()]|\([^()]*\))*\)|\|[^|]*\||[a-z\u03b8])$/;
 
@@ -300,6 +332,16 @@ test('every key that builds something, at every place and on every selection, me
             // A space keeps a letter before the name from joining it, as the key does.
             plain = `${before}(${call})${after}`;
           }
+          const named = edit.kind === 'power' && selected === '' ? /(sin|cos) ?$/.exec(before) : null;
+          if (named !== null) {
+            const argument = /^\s*(?:\((x|\u03b8)\)|(x))/.exec(after);
+            // Only where the whole of what the sine is of is plain to see.
+            if (edit.kind !== 'power' || argument === null) continue;
+            if (edit.exponent === '') state = pressKey(state, editOf('7'));
+            const meant = meaningOf(`${before.slice(0, named.index)}(${named[1] ?? ''}(${argument[1] ?? argument[2] ?? ''}))^${edit.exponent || '7'}${after.slice(argument[0].length)}`);
+            if (JSON.stringify(meaningOf(state.text)) !== JSON.stringify(meant)) wrong.push(`${key.name} on ${before}[]${after} gives ${state.text}`);
+            continue;
+          }
           if (edit.kind === 'power') {
             let exponent: string = edit.exponent;
             if (exponent === '') {
@@ -307,8 +349,10 @@ test('every key that builds something, at every place and on every selection, me
               state = pressKey(state, editOf('7'));
               exponent = '7';
             }
-            const base = inside === '' && isAfterValue && selected === '' ? BASE.exec(value)?.[0] : undefined;
-            if (base !== undefined) plain = `${value.slice(0, -base.length)}(${base}^${exponent})${after}`;
+            // Where a power follows the cursor, the key works on the last thing only, as it would between the two.
+            const powered = selected === '' && !/^\s*\^/.test(after) ? POWERED.exec(value)?.[0] : undefined;
+            const base = inside === '' && isAfterValue && selected === '' ? powered ?? BASE.exec(value)?.[0] : undefined;
+            if (base !== undefined) plain = `${value.slice(0, -base.length)}((${base})^${exponent})${after}`;
             else plain = `${before}((${inside || 'x'})^${exponent})${after}`;
           }
           if (edit.kind === 'prime') continue;
@@ -323,4 +367,120 @@ test('every key that builds something, at every place and on every selection, me
   }
   assert.ok(tried > 10_000);
   assert.deepEqual(wrong.slice(0, 25), [], `${wrong.length} of ${tried} presses`);
+});
+
+// ---------- Whole expressions, typed key by key ----------
+
+/** The same numbers every run, from a fixed seed (mulberry32). */
+function randomFrom(seed: number): (below: number) => number {
+  let state = seed;
+  return (below) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296) * below);
+  };
+}
+
+/** The keys a student would press, and the same thing written with every bracket, so that it can mean only one thing. */
+interface Typed { readonly keys: readonly string[]; readonly meaning: string }
+
+function typedExpression(random: (below: number) => number): Typed {
+  const pick = <Item>(items: readonly Item[]): Item => {
+    const item = items[random(items.length)];
+    assert.ok(item !== undefined);
+    return item;
+  };
+  const leaf = (): Typed => pick<Typed>([
+    { keys: ['x'], meaning: 'x' }, { keys: ['2'], meaning: '2' }, { keys: ['3'], meaning: '3' }, { keys: ['1', '2'], meaning: '12' },
+    { keys: ['a'], meaning: 'a' }, { keys: ['pi'], meaning: '\u03c0' }, { keys: ['e'], meaning: 'e' },
+  ]);
+  const call = (opening: readonly string[], closing: string, name: (inside: string) => string, depth: number): Typed => {
+    const inside = sum(depth);
+    return { keys: [...opening, ...inside.keys, closing], meaning: name(inside.meaning) };
+  };
+  /** Something that needs no brackets: a letter or number, a function, a modulus or a bracketed sum. */
+  const atom = (depth: number): Typed => {
+    if (depth <= 0) return leaf();
+    const below = depth - 1;
+    switch (random(10)) {
+      case 0: return call(['open bracket'], 'close bracket', (inside) => `(${inside})`, below);
+      case 1: {
+        const [name, written] = pick([['sine', 'sin'], ['cosine', 'cos'], ['tangent', 'tan'], ['natural log', 'ln'], ['square root', '\u221a'], ['log to base 10', 'log'], ['f of', 'f']] as const);
+        return call([name], 'close bracket', (inside) => `${written}(${inside})`, below);
+      }
+      case 2: return call(['modulus of x'], 'modulus of x', (inside) => `|(${inside})|`, below);
+      case 3: return call(['e to the power of'], 'close bracket', (inside) => `(e^(${inside}))`, below);
+      case 4: {
+        // sin squared x, as it is written: the power straight after the name.
+        const [name, written] = pick([['sine', 'sin'], ['cosine', 'cos'], ['hyperbolic sine', 'sinh']] as const);
+        return call([name, 'x squared'], 'close bracket', (inside) => `((${written}(${inside}))^2)`, below);
+      }
+      case 5: return call(['log to base 2'], 'close bracket', (inside) => `log_2(${inside})`, below);
+      default: return leaf();
+    }
+  };
+  /** An atom with no power, one, or two on top of each other. */
+  const factor = (depth: number): Typed => {
+    let made = atom(depth);
+    for (let powers = [0, 0, 0, 1, 1, 2][random(6)] ?? 0; powers > 0; powers -= 1) {
+      const base = made;
+      const exponent = pick([leaf().meaning === 'a' ? { keys: ['a'], meaning: 'a' } : { keys: ['3'], meaning: '3' }, { keys: ['x'], meaning: 'x' }]);
+      made = random(2) === 0
+        ? { keys: [...base.keys, 'x squared'], meaning: `((${base.meaning})^2)` }
+        : depth > 0 && random(3) === 0
+          ? call([...base.keys, 'to the power of', 'open bracket'], 'close bracket', (inside) => `((${base.meaning})^(${inside}))`, depth - 1)
+          : { keys: [...base.keys, 'to the power of', ...exponent.keys], meaning: `((${base.meaning})^${exponent.meaning})` };
+    }
+    return made;
+  };
+  const product = (depth: number): Typed => {
+    let made = factor(depth);
+    while (random(3) === 0) {
+      const next = factor(depth - 1);
+      // Side by side, as in 2x: only where a figure is followed by something that does not begin with one.
+      const canJoin = /^\d$/.test(made.keys.at(-1) ?? '') && !/^\d$/.test(next.keys[0] ?? '');
+      const sign = canJoin && random(2) === 0 ? null : pick(['times', 'divide'] as const);
+      made = { keys: [...made.keys, ...(sign === null ? [] : [sign]), ...next.keys], meaning: `(${made.meaning}${sign === 'divide' ? '/' : '\u00d7'}${next.meaning})` };
+    }
+    return made;
+  };
+  const sum = (depth: number): Typed => {
+    let made = product(depth);
+    while (depth >= 0 && random(4) === 0) {
+      const next = product(depth - 1);
+      const [name, sign] = random(2) === 0 ? ['plus', '+'] : ['minus', '-'];
+      made = { keys: [...made.keys, name ?? '', ...next.keys], meaning: `(${made.meaning}${sign}${next.meaning})` };
+    }
+    return made;
+  };
+  return sum(3);
+}
+
+test('thousands of expressions, typed key by key as a student would, mean what was meant', () => {
+  const random = randomFrom(20261231);
+  const edits = new Map<string, KeyEdit>(ALL_KEYS.flatMap((key) => (key.does.kind === 'command' ? [] : [[key.name, key.does] as const])));
+  const wrong: string[] = [];
+  let checked = 0;
+  let keysPressed = 0;
+  while (checked < 4000) {
+    const { keys, meaning } = typedExpression(random);
+    const meant = parseStatement(meaning);
+    // Longer than the box takes, or too deep for the parser: nobody types it.
+    if (!meant.ok) continue;
+    checked += 1;
+    keysPressed += keys.length;
+    let state = stateOf('');
+    for (const name of keys) {
+      const edit = edits.get(name);
+      assert.ok(edit !== undefined, `no key called ${name}`);
+      state = pressKey(state, edit);
+    }
+    const read = parseStatement(state.text);
+    if (read.ok && state.start === state.text.length && JSON.stringify(read.statement) === JSON.stringify(meant.statement)) continue;
+    wrong.push(`${keys.join(' ')} gives ${markedOf(state)}, not ${meaning}`);
+  }
+  assert.ok(keysPressed > 40_000, `only ${keysPressed} keys`);
+  wrong.sort((a, b) => a.length - b.length);
+  assert.deepEqual(wrong.slice(0, 8), [], `${wrong.length} of ${checked} expressions`);
 });

@@ -15,7 +15,7 @@ button.swap-keyboard { flex: none; padding: 0 0.5rem; color: var(--navy); }
 /* ---------- The keys ---------- */
 
 /* A column is never narrower than what is written on its keys, so large text scrolls the keys and never shrinks them. */
-.keypad { display: grid; grid-template-columns: repeat(var(--columns, 7), minmax(max-content, 1fr)); grid-auto-rows: minmax(46px, auto); gap: 4px; padding-block: 2px; overflow-x: auto; overscroll-behavior: contain; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.keypad { display: grid; grid-template-columns: repeat(var(--columns, 7), minmax(max-content, 1fr)); grid-auto-rows: minmax(46px, auto); gap: 4px; padding-block: 2px; overflow-x: auto; overscroll-behavior-x: contain; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 /* Large text grows the writing on the keys only as far as every column still fits across the screen. */
 .keypad button.key { min-width: 40px; min-height: 44px; padding: 0 1px; font-size: min(1.25rem, 6.4vw); line-height: 1.1; white-space: nowrap; background: var(--dim); border-color: var(--soft); touch-action: manipulation; }
 .keypad button.key-long { font-size: min(0.875rem, 4.4vw); }
@@ -67,6 +67,11 @@ button.peek-box { display: flex; align-items: center; gap: 0.625rem; width: 100%
   .app.choosing-level[data-layout="sheet"] .curves { display: none; }
 }
 
+/* While typing nothing is scrolled to under the last thing, so no room is kept for that. */
+.app:not([data-typing="no"]) .panel::after { content: none !important; }
+/* Large text leaves the seven columns of keys their width. */
+.app[data-layout="page"]:not([data-typing="no"]) .panel { padding-inline: min(0.25rem, 8px); }
+
 /* While typing, the strip of graph is left to the graph, with Undo and the Menu. */
 .app[data-layout="sheet"]:not([data-typing="no"]) .graph-buttons.bottom-right { display: none; }
 
@@ -80,6 +85,8 @@ button.peek-box { display: flex; align-items: center; gap: 0.625rem; width: 100%
 .app[data-layout="side"] .panel { flex: none; width: calc(320px + env(safe-area-inset-left, 0px)); padding: 0.625rem 0.75rem calc(0.625rem + env(safe-area-inset-bottom, 0px)) max(0.75rem, env(safe-area-inset-left, 0px)); gap: 0.625rem; overflow-y: auto; overscroll-behavior: contain; border-top: 0; border-right: 1px solid var(--line); }
 .app[data-layout="side"] .graph-area { order: 0; flex: 1; height: auto; min-width: 0; min-height: 0; }
 .app[data-layout="side"] .examples button { padding-inline: 0.125rem; }
+/* Two columns, so that the whole Menu fits the little height there is. */
+.app[data-layout="side"] .menu-list:not([hidden]) { display: grid; grid-template-columns: auto auto; }
 
 /* ---------- Typing: the box and the keys, and as much graph as is left ---------- */
 
@@ -98,15 +105,19 @@ button.peek-box { display: flex; align-items: center; gap: 0.625rem; width: 100%
 }
 /* The keys leave little height on a phone on its side, so the message is kept small. */
 .app[data-layout="side"]:not([data-typing="no"]) .problem { padding: 0.25rem 0.5rem; font-size: 0.875rem; line-height: 1.3; }
+/* An offer is kept close, so that the whole of its button shows above the keys. */
+.app[data-layout="side"]:not([data-typing="no"]) .suggestion { gap: 0 0.5rem; padding: 0.125rem 0.5rem; font-size: 0.875rem; line-height: 1.3; }
 .app[data-layout="side"]:not([data-typing="no"]) .keypad { grid-auto-rows: minmax(44px, auto); gap: 2px; }
 /* The parts under the box are laid out as before, except while typing on a screen with the height for one line more. */
 .under-box { display: contents; }
 .as-read { display: none; }
-@media (min-height: 600px) {
+@media (min-height: 680px) {
   /* Its room is kept whatever is in it, so that the box and the keys do not move. */
-  .app:not([data-typing="no"]) .under-box { display: block; flex: none; height: 5rem; overflow-y: auto; }
-  .app:not([data-typing="no"]) .as-read:not([hidden]) { display: flex; align-items: center; justify-content: center; height: 100%; padding-inline: 0.5rem; overflow: hidden; font-size: 1.25rem; white-space: nowrap; }
-  .app:not([data-typing="no"]) .problem { padding: 0.25rem 0.5rem; font-size: 0.875rem; line-height: 1.3; }
+  .app:not([data-typing="no"], [data-layout="wide"]) .under-box { display: block; flex: none; height: 5rem; overflow-y: auto; }
+  .app:not([data-typing="no"], [data-layout="wide"]) .as-read:not([hidden]) { display: flex; align-items: center; justify-content: center; height: 100%; padding-inline: 0.5rem; overflow: hidden; font-size: 1.25rem; white-space: nowrap; }
+  .app:not([data-typing="no"], [data-layout="wide"]) .problem { padding: 0.25rem 0.5rem; font-size: 0.875rem; line-height: 1.3; }
+  /* Fractions are set at full size: there is the height for them. */
+  .as-read math { math-style: normal; }
 }
 /* The first words of help go as soon as typing starts, so that the first key does not move the rest. */
 .app:not([data-typing="no"]) .entry-hint.first-help { display: none; }
