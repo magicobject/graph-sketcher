@@ -239,9 +239,26 @@ function isBreakingName(text: string, at: number, put: string): boolean {
   });
 }
 
-/** Whether a letter typed here would come between a name and what it is of, and be taken for that. */
-const isBeforeItsArgument = (text: string, at: number, put: string): boolean => /^[a-z\u03c0\u03b8]/i.test(put)
-  && /^\s*(?!for(?![a-z]))[(|\d.a-z\u03c0\u03b8\u221a\u221b]/i.test(text.slice(at)) && isAwaitingArgument(text, at);
+/**
+ * Types a letter in front of what a function is of. Without a bracket it goes into that, as the a of "sin ax" does.
+ * Nothing is typed before a bracket, or where the letter would be taken for all the function is of: before a modulus,
+ * a sign or another name, and in front of what a root takes. Null where this is no such place.
+ */
+function letterBeforeArgument(state: TextState, put: string): TextState | null {
+  const { text, start, end } = state;
+  if (start !== end || !/^[a-z\u03c0\u03b8]/i.test(put) || !isAwaitingArgument(text, start)) return null;
+  const argument = text.slice(start).trimStart();
+  if (!/^(?!for(?![a-z]))[(|\d.a-z\u03c0\u03b8\u221a\u221b\-\u2212]/i.test(argument)) return null;
+  const isAfterRoot = ROOT_NAME.test(withoutPowers(text.slice(0, start)));
+  const isBeforeName = [...argument.matchAll(FUNCTION_NAMES)].some((name) => name.index === 0 && !ROOT_NAME.test(name[0]));
+  // A figure with a bracket after it: with a letter in front, the bracket could be left outside.
+  const isBeforeFigureThenBracket = /^[\d.]/.test(argument) && argument.slice(bareArgumentRest(argument).length).startsWith('(');
+  if (/^[(|\-\u2212]/.test(argument) || isAfterRoot || isBeforeName || isBeforeFigureThenBracket) return state;
+  // A space keeps the letter out of the name: "tan" and then h is not tanh.
+  const head = text.slice(0, text.length - argument.length);
+  const spaced = /\s$/.test(head) ? head : `${head} `;
+  return inserted({ text: spaced + argument, start: spaced.length, end: spaced.length }, put);
+}
 
 /** Whether what was taken out began or ended inside a function's name, which delete alone may change. */
 const isCutFromName = (text: string, from: number, to: number): boolean =>
@@ -464,8 +481,7 @@ export function pressKey(state: TextState, edit: KeyEdit): TextState {
     case 'insert': {
       if (edit.text === ')' && selected === '' && after.startsWith(')') && isClosedAhead(before, after)) return movedTo(text, start + 1);
       if (isBreakingName(text, start, edit.text) || isBreakingName(text, end, edit.text)) return state;
-      if (selected === '' && isBeforeItsArgument(text, start, edit.text)) return state;
-      return inserted(state, edit.text);
+      return letterBeforeArgument(state, edit.text) ?? inserted(state, edit.text);
     }
     case 'function': {
       if (edit.before === '|' && selected === '' && closesModulus(before)) {
