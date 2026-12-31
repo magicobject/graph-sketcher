@@ -140,7 +140,7 @@ test('C1 the heading and Close of Help stay in view, however far it is scrolled'
 
 test('K3 on a phone the note is just above Key features, and says to tap a dot', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await open(page, linkTo(['tan x']));
+  await open(page, linkTo(['sin(3x)', 'cos(3x)', 'tan x']));
   const note = page.getByText(NOTE).filter({ visible: true });
   await expect(note).toHaveCount(1);
   const [noteBox, facts] = [await boxAround(note), await boxAround(page.locator('.key-features summary'))];
