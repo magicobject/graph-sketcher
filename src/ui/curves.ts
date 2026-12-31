@@ -32,7 +32,7 @@ function wordsOf({ math, spoken, plain }: Equation): readonly Node[] {
 
 /** Nothing scrolls inside a row: a box that scrolls would be one more stop for the Tab key. */
 export function fitMaths(list: HTMLElement): void {
-  for (const row of list.querySelectorAll('.choose, .peek-box')) {
+  for (const row of list.querySelectorAll('.choose, .peek-box, .as-read')) {
     const math = row.querySelector('math');
     const typed = row.querySelector('.typed-equation');
     if (!(math instanceof MathMLElement) || !(typed instanceof HTMLElement)) continue;

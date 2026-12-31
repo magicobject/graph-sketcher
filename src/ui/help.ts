@@ -17,6 +17,17 @@ const MATHS: readonly (readonly [string, string])[] = [
   ['Part of a curve', 'x^2 for 0 <= x < 3'],
   ['Slider', 'y = ax + b'],
 ];
+/** The same, where the maths keys are what there is to type with. */
+const MATHS_KEYS: readonly (readonly [string, string])[] = [
+  ['Powers', 'x\u00b2 and x\u207f: 123 page'],
+  ['Fractions', '/: 123 page'],
+  ['Roots', '\u221a: 123 page'],
+  ['\u03c0 and \u03b8', '\u03c0: 123 page. \u03b8: abc page'],
+  ['Modulus', '|x|: f(x) page'],
+  ['Part of a curve', 'for, <, > and \u2264: abc page'],
+  ['Slider', 'a, b and c: abc page'],
+  ['Finish', 'Done, which keeps the curve'],
+];
 const COMMANDS: readonly (readonly [string, string])[] = [
   ['window -5 to 5', 'Show this part of the x-axis'],
   ['fit', 'Fit the graph to the curves'],
@@ -45,14 +56,16 @@ function table(title: string, headings: readonly [string, string], rows: readonl
 export function createHelp(): Help {
   const singleKeys = element('input', { type: 'checkbox' });
   singleKeys.checked = true;
+  const isTouch = matchMedia('(pointer: coarse)').matches;
+  const commandsTitle = isTouch ? 'Commands: tap the keyboard button beside the box first, type one and press Done' : 'Commands: type one in the equation box and press Enter';
   const root = element('dialog', { class: 'help', 'aria-label': 'Help' });
   root.append(
     element('div', { class: 'help-top' }, [element('h2', {}, ['Help']), button('Close', () => root.close(), { class: 'primary' })]),
     // This part scrolls, and takes the focus so that the arrow keys scroll it.
     element('div', { class: 'help-text', role: 'group', 'aria-label': 'Maths, keys and commands', tabindex: 0, autofocus: '' }, [
-      table('Typing maths', ['Maths', 'What to type'], MATHS, 'second'),
+      isTouch ? table('Typing maths', ['Maths', 'Which key'], MATHS_KEYS, 'second') : table('Typing maths', ['Maths', 'What to type'], MATHS, 'second'),
       element('div', { class: 'keyboard-only' }, [table('Keys', ['Key', 'What it does'], KEYS)]),
-      table('Commands: type one in the equation box and press Enter', ['Command', 'What it does'], COMMANDS),
+      table(commandsTitle, ['Command', 'What it does'], COMMANDS),
       element('label', {}, [singleKeys, 'Single-key shortcuts ( / and ? )']),
     ]),
   );

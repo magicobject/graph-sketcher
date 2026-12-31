@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { EXAMPLES, FIRST_GRAPH } from '../../src/app/levels.ts';
 import { parseStatement } from '../../src/core/parse.ts';
 import { LEVELS } from '../../src/core/link.ts';
-import { keypadRows, pressKey, type KeyEdit, type KeypadView, type TextState } from '../../src/ui/keypad.ts';
+import { keypadRows, labelOf, pressKey, type KeyEdit, type KeypadView, type TextState } from '../../src/ui/keypad.ts';
 
 /** "sin(|)" is the text "sin()" with the cursor between the brackets; "[x]" is a selection. */
 function stateOf(marked: string): TextState {
@@ -81,6 +81,49 @@ const CASES: readonly (readonly [string, readonly string[], string])[] = [
   ['', ['g of', 'prime', 'prime'], "g''(_^)"],
   ['x', ['prime'], "x'_^"],
   ["y=f'(_^)", ['delete'], 'y=_^'],
+  // Closing a bracket that a function key put in steps over it.
+  ['', ['sine', '2', 'x', 'close bracket', 'plus', '1'], 'sin(2x)+1_^'],
+  ['sin(sin(x_^))', ['close bracket', 'close bracket'], 'sin(sin(x))_^'],
+  ['sin((x_^)', ['close bracket'], 'sin((x)_^)'],
+  ['sin(x_^)+cos(y)', ['close bracket'], 'sin(x)_^+cos(y)'],
+  ['sin(x_^)+(', ['close bracket'], 'sin(x)_^+('],
+  // Brackets typed by hand.
+  ['', ['open bracket', 'x', 'close bracket'], '(x)_^'],
+  ['(x_^)', ['close bracket'], '(x)_^'],
+  ['x_^', ['close bracket'], 'x)_^'],
+  ['', ['modulus of x', 'x', 'modulus of x', 'plus', '1'], '|x|+1_^'],
+  ['|_^|', ['modulus of x'], '||_^||'],
+  ['||x|_^|', ['modulus of x'], '||x||_^'],
+  ['|2\u00d7_^|', ['modulus of x'], '|2\u00d7|_^||'],
+  // Times.
+  ['3', ['times', '2', 'to the power of', 'x'], '3\u00d72^x_^'],
+  // One over x never changes what was there.
+  ['2[x]', ['1 over x'], '2\u00d71/x_^'],
+  ['x^2-4[x]+3', ['1 over x'], 'x^2-4\u00d71/x_^+3'],
+  ['x/_^', ['1 over x'], 'x/(1/x)_^'],
+  ['x^_^', ['1 over x'], 'x^(1/x)_^'],
+  ['[x]^2', ['1 over x'], '(1/x)_^^2'],
+  // A power of what a power already follows is bracketed.
+  ['[2]^x', ['x squared'], '(2^2)_^^x'],
+  ['2[x]^3', ['x squared'], '2(x^2)_^^3'],
+  ['2_^^x', ['x squared'], '(2^2)_^^x'],
+  ['x_^^3', ['to the power of'], '(x^_^)^3'],
+  ['x_^5', ['x squared'], '(x^2)_^5'],
+  ['[x)]', ['sine'], '[x)]'],
+  // The mark of a derivative goes back before the bracket.
+  ['f(x)_^', ['prime'], "f'(x)_^"],
+  ["y=g'(f(x))_^", ['prime'], "y=g''(f(x))_^"],
+  // A function is deleted whole, however it was spelled.
+  ['y=arcsin(_^)', ['delete'], 'y=_^'],
+  ['y=csc(_^)', ['delete'], 'y=_^'],
+  ['y=log_3(_^)', ['delete'], 'y=_^'],
+  ['y=sin^2(_^)', ['delete'], 'y=_^'],
+  ['y=arsinh(_^)', ['delete'], 'y=_^'],
+  ['y=exp(_^)', ['delete'], 'y=_^'],
+  ['y=e^(_^)', ['delete'], 'y=_^'],
+  ['y=log_(3)(_^)', ['delete'], 'y=_^'],
+  ['x^2 for _^', ['delete'], 'x^2_^'],
+  ['x^2for_^', ['delete'], 'x^2_^'],
 ];
 for (const [before, names, after] of CASES) {
   test(`keypad: ${names.join(', ')} on "${before}" gives "${after}"`, () => assert.equal(press(before, ...names), after));
@@ -101,9 +144,9 @@ test('every page has delete, left, right and Done, at most five rows, and keys n
 
 test('the row of the 123 page follows the level', () => {
   const firstRow = (level: 'gcse' | 'a-level' | 'further'): readonly string[] => (keypadRows({ page: 'numbers', level, isHyperbolic: false })[0] ?? []).map((key) => key.name);
-  assert.deepEqual(firstRow('gcse'), ['sine', 'cosine', 'tangent', 'x cubed', '1 over x', 'delete']);
-  assert.deepEqual(firstRow('a-level'), ['sine', 'cosine', 'tangent', 'e', 'natural log', 'modulus of x', 'delete']);
-  assert.deepEqual(firstRow('further'), ['hyperbolic sine', 'hyperbolic cosine', 'hyperbolic tangent', 'r', 'theta', 'delete']);
+  assert.deepEqual(firstRow('gcse'), ['sine', 'cosine', 'tangent', 'x cubed', '1 over x', 'times', 'delete']);
+  assert.deepEqual(firstRow('a-level'), ['sine', 'cosine', 'tangent', 'e', 'natural log', 'times', 'delete']);
+  assert.deepEqual(firstRow('further'), ['sine', 'cosine', 'tangent', 'r', 'theta', 'times', 'delete']);
 });
 
 test('what every key puts in is read by the parser in a sensible line', () => {
@@ -134,6 +177,7 @@ const SPEC_EXAMPLES: readonly string[] = [
   'ln x', 'log x', 'log_2 x', 'log_a x', '\u221ax', '\u221bx', '|x|', 'e^x', 'sin^2 x', 'sin^-2 x', '2^3^x', 'e^-x', 'sin 2x + 1', 'sin x(x + 1)',
   'sin 2(x + 30)', 'sin x/2', '\u221a-x', '|x||x + 1|', '|3|x', '|2|x| - 3|', '|a|x| - b|', 'ln sin x', 'ln|x|', '1/2x', 'e^2x', 'e^kx', 'x^1/2', 'x^-1/2',
   'ln 1/x', 'ln 2sin x', 'a sin(bx + c)', 'sqrt 2x', 'f(f(x))', 'r = sqrt(cos 2\u03b8)', '(t^2, 2t)',
+  '3 \u00d7 2^x', '6 \u00f7 x', 'exp(x)', 'exp(2x) + 1',
 ];
 
 /** A function key puts both brackets in, so a line written without them is typed with them. It must mean the same. */
@@ -150,11 +194,13 @@ const BRACKETED: Readonly<Record<string, string>> = {
 
 /** The other spellings the parser takes, written the way the keys write them. */
 const asKeyed = (line: string): string => line.replaceAll(' ', '').replaceAll('theta', '\u03b8').replaceAll('pi', '\u03c0').replaceAll('<=', '\u2264').replaceAll('>=', '\u2265')
-  .replaceAll('sqrt', '\u221a').replaceAll('for', ' for ');
+  .replaceAll('sqrt', '\u221a').replaceAll('for', ' for ')
+  .replaceAll('\u00f7', '/').replaceAll('exp(', 'e^(');
 
 /** Presses keys until the box holds this, the way a student would: a function key, what goes in it, then past the bracket. */
 function keysFor(wanted: string): TextState {
   const edits: readonly KeyEdit[] = [...ALL_KEYS.flatMap((key) => (key.does.kind === 'insert' || key.does.kind === 'function' ? [key.does] : [])), editOf('to the power of')];
+  // The first of each opening wins: the keys as they are on the first page.
   const openingOf = (edit: KeyEdit): string => (edit.kind === 'insert' ? edit.text : edit.kind === 'function' ? edit.before : edit.kind === 'power' ? '^' : '');
   const byLength = [...edits].sort((a, b) => openingOf(b).length - openingOf(a).length);
   let state = stateOf('');
@@ -177,8 +223,7 @@ function keysFor(wanted: string): TextState {
     }
     const found = byLength.find((edit) => wanted.startsWith(openingOf(edit), at));
     assert.ok(found !== undefined, 'no key types "' + wanted.slice(at) + '" of "' + wanted + '"');
-    // The power key brings an x to an empty box; here it always goes after something.
-    state = pressKey(state, found.kind === 'power' ? { kind: 'insert', text: '^' } : found);
+    state = pressKey(state, found);
     at += openingOf(found).length;
   }
   return state;
@@ -193,4 +238,89 @@ test('every accepted line of spec 1 can be typed with the keys, and means the sa
     assert.ok(read.ok, 'typed for ' + example + ': ' + line);
     assert.deepEqual(read.statement, meant.statement, example + ' typed as ' + line);
   }
+});
+
+test('3 times 2 to the x reads as that, not as 32 to the x', () => {
+  const line = press('', '3', 'times', '2', 'to the power of', 'x').replace('_^', '');
+  const [typed, meant] = [parseStatement(line), parseStatement('y = 3*(2^x)')];
+  assert.ok(typed.ok && meant.ok);
+  assert.deepEqual(typed.statement, meant.statement);
+});
+
+test('a key is named by what it shows, where that is letters or figures, and then by what it is', () => {
+  const labels = new Map(ALL_KEYS.map((key) => [key.name, labelOf(key)]));
+  for (const [name, label] of [['sine', 'sin, sine'], ['natural log', 'ln, natural log'], ['letters', 'abc, letters'], ['numbers', '123, numbers'], ['inverse sine', 'sin\u22121, inverse sine'], ['x', 'x'], ['plus', 'plus'], ['delete', 'delete'], ['Done', 'Done'], ['prime', 'f\u2032, prime']] as const) assert.equal(labels.get(name), label);
+});
+
+/** Lines a student might have, to try every key against. */
+const LINES: readonly string[] = [
+  'x^2-4', 'y=sin(x)+2', '2x^3', '|x-1|+2', 'e^x', 'ln(x)/2', 'x/2+1', '\u221a(x)+1', '(x+1)(x-2)', 'y=f(x)+12',
+  'r=1+2cos(\u03b8)', 'y=3x^2 for x>1', '12.5x', '2^3^x', 'sin x+1', 'x^-1', 'log_2(x)', "y=f'(x)",
+];
+const meaningOf = (line: string): unknown => {
+  const read = parseStatement(line);
+  return read.ok ? read.statement : null;
+};
+
+/** The thing before the cursor that a power would go on: a number, a letter, or a bracket with its function. */
+const BASE = /(\d*\.?\d+|(?:sin|cos|ln|log_2|f'?|\u221a)?\((?:[^()]|\([^()]*\))*\)|\|[^|]*\||[a-z\u03b8])$/;
+
+test('every key that builds something, at every place and on every selection, means the plain thing or cannot be read', () => {
+  const keys = ALL_KEYS.filter((key, index) => ['function', 'power', 'reciprocal', 'prime'].includes(key.does.kind) && ALL_KEYS.findIndex((other) => other.name === key.name) === index);
+  const wrong: string[] = [];
+  let tried = 0;
+  for (const line of LINES) {
+    for (let start = 0; start <= line.length; start += 1) {
+      for (let end = start; end <= line.length; end += 1) {
+        const [before, selected, after] = [line.slice(0, start), line.slice(start, end), line.slice(end)];
+        for (const key of keys) {
+          const edit = key.does;
+          if (edit.kind === 'command') continue;
+          let state = pressKey({ text: line, start, end }, edit);
+          if (state.text === line) continue;
+          tried += 1;
+          // With a relation selected the key replaces the line, as if nothing had been selected.
+          const inside = /[=<>\u2264\u2265]/.test(selected) ? '' : selected;
+          const value = before.trimEnd();
+          const isAfterValue = /[0-9a-z)\u03b8']$/i.test(value) && !/for$/.test(value) || (/\|$/.test(value) && value.split('|').length % 2 === 1);
+          let plain: string | null = null;
+          // After a value it is times one over: "x^2*1/x" is what a student would write.
+          if (edit.kind === 'reciprocal') plain = isAfterValue ? `${before}*${/^\s*($|[+\-=),<>*\/|]|for)/.test(after) ? `1/(${inside || 'x'})` : `(1/(${inside || 'x'}))`}${after}` : `${before}(1/(${inside || 'x'}))${after}`;
+          // A function written without brackets takes all that follows it, so nothing put there can be bracketed off.
+          if (edit.kind === 'function' && /sin ?x?$/.test(before) && line.startsWith('sin x')) continue;
+          if (edit.kind === 'function') {
+            if (inside === '') {
+              const more = edit.between === undefined ? ['x'] : ['2', 'right', 'right', 'x'];
+              state = more.reduce((now, name) => pressKey(now, editOf(name)), state);
+              if (/^[\d.(]|^\^/.test(after) && edit.between === undefined) state = pressKey(state, editOf(edit.before === '|' ? 'modulus of x' : 'close bracket'));
+              else if (edit.before !== '|') state = pressKey(state, editOf('close bracket'));
+              else state = pressKey(state, editOf('modulus of x'));
+            }
+            const call = edit.between === undefined ? `${edit.before}${inside || 'x'}${edit.after}` : `${edit.before}2${edit.between}${inside || 'x'}${edit.after}`;
+            // A space keeps a letter before the name from joining it, as the key does.
+            plain = `${before}(${call})${after}`;
+          }
+          if (edit.kind === 'power') {
+            let exponent: string = edit.exponent;
+            if (exponent === '') {
+              if (/^[\d.]/.test(after)) continue;
+              state = pressKey(state, editOf('7'));
+              exponent = '7';
+            }
+            const base = inside === '' && isAfterValue && selected === '' ? BASE.exec(value)?.[0] : undefined;
+            if (base !== undefined) plain = `${value.slice(0, -base.length)}(${base}^${exponent})${after}`;
+            else plain = `${before}((${inside || 'x'})^${exponent})${after}`;
+          }
+          if (edit.kind === 'prime') continue;
+          const got = meaningOf(state.text);
+          if (got === null || plain === null) continue;
+          const meant = meaningOf(plain);
+          if (meant !== null && JSON.stringify(got) === JSON.stringify(meant)) continue;
+          wrong.push(`${key.name} on ${before}[${selected}]${after} gives ${state.text}, not ${plain}`);
+        }
+      }
+    }
+  }
+  assert.ok(tried > 10_000);
+  assert.deepEqual(wrong.slice(0, 25), [], `${wrong.length} of ${tried} presses`);
 });

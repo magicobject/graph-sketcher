@@ -209,7 +209,9 @@ test('Help starts with how to type maths', async ({ page }, testInfo) => {
   // No table of keys where there is only a finger to use.
   await expect(help.getByRole('table')).toHaveCount(testInfo.project.name === 'desktop' ? 3 : 2);
   await expect(help.getByRole('table').first()).toHaveAccessibleName('Typing maths');
-  await expect(help.getByRole('row', { name: 'Fractions 1/(x - 1)' })).toBeInViewport();
-  await expect(help.getByRole('row', { name: 'Part of a curve x^2 for 0 <= x < 3' })).toHaveCount(1);
+  // With a finger there are the maths keys, so it says which key and page; otherwise what to type.
+  const isTouch = testInfo.project.name !== 'desktop';
+  await expect(help.getByRole('row', { name: isTouch ? 'Fractions /: 123 page' : 'Fractions 1/(x - 1)' })).toBeInViewport();
+  await expect(help.getByRole('row', { name: isTouch ? 'Part of a curve for, <, > and \u2264: abc page' : 'Part of a curve x^2 for 0 <= x < 3' })).toHaveCount(1);
   await expectNoViolations(page);
 });

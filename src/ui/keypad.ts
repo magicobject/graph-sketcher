@@ -46,40 +46,143 @@ export interface Key {
 /** Text with one of these in it is a whole equation: it cannot be put inside a function, so it is replaced. */
 const RELATION = /[=<>\u2264\u2265]/;
 const ONE_THING = /^(\d*\.?\d+|[a-z\u03c0\u03b8])$/i;
+/** What ends a value: a figure, a letter, a closing bracket, a prime or a raised figure. */
+const VALUE_END = /[0-9a-z)\]\u03c0\u03b8'\u00b2\u00b3]$/i;
 
-/** The openings a function key puts in, longest first, so that "sinh(" is not taken for "h(". */
-const FUNCTION_OPENINGS: readonly string[] = [
-  ...['sin', 'cos', 'tan', 'sec', 'cosec', 'cot'].flatMap((name) => [`${name}(`, `${name}^-1(`, `${name}h(`, `${name}h^-1(`]),
-  'ln(', 'log(', 'log_2(', 'log_(', 'e^(', '\u221a(', '\u221b(', 'sqrt(', 'cbrt(', 'abs(', 'exp(', 'f(', 'g(',
-].sort((a, b) => b.length - a.length);
+/** A function with its opening bracket, in every spelling the parser reads, and whatever power is on its name. */
+const FUNCTION_OPENING = new RegExp(`(?:(?:arc|ar|a)?(?:sin|cos|tan|sec|cosec|csc|cot)h?(?:\\^-?\\d+|\u207b?[\u00b9\u00b2\u00b3])?|ln|log(?:_\\d+|_\\([^()]*\\)|_[a-z]|_)?|sqrt|cbrt|abs|exp|e\\^|\u221a|\u221b|[fg]['\u2032]*)\\($`, 'i');
 
-const barsIn = (text: string): number => text.split('|').length - 1;
+/**
+ * Which bars are still open at the end of the text, and where the last closing one was opened. A bar after a value
+ * closes the one before; any other begins a modulus.
+ */
+function barsOf(text: string): { readonly open: number; readonly isLastClosing: boolean; readonly lastOpenedAt: number } {
+  const openedAt: number[] = [];
+  let isLastClosing = false;
+  let lastOpenedAt = 0;
+  let last = '';
+  for (let at = 0; at < text.length; at += 1) {
+    const sign = text[at] ?? '';
+    if (/\s/.test(sign)) continue;
+    if (sign === '|') {
+      isLastClosing = openedAt.length > 0 && (VALUE_END.test(last) || (last === '|' && isLastClosing));
+      if (isLastClosing) lastOpenedAt = openedAt.pop() ?? 0;
+      else openedAt.push(at);
+    }
+    last = sign;
+  }
+  return { open: openedAt.length, isLastClosing, lastOpenedAt };
+}
 
 /** Whether what stands before the cursor is something a power can go on. */
 function endsWithValue(before: string): boolean {
   const text = before.trimEnd();
   if (/(^|[^a-z])for$/i.test(text)) return false;
-  // A bar closes a modulus if it is the second of its pair.
-  if (text.endsWith('|')) return barsIn(text) % 2 === 0;
-  return /[0-9a-z)\]\u03c0\u03b8'\u00b2\u00b3]$/i.test(text);
+  if (text.endsWith('|')) return barsOf(text).isLastClosing;
+  return VALUE_END.test(text);
+}
+
+/** Whether something can be put at the cursor without brackets round it: nothing on either side takes hold of part. */
+function standsAlone(before: string, after: string): boolean {
+  const isOpenBefore = /(^|[=(,<>\u2264\u2265\u00d7*]|\sfor)\s*$/i.test(before) || /(^|[^\^/\s])\s*[+\-\u2212]\s*$/.test(before) || (before.endsWith('|') && !endsWithValue(before));
+  const isOpenAfter = /^\s*($|[+\-\u2212=),<>\u2264\u2265\u00d7*/]|for\b)/i.test(after) || (after.startsWith('|') && barsOf(before).open > 0);
+  return isOpenBefore && isOpenAfter;
+}
+
+/** Whether every bracket still open at the cursor is closed further on, so that one more ")" would be one too many. */
+function isClosedAhead(before: string, after: string): boolean {
+  let open = 0;
+  for (const sign of before) open = sign === '(' ? open + 1 : sign === ')' ? Math.max(0, open - 1) : open;
+  for (const sign of after) {
+    if (sign === '(') open += 1;
+    if (sign === ')') open -= 1;
+    if (open <= 0) return true;
+  }
+  return false;
+}
+
+/** Whether the bar ahead closes what is being written, rather than another modulus beginning inside it. */
+const closesModulus = (before: string): boolean => barsOf(before).open > 0 && endsWithValue(before);
+
+/** A function's name, which nothing can be put into. */
+const FUNCTION_NAMES = /(?:arc|ar|a)?(?:sin|cos|tan|sec|cosec|csc|cot)h?|ln|log(?:_\d+)?|sqrt|cbrt|abs|exp|\u221a|\u221b|[fg]['\u2032]*(?=\()/gi;
+
+/** Whether this place is within a function's name or, where `atEnd` counts, between the name and what it is of. */
+function isInName(text: string, at: number, atEnd: boolean): boolean {
+  const place = atEnd ? text.slice(0, at).trimEnd().length : at;
+  return [...text.matchAll(FUNCTION_NAMES)].some((name) => place > name.index && (place < name.index + name[0].length || (atEnd && place === name.index + name[0].length)));
+}
+
+/**
+ * Whether a selection is something in itself, which can be put inside something else: not half of a pair of brackets
+ * or bars, and not an operator with nothing on one side of it.
+ */
+function isWhole(text: string): boolean {
+  if (/^\s*[*/\u00d7\u00f7^\u00b2\u00b3_]|[+\-\u2212*/\u00d7\u00f7^_.\u221a\u221b]\s*$/.test(text)) return false;
+  let open = 0;
+  for (const sign of text) {
+    if (sign === '(') open += 1;
+    if (sign === ')') open -= 1;
+    if (open < 0) return false;
+  }
+  return open === 0 && barsOf(text).open === 0;
+}
+
+/** Where the last value before the cursor starts: a number, a letter, or brackets with the function in front. */
+function valueStart(before: string): number {
+  const last = before.at(-1) ?? '';
+  if (last === '\u00b2' || last === '\u00b3') return valueStart(before.slice(0, -1));
+  if (last === '|') return barsOf(before).lastOpenedAt;
+  if (last === ')' || last === ']') {
+    let open = 0;
+    for (let at = before.length - 1; at >= 0; at -= 1) {
+      if (before[at] === ')' || before[at] === ']') open += 1;
+      if (before[at] === '(' || before[at] === '[') open -= 1;
+      if (open === 0) {
+        const name = FUNCTION_OPENING.exec(before.slice(0, at + 1));
+        return name === null ? at : name.index;
+      }
+    }
+    return 0;
+  }
+  const word = /(\d*\.?\d+\.?|pi|theta|.)$/i.exec(before);
+  return word?.index ?? 0;
 }
 
 const replaced = ({ text, start, end }: TextState, put: string, cursorAt = put.length): TextState =>
   ({ text: text.slice(0, start) + put + text.slice(end), start: start + cursorAt, end: start + cursorAt });
+
+const movedTo = (text: string, at: number): TextState => ({ text, start: at, end: at });
 
 function deleted(state: TextState): TextState {
   const { text, start, end } = state;
   if (start !== end) return replaced(state, '');
   const before = text.slice(0, start);
   const after = text.slice(start);
-  const opening = /[fg]'+\($/.exec(before)?.[0] ?? FUNCTION_OPENINGS.find((found) => before.endsWith(found));
+  const word = /\s*for\s*$/i.exec(before);
+  if (word !== null) return replaced({ text, start: word.index, end: start }, '');
+  const opening = FUNCTION_OPENING.exec(before)?.[0];
   // The empty brackets of a function, and the function, go together.
   if (opening !== undefined && after.startsWith(')')) {
-    const emptied = opening === 'log_(' && after.startsWith(')()') ? 3 : 1;
+    const emptied = /^log_\($/i.test(opening) && after.startsWith(')()') ? 3 : 1;
     return replaced({ text, start: start - opening.length, end: start + emptied }, '');
   }
-  if (before.endsWith('|') && after.startsWith('|') && barsIn(before) % 2 === 1) return replaced({ text, start: start - 1, end: start + 1 }, '');
+  const bars = barsOf(before);
+  if (before.endsWith('|') && after.startsWith('|') && bars.open > 0 && !bars.isLastClosing) return replaced({ text, start: start - 1, end: start + 1 }, '');
   return start === 0 ? state : replaced({ text, start: start - 1, end: start }, '');
+}
+
+/** `base^exponent`, in brackets where what follows, or a number before, would join on to it. */
+function raised(state: TextState, from: number, base: string, exponent: '' | '2' | '3'): TextState {
+  const { text, end } = state;
+  const head = text.slice(0, from);
+  const after = text.slice(end);
+  const power = `${base}^${exponent}`;
+  const joinsAfter = /^\s*[\^\u00b2\u00b3]/.test(after) || (exponent !== '' && /^[\d.]/.test(after));
+  const joinsBefore = /[\d.]$/.test(head) && /^[\d.]/.test(base);
+  const put = joinsAfter || joinsBefore ? `(${power})` : power;
+  // With the exponent still to type, the cursor stays where it goes.
+  return movedTo(head + put + after, head.length + put.length - (exponent === '' && put !== power ? 1 : 0));
 }
 
 /** The text after a key, as a new value: nothing here touches the page. */
@@ -89,38 +192,61 @@ export function pressKey(state: TextState, edit: KeyEdit): TextState {
   /** What a function or a power can take in: not a whole equation. */
   const inside = RELATION.test(selected) ? '' : selected;
   const before = text.slice(0, start);
+  const after = text.slice(end);
+  // What builds something leaves alone a function's name. A power, one over and a modulus would also take hold of it
+  // from just after.
+  if (edit.kind === 'function' || edit.kind === 'power' || edit.kind === 'reciprocal') {
+    const takesHold = edit.kind !== 'function' || edit.before === '|';
+    if (isInName(text, start, takesHold) || isInName(text, end, takesHold) || !isWhole(inside)) return state;
+  }
   switch (edit.kind) {
-    case 'insert': return replaced(state, edit.text);
+    case 'insert': {
+      if (edit.text === ')' && selected === '' && after.startsWith(')') && isClosedAhead(before, after)) return movedTo(text, start + 1);
+      return replaced(state, edit.text);
+    }
     case 'function': {
-      // A space after a letter: "a" then the sin key must not read as "asin", the inverse.
-      const opening = /[a-z]$/i.test(before) && /^[a-z]/i.test(edit.before) ? ` ${edit.before}` : edit.before;
+      if (edit.before === '|' && selected === '' && after.startsWith('|') && closesModulus(before)) return movedTo(text, start + 1);
+      // A space after a letter: "a" then the sin key must not read as "asin", the inverse. A modulus opened after a
+      // value inside another would close that one instead, so it is multiplied.
+      const gap = edit.before === '|' && selected === '' && closesModulus(before) ? '\u00d7' : /[a-z]$/i.test(before) && /^[a-z]/i.test(edit.before) ? ' ' : '';
+      const opening = gap + edit.before;
       if (edit.between !== undefined) return replaced(state, opening + edit.between + inside + edit.after, opening.length);
-      const put = opening + inside + edit.after;
-      return replaced(state, put, inside === '' ? opening.length : put.length);
+      const call = opening + inside + edit.after;
+      // e^(x) before another power would be e to that power: the whole of it is bracketed instead.
+      const isTaken = /^e\^/.test(edit.before) && /^\s*[\^\u00b2\u00b3]/.test(after);
+      const put = isTaken ? `(${call})` : call;
+      return replaced(state, put, inside === '' ? opening.length + (isTaken ? 1 : 0) : put.length);
     }
     case 'power': {
-      const tail = `^${edit.exponent}`;
-      if (inside !== '') return replaced(state, `${ONE_THING.test(inside) ? inside : `(${inside})`}${tail}`);
+      if (inside !== '') return raised(state, start, ONE_THING.test(inside) ? inside : `(${inside})`, edit.exponent);
       // With nothing to raise, the x comes too.
-      return replaced(state, selected === '' && endsWithValue(before) ? tail : `x${tail}`);
+      if (selected !== '' || !endsWithValue(before)) return raised(state, start, 'x', edit.exponent);
+      const from = valueStart(before);
+      // Only where a power already follows, or a figure would join on, does what is raised need to be known.
+      if (/^\s*[\^\u00b2\u00b3]/.test(after) || (edit.exponent !== '' && /^[\d.]/.test(after))) return raised(state, from, before.slice(from), edit.exponent);
+      return replaced(state, `^${edit.exponent}`);
     }
     case 'reciprocal': {
-      if (inside !== '') return replaced(state, `1/${ONE_THING.test(inside) ? inside : `(${inside})`}`);
-      return replaced(state, selected === '' && endsWithValue(before) ? '\u00d71/x' : '1/x');
+      const of = inside === '' ? 'x' : ONE_THING.test(inside) ? inside : `(${inside})`;
+      const isAfterValue = endsWithValue(before);
+      const lead = isAfterValue ? '\u00d7' : '';
+      const put = standsAlone(before + lead, after) ? `1/${of}` : `(1/${of})`;
+      return replaced(state, lead + put);
     }
     case 'prime': {
-      // Straight after the f( key, the mark belongs before the bracket.
-      if (start !== end || !/[fg]'*\($/.test(before)) return replaced(state, "'");
-      return { text: `${before.slice(0, -1)}'(${text.slice(end)}`, start: start + 1, end: end + 1 };
+      // After the f( key, or after all of f(x), the mark belongs before the bracket.
+      const bracket = /\($/.test(before) ? before.length - 1 : before.endsWith(')') ? before.indexOf('(', valueStart(before)) : -1;
+      if (selected !== '' || bracket < 0 || !/[fg]'*$/.test(before.slice(0, bracket))) return replaced(state, "'");
+      return { text: `${before.slice(0, bracket)}'${before.slice(bracket)}${after}`, start: start + 1, end: end + 1 };
     }
     case 'delete': return deleted(state);
     case 'left': {
       const at = start === end ? Math.max(0, start - 1) : start;
-      return { text, start: at, end: at };
+      return movedTo(text, at);
     }
     case 'right': {
       const at = start === end ? Math.min(text.length, end + 1) : end;
-      return { text, start: at, end: at };
+      return movedTo(text, at);
     }
     default: {
       const unreachable: never = edit;
@@ -137,6 +263,7 @@ const around = (face: string, name: string, before: string, after = ')', extra: 
 const command = (face: string, name: string, which: KeyCommand, extra: Partial<Key> = {}): Key => ({ face, name, does: { kind: 'command', command: which }, look: 'action', ...extra });
 const power = (face: string, raised: string, name: string, exponent: '' | '2' | '3'): Key => ({ face, raised, name, does: { kind: 'power', exponent } });
 
+const TIMES: Key = { face: '\u00d7', name: 'times', does: { kind: 'insert', text: '\u00d7' } };
 const DELETE: Key = { face: '\u232b', name: 'delete', does: { kind: 'delete' }, look: 'action' };
 const LEFT: Key = { face: '\u2190', name: 'left', does: { kind: 'left' }, look: 'action' };
 const RIGHT: Key = { face: '\u2192', name: 'right', does: { kind: 'right' }, look: 'action' };
@@ -165,13 +292,19 @@ const trig = (isHyperbolic: boolean, isInverse: boolean): readonly Key[] => TRIG
   return isInverse ? around(written, name, `${written}^-1(`, ')', { raised: '\u22121' }) : around(written, name, `${written}(`);
 });
 
+/** What a screen reader calls a key: what is written on it, where that can be said, and then what it is. */
+export function labelOf({ face, raised: above, name }: Key): string {
+  const shown = `${face}${above ?? ''}`;
+  return /[a-z0-9\u03c0\u03b8]/i.test(shown) && shown.toLowerCase() !== name.toLowerCase() ? `${shown}, ${name}` : name;
+}
+
 /** The first row of the 123 page: what each level uses most. */
 function levelRow(level: Level): readonly Key[] {
   const basic = trig(false, false).slice(0, 3);
   switch (level) {
-    case 'gcse': return [...basic, power('x', '3', 'x cubed', '3'), { face: '1/x', name: '1 over x', does: { kind: 'reciprocal' } }, { ...DELETE, span: 2 }];
-    case 'a-level': return [...basic, E, NATURAL_LOG, MODULUS, DELETE];
-    case 'further': return [...trig(true, false).slice(0, 3), R, THETA, { ...DELETE, span: 2 }];
+    case 'gcse': return [...basic, power('x', '3', 'x cubed', '3'), { face: '1/x', name: '1 over x', does: { kind: 'reciprocal' } }, TIMES, DELETE];
+    case 'a-level': return [...basic, E, NATURAL_LOG, TIMES, DELETE];
+    case 'further': return [...basic, R, THETA, TIMES, DELETE];
     default: {
       const unreachable: never = level;
       return unreachable;
@@ -199,7 +332,7 @@ export function keypadRows({ page, level, isHyperbolic }: KeypadView): readonly 
     case 'letters': return [
       [...['a', 'b', 'c', 'd', 'h', 'k'].map((letter) => typed(letter, letter)), DELETE],
       [...['m', 'n', 'p', 'q', 't'].map((letter) => typed(letter, letter)), R, THETA],
-      [E, around('f(', 'f of', 'f('), around('g(', 'g of', 'g('), { face: '\u2032', name: 'prime', does: { kind: 'prime' } }, typed(',', 'comma'), OPEN, CLOSE],
+      [E, around('f(', 'f of', 'f('), around('g(', 'g of', 'g('), { face: 'f\u2032', name: 'prime', does: { kind: 'prime' } }, typed(',', 'comma'), OPEN, CLOSE],
       [typed('<', 'less than'), typed('>', 'greater than'), typed('\u2264', 'at most'), typed('\u2265', 'at least'), EQUALS, typed('for', 'for', ' for ', { span: 2 })],
       [TO_NUMBERS, TO_FUNCTIONS, X, Y, LEFT, RIGHT, DONE],
     ];
@@ -212,6 +345,15 @@ export function keypadRows({ page, level, isHyperbolic }: KeypadView): readonly 
 
 // ---------- The keys on the page ----------
 
+/** Whether a finger put on this could be starting a scroll: then it types only if it turns out to be a tap. */
+function canScroll(from: HTMLElement): boolean {
+  for (let at: HTMLElement | null = from.parentElement; at !== null; at = at.parentElement) {
+    const isRoot = at === document.documentElement;
+    if (at.scrollHeight > at.clientHeight + 1 && (isRoot || /auto|scroll/.test(getComputedStyle(at).overflowY)) && getComputedStyle(at).overflowY !== 'hidden') return true;
+  }
+  return false;
+}
+
 /** A held delete key waits this long, then deletes this often. */
 const REPEAT_AFTER_MS = 450;
 const REPEAT_EVERY_MS = 80;
@@ -223,6 +365,9 @@ export interface KeypadOptions {
   /** True while the box holds one of the app's own equations, which a first key replaces (spec 4.2). */
   readonly isOwnEquation: () => boolean;
   readonly onDone: () => void;
+  /** The longest line there is room for, and what to say when a key would pass it. */
+  readonly mostCharacters: number;
+  readonly onTooLong: () => void;
   /** The phone's keyboard was asked for, or put away again. */
   readonly onSwap: () => void;
 }
@@ -248,7 +393,7 @@ const keyboardPicture = (): SVGSVGElement => svgElement('svg', { viewBox: '0 0 2
   svgElement('path', { d: 'M6 7h0M11 7h0M16 7h0M21 7h0M6 11h0M11 11h0M16 11h0M21 11h0M9 14.5h10' }),
 ]);
 
-export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap }: KeypadOptions): Keypad {
+export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostCharacters, onTooLong }: KeypadOptions): Keypad {
   const root = element('div', { class: 'keypad', role: 'group', 'aria-label': 'Maths keys' });
   let view: KeypadView = { page: 'numbers', level: 'a-level', isHyperbolic: false };
   let isOpen = false;
@@ -273,6 +418,8 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap }: Key
     const isAllSelected = state.start === 0 && state.end === state.text.length && state.text !== '';
     const isReplacingOwn = isAllSelected && edit.kind !== 'left' && edit.kind !== 'right' && isOwnEquation();
     const next = pressKey(isReplacingOwn && edit.kind !== 'delete' ? { text: '', start: 0, end: 0 } : state, edit);
+    // A key that would pass the limit types nothing, so that nothing already there is cut off.
+    if (next.text.length > mostCharacters && next.text.length > state.text.length) return onTooLong();
     const isChanged = next.text !== box.value;
     if (isChanged) box.value = next.text;
     box.setSelectionRange(next.start, next.end);
@@ -282,45 +429,69 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap }: Key
 
   function run(which: KeyCommand): void {
     if (which === 'done') return onDone();
+    if (which !== 'hyperbolic') pageBefore = view.page;
     view = which === 'hyperbolic' ? { ...view, isHyperbolic: !view.isHyperbolic } : { ...view, page: which, isHyperbolic: false };
     draw();
   }
 
+  /**
+   * True once a press has typed, so that the click it ends with does not type again. It is one for all the keys: what
+   * a key types can move them, and then the click lands on a neighbour of the key that was pressed.
+   */
+  let hasPressTyped = false;
+  root.addEventListener('pointerdown', (event) => {
+    if (event.isPrimary) hasPressTyped = false;
+  }, { capture: true });
+
   function makeKey(key: Key): HTMLButtonElement {
     const does = key.does;
     let repeats: ReturnType<typeof setTimeout> | null = null;
-    let hasRepeated = false;
+    const act = (): void => {
+      if (does.kind === 'command') run(does.command);
+      else apply(does);
+    };
     const stop = (): void => {
       if (repeats !== null) clearTimeout(repeats);
       repeats = null;
     };
-    // What is drawn is for the eye; a screen reader hears the key's name, such as "sine" for sin.
+    const again = (): void => {
+      hasPressTyped = true;
+      act();
+      repeats = setTimeout(again, REPEAT_EVERY_MS);
+    };
     const drawn: Children = key.raised === undefined ? [key.face] : [key.face, element('sup', {}, [key.raised])];
-    const content: Children = [element('span', { class: 'key-face', 'aria-hidden': 'true' }, drawn), element('span', { class: 'visually-hidden' }, [key.name])];
-    const made = button('', () => {
-      // The click that ends a long press has had its work done already.
-      if (hasRepeated) hasRepeated = false;
-      else if (does.kind === 'command') run(does.command);
-      else apply(does);
-    }, { class: `key${key.look === undefined ? '' : ` key-${key.look}`}${key.face.length + (key.raised === undefined ? 0 : 1) > 4 ? ' key-long' : ''}${key.span === 2 ? ' key-wide' : ''}`, 'data-key': key.name }, content);
+    const made = element('button', { type: 'button', class: `key${key.look === undefined ? '' : ` key-${key.look}`}${key.face.length + (key.raised === undefined ? 0 : 1) > 4 ? ' key-long' : ''}${key.span === 2 ? ' key-wide' : ''}`, 'aria-label': labelOf(key), 'data-key': key.name }, drawn);
+    made.addEventListener('click', (event) => {
+      // A click from a keyboard or a screen reader has no press before it: its detail is 0.
+      const isDone = hasPressTyped && event.detail !== 0;
+      hasPressTyped = false;
+      if (!isDone) act();
+    });
     if (does.kind === 'command' && does.command === 'hyperbolic') made.setAttribute('aria-pressed', String(view.isHyperbolic));
-    if (does.kind === 'delete') {
-      const again = (): void => {
-        hasRepeated = true;
-        apply(does);
-        repeats = setTimeout(again, REPEAT_EVERY_MS);
-      };
-      made.addEventListener('pointerdown', () => {
-        stop();
-        hasRepeated = false;
-        repeats = setTimeout(again, REPEAT_AFTER_MS);
-      });
-      for (const end of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) made.addEventListener(end, stop);
-      // A long press on a phone must not bring up a menu.
-      made.addEventListener('contextmenu', (event) => event.preventDefault());
-    }
+    made.addEventListener('pointerdown', (event) => {
+      stop();
+      if (event.button !== 0) return;
+      // A finger or a pen types as it lands, so that a second thumb is heard before the first has lifted. A key that
+      // changes the keypad waits for the click, or the click would land on whatever took its place.
+      if (event.pointerType !== 'mouse' && does.kind !== 'command' && !canScroll(made)) {
+        hasPressTyped = true;
+        act();
+      }
+      if (does.kind === 'delete') repeats = setTimeout(again, REPEAT_AFTER_MS);
+    });
+    // A finger keeps the key it landed on, wherever it goes, so sliding off has to be noticed.
+    made.addEventListener('pointermove', (event) => {
+      const { left, right, top, bottom } = made.getBoundingClientRect();
+      if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) stop();
+    });
+    for (const end of ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture', 'blur']) made.addEventListener(end, stop);
+    // A long press on a phone must not bring up a menu.
+    made.addEventListener('contextmenu', (event) => event.preventDefault());
     return made;
   }
+
+  /** The keys of the page shown before this one, which a keyboard goes back to. */
+  let pageBefore: KeypadPage = 'numbers';
 
   function draw(): void {
     const focused = document.activeElement;
@@ -329,8 +500,8 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap }: Key
     root.style.setProperty('--columns', String((rows[0] ?? []).reduce((total, key) => total + (key.span ?? 1), 0)));
     root.replaceChildren(...rows.flat().map(makeKey));
     if (held === null) return;
-    // A keyboard stays on the key that stands for the one it was on: the same name, or else the way back.
-    const again = root.querySelector(`[data-key="${held}"]`) ?? root.querySelector('.key');
+    // A keyboard stays on the same key, or after a change of page on the key that goes back.
+    const again = root.querySelector(`[data-key="${held}"]`) ?? root.querySelector(`[data-key="${pageBefore}"]`);
     if (again instanceof HTMLElement) again.focus();
   }
 

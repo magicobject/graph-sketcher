@@ -16,7 +16,7 @@ async function visit(page: Page, address: string = APP_PATH): Promise<void> {
 const app = (page: Page): Locator => page.locator('.app');
 const grab = (page: Page): Locator => page.getByRole('button', { name: 'Panel size' });
 const keys = (page: Page): Locator => page.getByRole('group', { name: 'Maths keys' });
-const key = (page: Page, name: string): Locator => keys(page).getByRole('button', { name, exact: true });
+const key = (page: Page, name: string): Locator => keys(page).locator(`[data-key="${name}"]`);
 const peekBox = (page: Page): Locator => page.locator('.peek-box');
 const menuButton = (page: Page): Locator => page.getByRole('button', { name: 'Menu' });
 const atHeight = (page: Page, height: 'peek' | 'half' | 'full') => expect(app(page)).toHaveAttribute('data-sheet', height);
@@ -347,7 +347,7 @@ test.describe('the keypad', () => {
         if (step !== 'numbers') await key(page, step).tap();
         const sizes = await keys(page).evaluate((group) => ({
           height: group.getBoundingClientRect().height, sideways: group.scrollWidth - group.clientWidth,
-          keys: [...group.querySelectorAll('button')].map((button) => ({ name: button.querySelector('.visually-hidden')?.textContent ?? '', ...button.getBoundingClientRect().toJSON(), spills: button.scrollWidth - button.clientWidth })),
+          keys: [...group.querySelectorAll('button')].map((button) => ({ name: button.getAttribute('aria-label') ?? '', ...button.getBoundingClientRect().toJSON(), spills: button.scrollWidth - button.clientWidth })),
         }));
         expect(sizes.height, `${step} at ${width}`).toBeLessThanOrEqual(260);
         expect(sizes.sideways).toBeLessThanOrEqual(0);
@@ -539,5 +539,377 @@ test.describe('from 900 pixels up', () => {
       await tapKeys(page, 'x', 'Done');
       await expect(keys(page)).toBeHidden();
     });
+  });
+});
+
+// ---------- What the first round of reviews found ----------
+
+/** The circle's width, and how far its middle is from the graph's: its scale and its centre. */
+async function placeOfCircle(page: Page): Promise<readonly number[]> {
+  await page.waitForTimeout(500);
+  return graphOf(page).evaluate((graph) => {
+    const circle = graph.querySelector('svg path.curve')?.getBoundingClientRect();
+    const around = graph.getBoundingClientRect();
+    return circle === undefined ? [] : [circle.width, circle.x + circle.width / 2 - around.x - around.width / 2, circle.y + circle.height / 2 - around.y - around.height / 2];
+  });
+}
+function expectSamePlace(found: readonly number[], wanted: readonly number[]): void {
+  expect(found).toHaveLength(3);
+  for (const [index, value] of wanted.entries()) expect(Math.abs((found[index] ?? 1e9) - value), `${found.join(' ')} for ${wanted.join(' ')}`).toBeLessThan(1.5);
+}
+
+/** Touches put down and lifted one at a time, as two thumbs do. */
+async function fingers(page: Page) {
+  const device = await page.context().newCDPSession(page);
+  return (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', at: readonly { x: number; y: number; id: number }[]) => device.send('Input.dispatchTouchEvent', { type, touchPoints: [...at] });
+}
+const middleOf = async (target: Locator): Promise<{ x: number; y: number }> => {
+  const box = await boxAround(target);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
+
+async function dragGraph(page: Page): Promise<void> {
+  const touch = await fingers(page);
+  const graph = await boxAround(graphOf(page));
+  const start = { x: graph.x + graph.width * 0.3, y: graph.y + Math.min(graph.height, 300) * 0.6, id: 1 };
+  await touch('touchStart', [start]);
+  for (let move = 1; move <= 5; move += 1) await touch('touchMove', [{ x: start.x + move * 6, y: start.y - move * 3, id: 1 }]);
+  await touch('touchEnd', []);
+}
+async function pinchGraph(page: Page): Promise<void> {
+  const touch = await fingers(page);
+  const graph = await boxAround(graphOf(page));
+  const [x, y] = [graph.x + graph.width / 2, graph.y + 120];
+  const at = (apart: number) => [{ x: x - apart, y, id: 1 }, { x: x + apart, y, id: 2 }];
+  await touch('touchStart', at(60));
+  for (let move = 1; move <= 5; move += 1) await touch('touchMove', at(60 - move * 2));
+  await touch('touchEnd', []);
+}
+
+async function reload(page: Page): Promise<void> {
+  await page.waitForTimeout(800);
+  await page.reload();
+  await expect(graphOf(page)).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+}
+
+test.describe('round two', () => {
+  test.use({ viewport: { width: 390, height: 844 }, ...PHONE });
+  test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== 'pixel-7', 'one run'));
+
+  const CIRCLE = linkTo(['x^2 + y^2 = 1']);
+
+  for (const [what, move] of [['drag', dragGraph], ['pinch', pinchGraph]] as const) {
+    for (const height of ['peek', 'half', 'full'] as const) {
+      test(`a graph moved by a ${what} at ${height} is the same after each of four reloads`, async ({ page }) => {
+        await visit(page, CIRCLE);
+        for (let round = 1; round <= 4; round += 1) {
+          for (let taps = 0; taps < ['peek', 'half', 'full'].indexOf(height); taps += 1) await grab(page).tap();
+          await atHeight(page, height);
+          // At Full the graph's top is all there is to touch.
+          if (height === 'full') {
+            await grab(page).tap();
+            await move(page);
+            await grab(page).tap();
+            await grab(page).tap();
+          } else await move(page);
+          const before = await placeOfCircle(page);
+          await reload(page);
+          await atHeight(page, 'peek');
+          expectSamePlace(await placeOfCircle(page), before);
+        }
+      });
+    }
+  }
+
+  test('a graph moved while typing is the same after a reload', async ({ page }) => {
+    await visit(page, CIRCLE);
+    for (let round = 1; round <= 4; round += 1) {
+      await peekBox(page).tap();
+      await dragGraph(page);
+      const before = await placeOfCircle(page);
+      await reload(page);
+      expectSamePlace(await placeOfCircle(page), before);
+    }
+  });
+
+  test('Share gives the address that shows the graph as it is, and so does a slider holding the window', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
+    await visit(page, linkTo(['x^2 + y^2 = 4a']));
+    await grab(page).tap();
+    await page.getByRole('slider', { name: 'a', exact: true }).fill('2');
+    await dragGraph(page);
+    await grab(page).tap();
+    await grab(page).tap();
+    const before = await placeOfCircle(page);
+    await menuButton(page).tap();
+    await page.getByRole('button', { name: 'Share' }).tap();
+    const shared = await page.evaluate(() => navigator.clipboard.readText());
+    await visit(page, shared);
+    expectSamePlace(await placeOfCircle(page), before);
+  });
+
+  test('two thumbs: a second key is heard before the first is let go', async ({ page }) => {
+    await visit(page, linkTo(['x']));
+    await peekBox(page).tap();
+    await key(page, 'right').tap();
+    const touch = await fingers(page);
+    const [one, two] = [{ ...(await middleOf(key(page, '1'))), id: 1 }, { ...(await middleOf(key(page, '2'))), id: 2 }];
+    await touch('touchStart', [one]);
+    await touch('touchStart', [one, two]);
+    await touch('touchEnd', []);
+    await expect(boxOf(page)).toHaveValue('x12');
+    await page.waitForTimeout(300);
+    await expect(boxOf(page)).toHaveValue('x12');
+  });
+
+  test('a key that moves the keys as it types still types once', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await visit(page, linkTo(['x']));
+    await boxOf(page).tap();
+    await key(page, 'right').tap();
+    // As a line appearing under the box would: the keys move down while the finger is on them.
+    await boxOf(page).evaluate((box) => box.addEventListener('input', () => {
+      const pad = document.querySelector<HTMLElement>('.keypad');
+      if (pad !== null) pad.style.marginTop = `${(Number.parseInt(pad.style.marginTop) || 0) - 52}px`;
+    }));
+    const touch = await fingers(page);
+    await touch('touchStart', [{ ...(await middleOf(key(page, '5'))), id: 1 }]);
+    await page.waitForTimeout(80);
+    await touch('touchEnd', []);
+    await page.waitForTimeout(300);
+    await expect(boxOf(page)).toHaveValue('x5');
+  });
+
+  test('a held delete stops when let go, when slid off and when the finger is taken away', async ({ page }) => {
+    await visit(page, linkTo(['x']));
+    await peekBox(page).tap();
+    await key(page, 'right').tap();
+    for (let tap = 0; tap < 30; tap += 1) await key(page, '7').tap();
+    const touch = await fingers(page);
+    const at = { ...(await middleOf(key(page, 'delete'))), id: 1 };
+    const length = async (): Promise<number> => (await boxOf(page).inputValue()).length;
+    for (const end of ['lift', 'slide', 'cancel'] as const) {
+      const start = await length();
+      await touch('touchStart', [at]);
+      // One at once, and no more until it has been held.
+      await expect.poll(length).toBe(start - 1);
+      await page.waitForTimeout(700);
+      if (end === 'slide') await touch('touchMove', [{ ...at, x: at.x - 120 }]);
+      else await touch(end === 'lift' ? 'touchEnd' : 'touchCancel', []);
+      await page.waitForTimeout(50);
+      const stopped = await length();
+      expect(stopped).toBeLessThan(start - 1);
+      await page.waitForTimeout(400);
+      expect(await length(), end).toBe(stopped);
+      if (end === 'slide') await touch('touchEnd', []);
+    }
+  });
+
+  test('a second finger cannot start a drag of the sheet', async ({ page }) => {
+    await visit(page, CIRCLE);
+    const before = await sheetTop(page);
+    const touch = await fingers(page);
+    const graph = await boxAround(graphOf(page));
+    const first = { x: graph.x + 60, y: graph.y + 200, id: 1 };
+    const second = { ...(await middleOf(grab(page))), id: 2 };
+    await touch('touchStart', [first]);
+    await touch('touchStart', [first, second]);
+    await touch('touchMove', [first, { ...second, y: second.y - 300 }]);
+    await page.waitForTimeout(100);
+    expect(await sheetTop(page)).toBe(before);
+    await touch('touchEnd', []);
+    await atHeight(page, 'peek');
+  });
+
+  test('what was typed is fitted when the keys are put away', async ({ page }) => {
+    await visit(page, linkTo(['x^2 + y^2 = 4']));
+    await peekBox(page).tap();
+    await boxOf(page).evaluate((box) => {
+      if (box instanceof HTMLInputElement) box.setSelectionRange(box.value.length - 1, box.value.length);
+    });
+    await tapKeys(page, '1', '0', '0', 'Done');
+    // As it would be fitted from its link: not as it was fitted to the little graph above the keys.
+    const afterDone = await placeOfCircle(page);
+    await reload(page);
+    await grab(page).tap();
+    await atHeight(page, 'half');
+    expectSamePlace(await placeOfCircle(page), afterDone);
+  });
+
+  test('a new address puts the keys away', async ({ page }) => {
+    await visit(page, CIRCLE);
+    await peekBox(page).tap();
+    await expect(keys(page)).toBeVisible();
+    await page.evaluate(() => (location.hash = '#v=1&line=x%5E3'));
+    await expect(keys(page)).toBeHidden();
+    await atHeight(page, 'peek');
+  });
+
+  test('Level in the Menu shows the choice, even from typing begun at Peek', async ({ page }) => {
+    await visit(page, CIRCLE);
+    await peekBox(page).tap();
+    await menuButton(page).tap();
+    await page.getByRole('button', { name: 'Level', exact: true }).tap();
+    await expect(keys(page)).toBeHidden();
+    await atHeight(page, 'half');
+    await expect(page.getByRole('group', { name: 'Level' })).toBeInViewport({ ratio: 1 });
+  });
+
+  test('a key that would pass 200 characters types nothing, and says so', async ({ page }) => {
+    await visit(page, linkTo(['x']));
+    await peekBox(page).tap();
+    const full = `${'1+'.repeat(99)}12`;
+    await boxOf(page).evaluate((box, text) => {
+      if (!(box instanceof HTMLInputElement)) return;
+      box.value = text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.setSelectionRange(2, 2);
+    }, full);
+    await key(page, 'sine').tap();
+    await expect(boxOf(page)).toHaveValue(full);
+    await expect(page.locator('.entry')).toContainText('That is too long: I kept the first 200 characters.');
+  });
+
+  test('every key is named by what it shows, and axe agrees', async ({ page }) => {
+    await visit(page);
+    await boxOf(page).tap();
+    await expect(key(page, 'sine')).toHaveAccessibleName('sin, sine');
+    await expect(key(page, 'natural log')).toHaveAccessibleName('ln, natural log');
+    await expect(key(page, 'letters')).toHaveAccessibleName('abc, letters');
+    await expectNoViolations(page);
+  });
+
+  test('a page key pressed from a keyboard leaves the focus on the way back', async ({ page }) => {
+    await visit(page, linkTo(['x']));
+    await peekBox(page).tap();
+    await key(page, 'letters').focus();
+    await page.keyboard.press('Enter');
+    await expect(key(page, 'numbers')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(key(page, 'letters')).toBeFocused();
+  });
+
+  test('Shift and Tab out of the box, typing from Peek, goes back to the Peek button', async ({ page }) => {
+    await visit(page, CIRCLE);
+    await peekBox(page).tap();
+    await page.keyboard.press('Shift+Tab');
+    await expect(peekBox(page)).toBeFocused();
+    await atHeight(page, 'peek');
+  });
+
+  test('a new slider is at the top of the panel when Done brings it', async ({ page }) => {
+    for (const [width, height] of [[320, 568], [390, 844], [844, 390]] as const) {
+      await page.setViewportSize({ width, height });
+      await visit(page, linkTo(['x^2']));
+      if (width === 844) await boxOf(page).tap();
+      else await peekBox(page).tap();
+      await tapKeys(page, 'right', 'plus', 'letters', 'c', 'Done');
+      const slider = await boxAround(page.locator('.slider').first());
+      const under = width === 844 ? await boxAround(page.locator('.panel')) : await boxAround(grab(page));
+      const top = width === 844 ? under.y : under.y + under.height;
+      expect(slider.y - top, `${width}`).toBeGreaterThanOrEqual(-1);
+      expect(slider.y - top, `${width}`).toBeLessThan(24);
+    }
+  });
+
+  test('while typing, the line under the box shows the equation as read, and nothing jumps', async ({ page }) => {
+    await visit(page, linkTo(['x']));
+    await peekBox(page).tap();
+    const asRead = page.locator('.as-read');
+    await expect(asRead).toBeVisible();
+    await expect(asRead).toHaveAttribute('aria-hidden', 'true');
+    const places = async () => [(await boxAround(boxOf(page))).y, (await boxAround(keys(page))).y];
+    const before = await places();
+    await tapKeys(page, 'right', 'divide', '2');
+    await expect(asRead.locator('mfrac')).toHaveCount(1);
+    expect(await places()).toEqual(before);
+    await tapKeys(page, 'plus', 'open bracket');
+    await expect(page.locator('.problem')).toBeVisible();
+    await expect(asRead).toBeHidden();
+    expect(await places()).toEqual(before);
+    await page.setViewportSize({ width: 390, height: 580 });
+    await expect(asRead).toBeHidden();
+  });
+
+  test('on a small phone the examples are in sight at a first visit', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await visit(page);
+    await expect(page.getByRole('list', { name: 'Examples' }).getByRole('button').first()).toBeInViewport({ ratio: 1 });
+  });
+
+  test('with text twice the size every column of keys is on the screen', async ({ page }) => {
+    for (const width of [390, 412]) {
+      await page.setViewportSize({ width, height: 844 });
+      await visit(page, linkTo(['x']));
+      await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+      await expect(app(page)).toHaveAttribute('data-layout', 'page');
+      await boxOf(page).tap();
+      for (const name of ['delete', 'Done']) {
+        await expect(key(page, name)).toBeVisible();
+        const found = await boxAround(key(page, name));
+        expect(found.x + found.width, `${name} at ${width}`).toBeLessThanOrEqual(width);
+      }
+      expect(await keys(page).evaluate((group) => group.scrollWidth - group.clientWidth)).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('Help says where the maths keys are', async ({ page }) => {
+    await visit(page);
+    await menuButton(page).tap();
+    await page.getByRole('button', { name: 'Help' }).tap();
+    const help = page.getByRole('dialog', { name: 'Help' });
+    for (const words of ['abc page', 'f(x) page', 'keyboard button beside the box', 'Done']) await expect(help).toContainText(words);
+    await expectNoViolations(page);
+  });
+
+  test('a tapped example does not take the focus to the box', async ({ page }) => {
+    await visit(page);
+    await page.getByRole('list', { name: 'Examples' }).getByRole('button').nth(1).tap();
+    await expect(boxOf(page)).not.toBeFocused();
+    await expect(keys(page)).toBeHidden();
+  });
+
+  test('a drag of the sheet downwards shows graph behind it, and the facts drag it too', async ({ page }) => {
+    await visit(page, linkTo(['x^2 - 1']));
+    await grab(page).tap();
+    const touch = await fingers(page);
+    const at = { ...(await middleOf(grab(page))), id: 1 };
+    await touch('touchStart', [at]);
+    for (let move = 1; move <= 5; move += 1) await touch('touchMove', [{ ...at, y: at.y + move * 30 }]);
+    await page.waitForTimeout(100);
+    const [graph, top] = [await boxAround(graphOf(page)), await sheetTop(page)];
+    expect(graph.y + graph.height).toBeGreaterThanOrEqual(top - 1);
+    await touch('touchCancel', []);
+    await atHeight(page, 'half');
+    await grab(page).tap();
+    await grab(page).tap();
+    await atHeight(page, 'peek');
+    const facts = { ...(await middleOf(page.locator('.peek-facts'))), id: 1 };
+    await touch('touchStart', [facts]);
+    // Slowly, so that it is a drag and not a flick.
+    for (let move = 1; move <= 5; move += 1) {
+      await page.waitForTimeout(80);
+      await touch('touchMove', [{ ...facts, y: facts.y - move * 45 }]);
+    }
+    await touch('touchEnd', []);
+    // Half or Full, by how fast the machine made the drag.
+    await expect(app(page)).toHaveAttribute('data-sheet', /^(half|full)$/);
+  });
+
+  test('on its side a mistake shows the line marked, and at 568 by 320 the box stays on the screen', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await visit(page, linkTo(['x']));
+    await boxOf(page).tap();
+    await tapKeys(page, 'right', 'plus', 'open bracket');
+    await expect(page.locator('.marked-line')).toBeVisible();
+    await expect(key(page, 'Done')).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 568, height: 320 });
+    await visit(page, linkTo(['x']));
+    const box = (await peekBox(page).isVisible()) ? peekBox(page) : boxOf(page);
+    await box.tap();
+    await expect(boxOf(page)).toBeInViewport({ ratio: 1 });
+    await expect(key(page, 'Done')).toBeInViewport({ ratio: 0.99 });
   });
 });

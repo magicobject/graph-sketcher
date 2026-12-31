@@ -4,7 +4,7 @@ import { element } from './draw/element.ts';
 import { createAnnouncer } from './ui/announce.ts';
 import { createCurves } from './ui/curves.ts';
 import { button, setHidden } from './ui/dom.ts';
-import { createEntry } from './ui/entry.ts';
+import { createEntry, MOST_CHARACTERS } from './ui/entry.ts';
 import { createFacts } from './ui/facts.ts';
 import { createGraphView } from './ui/graph-view.ts';
 import { createHelp } from './ui/help.ts';
@@ -17,7 +17,7 @@ import { createPointBox } from './ui/point.ts';
 import { createPolarControls } from './ui/polar.ts';
 import { createPrinting } from './ui/print.ts';
 import { Session } from './ui/session.ts';
-import { createSheet, type Sheet } from './ui/sheet.ts';
+import { createSheet, isTouchScreen, type Sheet } from './ui/sheet.ts';
 import { createSliders } from './ui/sliders.ts';
 
 const ZOOM_STEP = 1.25;
@@ -50,10 +50,12 @@ const curves = createCurves(session, () => sheet?.focusBox(), () => sheet?.typeI
 const levels = createLevels(session, () => {
   // An example has been tapped: show its graph.
   sheet?.showGraph();
-  sheet?.focusBox();
+  // On a touch screen the box is left alone: the graph is what was asked for.
+  if (!isTouchScreen()) sheet?.focusBox();
 });
 const keypad = createKeypad({
   box: entry.box, boxRow: entry.boxRow, isOwnEquation: () => entry.isOwnEquation(), onDone: () => sheet?.done(),
+  mostCharacters: MOST_CHARACTERS, onTooLong: () => entry.sayTooLong(),
   onSwap: () => {
     sheet?.arrange();
     // Focused afresh, so that the phone shows or hides its own keyboard.
@@ -79,7 +81,7 @@ const redoButton = button('Redo', () => session.redo(), { class: 'wide-only' });
 
 const share = async (): Promise<void> => {
   linkWriter.flush();
-  const address = addressOf(session.state);
+  const address = addressOf(model.forLink(session.state));
   try {
     if (matchMedia('(pointer: coarse)').matches && typeof navigator.share === 'function') {
       await navigator.share({ title: 'Graph sketcher', url: address });
@@ -176,7 +178,7 @@ function measureGraph(): boolean {
   const widthPx = graph.root.clientWidth;
   const heightPx = graph.root.clientHeight;
   if (widthPx === 0 || heightPx === 0) return false;
-  model.setSize({ widthPx, heightPx }, sheet?.graphHeightAtHalfPx() ?? heightPx);
+  model.setSize({ widthPx, heightPx }, sheet?.graphHeightAtHalfPx() ?? heightPx, sheet === null ? null : sheet.linkHeightPx(heightPx));
   return true;
 }
 
@@ -215,14 +217,19 @@ function render(): void {
   }
 }
 
+const writeLink = (): void => linkWriter.write(model.forLink(session.state));
+
 session.subscribe(() => {
-  linkWriter.write(session.state);
+  writeLink();
   redraw();
 });
 
 // The buttons too: they grow with the text, and the labels must then be measured and placed again.
 const sizes = new ResizeObserver(() => {
-  if (measureGraph()) redraw();
+  if (!measureGraph()) return;
+  redraw();
+  // A phone turned on its side shows a chosen window at another size, and the address follows.
+  writeLink();
 });
 sizes.observe(graph.root);
 sizes.observe(graph.topRight);

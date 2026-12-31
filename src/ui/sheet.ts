@@ -93,6 +93,8 @@ export interface Sheet {
   update(snapshot: Snapshot): void;
   /** How tall the graph is with the panel at Half, or null where the panel has no heights. */
   graphHeightAtHalfPx(): number | null;
+  /** The height of graph a window in the address is meant for, or null where it is the graph's own, as on a wide screen. */
+  linkHeightPx(graphHeightPx: number): number | null;
   /** Goes to the box to type, with the keypad on a touch screen. */
   typeInBox(): void;
   /** Puts the focus in the box without asking for keys. */
@@ -133,15 +135,18 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
   if (isTouchScreen()) keypad.close();
 
   let heights: Heights = { peek: 0, half: 0, full: 0 };
+  /** The graph's height with the sheet at Half. Kept while the phone's own keyboard makes the page short. */
+  let halfGraphPx = 0;
   let drag: { readonly pointer: number; readonly startY: number; readonly startPx: number; moved: boolean; trail: { readonly y: number; readonly timeMs: number }[] } | null = null;
   let isClickFromDrag = false;
   let isChoosing = isChoosingLevel(session.state);
-  let sliderCount: number | null = null;
+  let sliderNames: ReadonlySet<string> | null = null;
   /** What the screen was like when typing began, to go back to. */
-  let beforeTyping: { readonly height: SheetHeight; readonly lines: readonly string[]; readonly sliders: number } | null = null;
+  let beforeTyping: { readonly height: SheetHeight; readonly lines: readonly string[]; readonly sliders: ReadonlySet<string> } | null = null;
 
   const setHeight = (height: SheetHeight): void => {
     if (height === session.screen.sheet) return arrange();
+    panel.style.removeProperty('--tail');
     session.setScreen({ sheet: height });
     arrange();
   };
@@ -165,51 +170,61 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
     if (layout !== 'sheet') return;
     heights = sheetHeights({ appPx: app.clientHeight, peekPx: probe.offsetHeight, stripPx: topButtons.offsetTop + topButtons.offsetHeight + STRIP_GAP_PX, isChoosing: isChoosingLevel(session.state) });
     app.style.setProperty('--sheet-px', `${heights[sheet]}px`);
+    if (!keypad.usesPhoneKeyboard || halfGraphPx === 0) halfGraphPx = app.clientHeight - heights.half;
     // The graph gives way up to Half. Above that the sheet covers it.
     app.style.setProperty('--resting-px', `${Math.min(heights[sheet], heights.half)}px`);
   }
 
   // ---------- Dragging the grab bar ----------
 
-  grab.addEventListener('pointerdown', (event) => {
-    isClickFromDrag = false;
-    if (!event.isPrimary || event.button !== 0) return;
-    drag = { pointer: event.pointerId, startY: event.clientY, startPx: panel.offsetHeight, moved: false, trail: [{ y: event.clientY, timeMs: event.timeStamp }] };
-    grab.setPointerCapture(event.pointerId);
-  });
-  grab.addEventListener('pointermove', (event) => {
-    if (drag === null || event.pointerId !== drag.pointer) return;
-    const upPx = drag.startY - event.clientY;
-    if (!drag.moved && Math.abs(upPx) < DRAG_SLOP_PX) return;
-    drag.moved = true;
-    drag.trail = [...drag.trail.filter(({ timeMs }) => event.timeStamp - timeMs < SPEED_OVER_MS), { y: event.clientY, timeMs: event.timeStamp }];
-    const heightPx = Math.max(heights.peek, Math.min(heights.full, drag.startPx + upPx));
-    // Only the sheet moves. The graph is sized once, when the drag ends.
-    app.style.setProperty('--sheet-px', `${heightPx}px`);
-    app.dataset['sheet'] = heightPx > heights.peek + DRAG_SLOP_PX * 3 ? 'half' : 'peek';
-  });
-  grab.addEventListener('pointerup', (event) => {
-    if (drag === null || event.pointerId !== drag.pointer) return;
-    const { moved, trail, startY, startPx } = drag;
-    drag = null;
-    if (!moved) return;
-    isClickFromDrag = true;
-    const from = trail[0];
-    const speed = from === undefined || event.timeStamp <= from.timeMs ? 0 : (from.y - event.clientY) / (event.timeStamp - from.timeMs);
-    setHeight(heightAfterDrag(heights, startPx + startY - event.clientY, speed));
-  });
-  // A finger taken away leaves the sheet where it was.
-  const abandon = (event: PointerEvent): void => {
-    if (drag === null || event.pointerId !== drag.pointer) return;
-    drag = null;
-    arrange();
-  };
-  grab.addEventListener('pointercancel', abandon);
-  grab.addEventListener('lostpointercapture', abandon);
+  // The line of facts at Peek is part of the header too.
+  for (const handle of [grab, peekFacts]) makeDraggable(handle);
+
+  function makeDraggable(handle: HTMLElement): void {
+    handle.addEventListener('pointerdown', (event) => {
+      isClickFromDrag = false;
+      if (!event.isPrimary || event.button !== 0) return;
+      drag = { pointer: event.pointerId, startY: event.clientY, startPx: panel.offsetHeight, moved: false, trail: [{ y: event.clientY, timeMs: event.timeStamp }] };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener('pointermove', (event) => {
+      if (drag === null || event.pointerId !== drag.pointer) return;
+      const upPx = drag.startY - event.clientY;
+      if (!drag.moved && Math.abs(upPx) < DRAG_SLOP_PX) return;
+      // Going down would leave a gap under the graph, so it is drawn once at its height for Peek.
+      if (!drag.moved && upPx < 0) app.style.setProperty('--resting-px', `${heights.peek}px`);
+      drag.moved = true;
+      drag.trail = [...drag.trail.filter(({ timeMs }) => event.timeStamp - timeMs < SPEED_OVER_MS), { y: event.clientY, timeMs: event.timeStamp }];
+      const heightPx = Math.max(heights.peek, Math.min(heights.full, drag.startPx + upPx));
+      // Only the sheet moves. The graph is sized once, when the drag ends.
+      app.style.setProperty('--sheet-px', `${heightPx}px`);
+      app.dataset['sheet'] = heightPx > heights.peek + DRAG_SLOP_PX * 3 ? 'half' : 'peek';
+    });
+    handle.addEventListener('pointerup', (event) => {
+      if (drag === null || event.pointerId !== drag.pointer) return;
+      const { moved, trail, startY, startPx } = drag;
+      drag = null;
+      if (!moved) return;
+      isClickFromDrag = true;
+      const from = trail[0];
+      const speed = from === undefined || event.timeStamp <= from.timeMs ? 0 : (from.y - event.clientY) / (event.timeStamp - from.timeMs);
+      setHeight(heightAfterDrag(heights, startPx + startY - event.clientY, speed));
+    });
+    // A finger taken away leaves the sheet where it was.
+    const abandon = (event: PointerEvent): void => {
+      if (drag === null || event.pointerId !== drag.pointer) return;
+      drag = null;
+      arrange();
+    };
+    handle.addEventListener('pointercancel', abandon);
+    handle.addEventListener('lostpointercapture', abandon);
+  }
 
   // ---------- Typing ----------
 
   const raise = (): void => {
+    // The panel's controls are out of sight while typing, so the keys are put away first.
+    endTyping();
     if (session.screen.sheet === 'peek') setHeight('half');
     else arrange();
   };
@@ -222,7 +237,8 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
     }
     if (!session.screen.isTyping) {
       const { sheet } = session.screen;
-      beforeTyping = { height: sheet, lines: session.state.lines, sliders: sliderCount ?? 0 };
+      beforeTyping = { height: sheet, lines: session.state.lines, sliders: sliderNames ?? new Set() };
+      panel.style.removeProperty('--tail');
       keypad.open(session.state.level);
       session.setScreen({ isTyping: true, sheet: sheet === 'peek' ? 'half' : sheet });
     }
@@ -230,7 +246,7 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
     box.focus();
     if (entry.isOwnEquation()) box.select();
     // Where the page scrolls, the keys under the box may be off the screen.
-    if (app.dataset['layout'] === 'page') keypad.root.scrollIntoView({ block: 'nearest' });
+    if (app.dataset['layout'] === 'page') entry.root.scrollIntoView({ block: 'start' });
   }
 
   function endTyping(): void {
@@ -239,11 +255,24 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
     beforeTyping = null;
     keypad.close();
     // A new slider, or a mistake to be read, must not be left out of sight.
-    const hasMoreToShow = (sliderCount ?? 0) > sliders || box.getAttribute('aria-invalid') === 'true';
+    const newSliders = [...(sliderNames ?? [])].filter((name) => !sliders.has(name));
+    const hasMoreToShow = newSliders.length > 0 || box.getAttribute('aria-invalid') === 'true';
     // The graph was small while typing, and what was typed is fitted to the graph there is now.
     if (lines !== session.state.lines) forgetFit();
     session.setScreen({ isTyping: false, sheet: height === 'peek' && hasMoreToShow ? 'half' : height });
     arrange();
+    bringIntoSight(newSliders);
+  }
+
+  /** Scrolls the panel so that the first of these sliders is at its top, under the grab bar. */
+  function bringIntoSight(names: readonly string[]): void {
+    const slider = [...panel.querySelectorAll('.slider')].find((found) => names.includes(found.querySelector('input[type="range"]')?.getAttribute('aria-label') ?? ''));
+    if (slider === undefined) return;
+    if (app.dataset['layout'] === 'page') return slider.scrollIntoView({ block: 'start' });
+    const target = panel.scrollTop + slider.getBoundingClientRect().top - panel.getBoundingClientRect().top - grabRow.offsetHeight - 4;
+    // With little under the slider, room is added so that it can still come to the top.
+    panel.style.setProperty('--tail', `${Math.max(0, target - (panel.scrollHeight - panel.clientHeight))}px`);
+    panel.scrollTop = target;
   }
 
   function done(): void {
@@ -258,6 +287,14 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
 
   box.addEventListener('click', () => {
     if (isTouchScreen() && !session.screen.isTyping) typeInBox();
+  });
+  // Shift and Tab from the box, with the sheet's other controls out of sight, would leave the focus nowhere.
+  box.addEventListener('keydown', (event) => {
+    if (event.key !== 'Tab' || !event.shiftKey || beforeTyping?.height !== 'peek' || app.dataset['layout'] !== 'sheet') return;
+    event.preventDefault();
+    box.blur();
+    endTyping();
+    (session.screen.sheet === 'peek' ? peekBox : grab).focus();
   });
   panel.addEventListener('focusout', () => {
     // Looked at once the focus has arrived: in between, as with Tab, nothing has it. A page of keys being redrawn
@@ -324,8 +361,8 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
   function update(snapshot: Snapshot): void {
     keypad.setLevel(snapshot.state.level);
     const names = new Set(snapshot.drawn.flatMap((line) => (line.status === 'ready' ? line.parameters : [])));
-    const hasNewSlider = sliderCount === 0 && names.size > 0;
-    sliderCount = names.size;
+    const hasNewSlider = sliderNames?.size === 0 && names.size > 0;
+    sliderNames = names;
     const hasStartedChoosing = !isChoosing && isChoosingLevel(snapshot.state);
     isChoosing = isChoosingLevel(snapshot.state);
     if ((hasNewSlider || hasStartedChoosing) && !session.screen.isTyping) raise();
@@ -333,7 +370,7 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
   }
 
   function reset(): void {
-    sliderCount = null;
+    sliderNames = null;
     isChoosing = isChoosingLevel(session.state);
     setHeight(isChoosing ? 'half' : 'peek');
   }
@@ -343,7 +380,13 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
 
   const graphHeightAtHalfPx = (): number | null => (app.dataset['layout'] === 'sheet' && app.dataset['typing'] === 'no' ? app.clientHeight - heights.half : null);
 
-  return { arrange, update, graphHeightAtHalfPx, typeInBox, focusBox: () => {
+  const linkHeightPx = (graphHeightPx: number): number | null => {
+    const layout = app.dataset['layout'];
+    if (layout === 'wide') return null;
+    return layout === 'sheet' && halfGraphPx > 0 ? halfGraphPx : graphHeightPx;
+  };
+
+  return { arrange, update, graphHeightAtHalfPx, linkHeightPx, typeInBox, focusBox: () => {
     raise();
     box.focus();
   }, raise, showGraph: () => {

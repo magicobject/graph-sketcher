@@ -110,9 +110,11 @@ test('going into the box selects an equation the app put there, and a second cli
   await expect(boxOf(page)).toHaveValue('x^3 + 1');
 });
 
-test('an example just chosen is ready to be typed over, and two clicks place the cursor in it', async ({ page }) => {
+test('an example just chosen is ready to be typed over, and two clicks place the cursor in it', async ({ page, hasTouch }) => {
   await open(page);
   await page.getByRole('list', { name: 'Examples' }).getByRole('button', { name: /natural log/ }).click();
+  // On a touch screen the graph is what was asked for: the box is left until it is tapped.
+  if (hasTouch) await boxOf(page).click();
   await expect(boxOf(page)).toBeFocused();
   await page.keyboard.type('2x');
   await expect(boxOf(page)).toHaveValue('2x');
