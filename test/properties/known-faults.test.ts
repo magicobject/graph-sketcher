@@ -41,8 +41,8 @@ function hasSymptom(curve: Expr, symptom: KnownFault['symptom']): boolean {
   }
 }
 
-test('there are 10 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
-  assert.equal(KNOWN_FAULTS.length, 10);
+test('there are 12 known faulty inputs and 1 known kind of fault in the app, and each input still happens', () => {
+  assert.equal(KNOWN_FAULTS.length, 12);
   for (const { typed, symptom } of KNOWN_FAULTS) {
     const result = parseStatement(typed);
     assert.ok(result.ok && result.statement.kind === 'cartesian', `${typed} should be understood`);

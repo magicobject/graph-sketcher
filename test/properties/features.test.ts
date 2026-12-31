@@ -18,6 +18,10 @@ function sizeNearby(f: RealFunction, x: number): number {
   return Math.max(0, ...values.filter((value) => !Number.isNaN(value)).map(Math.abs));
 }
 
+/** The sign changes from one side to the other, and f in the middle is much nearer 0 than either, as at no jump. */
+const isCrossing = (value: number, left: number, right: number): boolean =>
+  left * right <= 0 && Math.abs(value) <= 0.5 * Math.min(Math.abs(left), Math.abs(right));
+
 /**
  * What is wrong with a reported root, or null. A change of sign is not enough: the curve of x + |x|/x changes sign at 0 by
  * jumping, so f there must also be much nearer 0 than it is a little way off.
@@ -42,7 +46,11 @@ function faultInRoot(f: RealFunction, x: number): string | null {
   if (Math.abs(value) <= 1e-6 * size) return null;
   // A very steep root, such as (cot x)^(1/6) at pi/2, where no computer number gives 0 (the nearest gives 0.002): the
   // sign changes right there and f is nearer 0 than a billionth away, or f is many times further from 0 a billionth away.
-  if (left * right <= 0 && Math.abs(value) <= size && Math.abs(value) <= 0.5 * Math.min(Math.abs(left), Math.abs(right))) return null;
+  if (Math.abs(value) <= size && isCrossing(value, left, right)) return null;
+  // The same from one double to the next, for a curve that swings faster than that: asinh(x cot(sech^-1(2 + x))) has a
+  // root between the two doubles nearest -2, where f is -0.17 at one and 1.1 at the other.
+  const oneDouble = (Math.abs(x) * Number.EPSILON) / 2;
+  if (Math.abs(value) <= size && isCrossing(value, f(x - oneDouble), f(x + oneDouble))) return null;
   const sides = [left, right].filter((side) => !Number.isNaN(side)).map(Math.abs);
   if (sides.length > 0 && Math.min(...sides) >= 5 * Math.abs(value) && Math.abs(value) <= 0.05 * size) return null;
   return `gives f = ${value}, where f nearby is ${size}`;

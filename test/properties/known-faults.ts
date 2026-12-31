@@ -85,6 +85,19 @@ export const KNOWN_FAULTS: readonly KnownFault[] = [
     reason: 'With f(x) = 3, tidying drops the gap of x/x because f(1/x) has none at 0 either, and then 3 is put in for f(1/x): '
       + 'the tidied or stretched curve has a value at 0, where there was none. Found with PROPERTY_SEED=40003.',
   },
+  // Two more of the same, as the tests met them: f is a constant, so what was written around it goes with its argument.
+  {
+    input: "add(add(f''(divide(cosech(x), x)), x), subtract(acot(atan(x)), divide(x, multiply(1, x))))",
+    typed: 'x/x + f(1/x)',
+    symptom: 'gap-filled-beside-a-constant',
+    reason: "The same fault with f''(cosech(x)/x), where f is a constant. PROPERTY_SEED=50006.",
+  },
+  {
+    input: 'subtract(add(f(divide(subtract(x, x), x)), 4), divide(x, multiply(9, x)))',
+    typed: 'x/x + f(1/x)',
+    symptom: 'gap-filled-beside-a-constant',
+    reason: 'The same fault with f((x - x)/x), where f is a constant. PROPERTY_SEED=50012.',
+  },
 ];
 
 // ---------- The one known kind ----------
