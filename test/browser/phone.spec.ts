@@ -1199,6 +1199,22 @@ test.describe('keys that stay still, and fingers that are not typing', () => {
     await expect(boxOf(page)).toHaveValue('x');
   });
 
+  // A second finger gives no click, so the page key and Done are clicked as a screen reader clicks them.
+  for (const [press, shows] of [['letters', 'a'], ['Done', null]] as const) {
+    test('the ' + press + ' key types the letter of a finger still waiting before it does its own work', async ({ page }) => {
+      await typingWherePageScrolls(page);
+      const touch = await fingers(page);
+      await touch('touchStart', [{ ...(await middleOf(key(page, '1'))), id: 1 }]);
+      await expect(boxOf(page)).toHaveValue('x');
+      await key(page, press).dispatchEvent('click');
+      await expect(boxOf(page)).toHaveValue('x1');
+      if (shows !== null) await expect(key(page, shows)).toBeVisible();
+      await touch('touchEnd', []);
+      await page.waitForTimeout(300);
+      await expect(boxOf(page)).toHaveValue('x1');
+    });
+  }
+
   for (const [doing, firstStep, secondStep] of [['a pinch', -12, 12], ['a two-finger scroll', 15, 15]] as const) {
     test(doing + ' on the keys types nothing', async ({ page }) => {
       await typingWherePageScrolls(page);
