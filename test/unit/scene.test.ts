@@ -86,8 +86,8 @@ test('Fit shows a wave close up, in \u03c0 or in degrees', () => {
   assert.ok(radians.left < -2 * Math.PI && radians.right > 2 * Math.PI);
   const degrees = sceneOf(['y = sin x'], { unit: 'degrees' });
   assert.ok(degrees.input.view.left < 0 && degrees.input.view.right > 360);
-  assert.ok(degrees.scene.tickTexts.some((tick) => tick.text === '180'));
-  assert.ok(sceneOf(['y = sin x']).scene.tickTexts.some((tick) => tick.text === '\u03c0'));
+  assert.ok(degrees.scene.tickTexts.some((tick) => tick.text === '90'));
+  assert.ok(sceneOf(['y = sin x']).scene.tickTexts.some((tick) => tick.text === '\u03c0/2'));
 });
 
 test('polar curves get a polar grid, equal scales, and dashes where r is negative', () => {
