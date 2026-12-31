@@ -633,6 +633,17 @@ test.describe('round two', () => {
     }
   });
 
+  test('on its side, and where the page scrolls, a moved graph is the same after a reload', async ({ page }) => {
+    for (const [width, height] of [[844, 390], [568, 320]] as const) {
+      await page.setViewportSize({ width, height });
+      await visit(page, CIRCLE);
+      await dragGraph(page);
+      const once = await placeOfCircle(page);
+      await reload(page);
+      expectSamePlace(await placeOfCircle(page), once);
+    }
+  });
+
   test('Share gives the address that shows the graph as it is, and so does a slider holding the window', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
