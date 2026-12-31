@@ -1,0 +1,98 @@
+// Test plan section 3, property 5: every root reported gives f close to 0, and every turning point has a gradient close
+// to 0, compared with the size of f nearby. f is only ever asked for its values here: gradients are worked out from those.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { findFeatures } from '../../src/core/analyse.ts';
+import { compile } from '../../src/core/evaluate.ts';
+import type { Feature, Interval, RealFunction } from '../../src/core/types.ts';
+import { corpus } from './generator.ts';
+import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, show, spreadAt, type Failure } from './support.ts';
+
+const RANGE: Interval = { from: -10, to: 10, includesFrom: true, includesTo: true };
+
+/** The largest |f| a little way off on either side: what "close to 0" is measured against. */
+function sizeNearby(f: RealFunction, x: number): number {
+  const values = [0.001, 0.01, 0.1].flatMap((distance) => [f(x - distance), f(x + distance)]);
+  return Math.max(0, ...values.filter((value) => !Number.isNaN(value)).map(Math.abs));
+}
+
+/** What is wrong with a reported root, or null. */
+function faultInRoot(f: RealFunction, x: number): string | null {
+  const size = sizeNearby(f, x);
+  const value = f(x);
+  // Within 1e-9 of x, the places a root can be to the accuracy a computer can hold.
+  const distance = 1e-9 * Math.max(1, Math.abs(x));
+  const [left, right] = [f(x - distance), f(x + distance)];
+  if (Number.isNaN(value)) {
+    // The end of a curve, at a place no computer number hits exactly, as for a square root: just inside, it is nearly 0.
+    const inside = [left, right].filter((side) => !Number.isNaN(side)).map(Math.abs);
+    return Math.min(...inside) <= 1e-3 * size ? null : `is where f has no value and is not near 0 (${left}, ${right})`;
+  }
+  if (Math.abs(value) <= 1e-6 * size) return null;
+  // A very steep root: not small at x, but the sign changes right there and f is no bigger than it is further off.
+  if (left * right <= 0 && Math.abs(value) <= size) return null;
+  return `gives f = ${value}, where f nearby is ${size}`;
+}
+
+/**
+ * Steps to take the gradient over, as shares of x. A curve can turn so fast that a step is too wide for it: cos(atanh(x/pi))
+ * turns 2e-5 short of pi, where a step of 3e-6 is out by 100, and again 4e-8 short of it, where that step is off the curve.
+ */
+const GRADIENT_STEPS = [1e-6, 1e-7, 1e-8, 1e-9];
+
+function faultInTurningPoint(f: RealFunction, point: Extract<Feature, { kind: 'turning-point' }>): string | null {
+  const { x, y, nature } = point;
+  const size = sizeNearby(f, x);
+  const value = f(x);
+  if (!(Math.abs(y - value) <= 1e-6 * Math.max(1, Math.abs(value)))) return `is given height ${y}, but f is ${value}`;
+  const gradients: number[] = [];
+  for (const share of GRADIENT_STEPS) {
+    const step = share * Math.max(1, Math.abs(x));
+    const [before, after] = [f(x - step), f(x + step)];
+    const gradient = (after - before) / (2 * step);
+    gradients.push(gradient);
+    if (!(Math.abs(gradient) <= 1e-4 * size)) continue;
+    const slack = 1e-12 * Math.max(1, Math.abs(value));
+    const isBeyond = (other: number): boolean => (nature === 'maximum' ? other > value + slack : other < value - slack);
+    return isBeyond(before) || isBeyond(after) ? `is called a ${nature} and is not one` : null;
+  }
+  return `has gradient ${gradients.join(', then ')} over smaller and smaller steps, where f nearby is ${size}`;
+}
+
+test('property 5: roots give f close to 0 and turning points have gradient close to 0 (400 of the 2,000)', (context) => {
+  const failures: Failure[] = [];
+  let checkedCount = 0;
+  let rootCount = 0;
+  let turningCount = 0;
+  let excusedCount = 0;
+  for (const one of corpus().filter((each) => each.index % 10 >= 8)) {
+    const curve = expanded(one);
+    if (curve === null || one.variable !== 'x') continue;
+    const f = compile(curve, 'x', one.parameters);
+    let judged = 0;
+    for (const feature of findFeatures(curve, one.parameters, RANGE).features) {
+      let fault: string | null;
+      if (feature.kind === 'root') {
+        fault = faultInRoot(f, feature.x);
+        rootCount += 1;
+        // Where rounding alone could make the value 0, the value says nothing against the root.
+        if (fault !== null && couldBe(0, spreadAt(curve, 'x', feature.x, one.parameters), 1e-9)) {
+          fault = null;
+          excusedCount += 1;
+        }
+      } else if (feature.kind === 'turning-point') {
+        fault = faultInTurningPoint(f, feature);
+        turningCount += 1;
+      } else continue;
+      judged += 1;
+      if (fault !== null) failures.push({ input: show(one.expr), message: describeFailure(one, `the ${feature.kind} ${fault}`, feature.x) });
+    }
+    if (judged > 0) checkedCount += 1;
+  }
+  context.diagnostic(`checked ${checkedCount} expressions: ${rootCount} roots, ${turningCount} turning points, ${excusedCount} roots put down to rounding`);
+  assert.ok(checkedCount >= 150, `only ${checkedCount} expressions had a root or turning point`);
+  assert.ok(rootCount >= 200, `only ${rootCount} roots`);
+  assert.ok(turningCount >= 150, `only ${turningCount} turning points`);
+  assert.ok(excusedCount <= 0.03 * rootCount, `${excusedCount} roots put down to rounding`);
+  assertOnlyKnownFaults(failures);
+});
