@@ -6,6 +6,8 @@ import type { Point, RealFunction } from '../core/types.ts';
 /** 96 steps to a unit across -10 to 10, so that halves, thirds and quarters are looked at exactly. */
 const STEPS = 1920;
 const HALVINGS = 60;
+/** Enough to tell a meeting from an asymptote, whose gap grows a thousandfold in ten halvings. */
+const MEETING_HALVINGS = 16;
 /** A curve that breaks this often is not one whose every break matters to the window. */
 const MOST_BREAKS_LOOKED_AT = 200;
 /** A change smaller than this share of the height is rounding, not the shape of the curve. */
@@ -48,10 +50,10 @@ function shootsOff(curve: RealFunction, x: number, side: 1 | -1, step: number): 
 }
 
 /** Halves a gap until its two ends all but touch, keeping what isLeft says is true of the left end. */
-function closeIn(left: number, right: number, isLeft: (x: number) => boolean): readonly [number, number] {
+function closeIn(left: number, right: number, isLeft: (x: number) => boolean, halvings = HALVINGS): readonly [number, number] {
   let low = left;
   let high = right;
-  for (let halving = 0; halving < HALVINGS; halving += 1) {
+  for (let halving = 0; halving < halvings; halving += 1) {
     const middle = (low + high) / 2;
     if (middle === low || middle === high) break;
     if (isLeft(middle)) low = middle;
@@ -167,14 +169,14 @@ export function scan(curve: RealFunction, from: number, to: number): Scan {
   });
 
   // Beside a pole, a turn or bend that is higher than the curve a little further out is only part of the climb.
-  const isPartOfClimb = ({ x, y }: Point): boolean => poles.some((pole) => {
-    const further = Math.abs(curve(pole + (x < pole ? -3 : 3) * BESIDE_POLE_STEPS * step));
-    return Math.abs(pole - x) <= BESIDE_POLE_STEPS * step && y !== 0 && Math.abs(y) > further;
-  });
+  const isPartOfClimb = ({ x, y }: Point): boolean => {
+    const pole = y === 0 ? undefined : poles.find((near) => Math.abs(near - x) <= BESIDE_POLE_STEPS * step);
+    return pole !== undefined && Math.abs(y) > Math.abs(curve(pole + (x < pole ? -3 : 3) * BESIDE_POLE_STEPS * step));
+  };
 
   const real = heights.filter(Number.isFinite);
   return {
-    curve, places: poles.length === 0 ? places : places.filter((place) => !isPartOfClimb(place)), roots, poles, heights, hasValues: real.length > 0,
+    curve, places: places.filter((place) => !isPartOfClimb(place)), roots, poles, heights, hasValues: real.length > 0,
     lowest: real.reduce((least, height) => Math.min(least, height), Infinity),
     highest: real.reduce((most, height) => Math.max(most, height), -Infinity),
     turnCount: turnCount + broken.size,
@@ -188,12 +190,13 @@ export function meetingPlaces(first: Scan, second: Scan, from: number, to: numbe
   if (gaps.filter((gap) => gap === 0).length > STEPS / 10) return [];
   const step = (to - from) / STEPS;
   const poles = [...new Set([...first.poles, ...second.poles])].sort((one, other) => one - other);
+  let poleCount = 0;
   const gapAt = (x: number): number => first.curve(x) - second.curve(x);
   /** A gap that changes sign closes to nothing where they cross, and grows where one of them shoots off. */
   const crossingIn = (left: number, right: number): readonly Point[] => {
     const [atLeft, atRight] = [gapAt(left), gapAt(right)];
     if (!(atLeft * atRight < 0)) return [];
-    const [low, high] = closeIn(left, right, (x) => (gapAt(x) > 0) === atLeft > 0);
+    const [low, high] = closeIn(left, right, (x) => (gapAt(x) > 0) === atLeft > 0, MEETING_HALVINGS);
     const x = Math.abs(gapAt(low)) <= Math.abs(gapAt(high)) ? low : high;
     return Math.abs(gapAt(x)) <= Math.min(Math.abs(atLeft), Math.abs(atRight)) ? [{ x, y: first.curve(x) }] : [];
   };
@@ -202,9 +205,11 @@ export function meetingPlaces(first: Scan, second: Scan, from: number, to: numbe
     const next = gaps[index + 1] ?? NaN;
     const before = gaps[index - 1] ?? NaN;
     const height = first.heights[index] ?? NaN;
+    const firstPole = poleCount;
+    while ((poles[poleCount] ?? Infinity) <= nextX) poleCount += 1;
     if (gap === 0) return [{ x, y: height }];
     // They may meet in the very step where one of them shoots off, so each side of the pole is looked at.
-    const polesHere = poles.filter((pole) => pole >= x && pole <= nextX);
+    const polesHere = poles.slice(firstPole, poleCount);
     if (index < STEPS && polesHere.length > 0) {
       const edge = POLE_EDGE_SHARE * step;
       const starts = [x, ...polesHere.map((pole) => pole + edge)];

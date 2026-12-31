@@ -312,10 +312,13 @@ function showingBranches(window: Frame, prepared: PreparedLine, parameters: Para
   if (!(from < to)) return window;
   const { heights, poles } = scan(compile(prepared.drawable.expr, 'x', parameters), from, to);
   if (poles.length === 0) return window;
-  const branches = poles.map((): number[] => []).concat([[]]);
+  const inOrder = [...poles].sort((one, other) => one - other);
+  const branches = inOrder.map((): number[] => []).concat([[]]);
+  let polesPassed = 0;
   heights.forEach((height, index) => {
     const x = from + ((to - from) * index) / (heights.length - 1);
-    if (Number.isFinite(height)) branches[poles.filter((pole) => pole < x).length]?.push(height);
+    while ((inOrder[polesPassed] ?? Infinity) < x) polesPassed += 1;
+    if (Number.isFinite(height)) branches[polesPassed]?.push(height);
   });
   const widest = highestOf(branches.map((branch) => branch.length));
   const reaches = branches.filter((branch) => branch.length > 0 && branch.length >= SLIVER_SHARE * widest).flatMap((branch) => {

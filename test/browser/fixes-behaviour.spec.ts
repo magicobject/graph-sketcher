@@ -430,3 +430,38 @@ test('spec 4.8: six very hard curves open, and are dragged, without a freeze for
   expect(openingMs).toBeLessThan(6000);
   expect(draggingMs).toBeLessThan(200);
 });
+
+test('S1 a link opened just after typing is not lost to the late writing of the address', async ({ page }) => {
+  await open(page);
+  // The first change is written at once and the next one waits its turn, so the last one is still to be written.
+  for (const text of ['2x', '2x + 1', '2x + 12']) await boxOf(page).fill(text);
+  // The browser has the new address before the page hears of it. Here the page hears of it well after the writing is due.
+  await page.evaluate(async (address) => {
+    history.replaceState(null, '', `#${address}`);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    dispatchEvent(new HashChangeEvent('hashchange'));
+  }, linkTo(['y = sin x']).split('#')[1] ?? '');
+  await expect(boxOf(page)).toHaveValue('y = sin x');
+  await expectAddress(page, /sin/);
+});
+
+test('E9 pressing Degrees while a slider plays fits the curve again', async ({ page }) => {
+  await open(page, linkTo(['a sin x'], '&a=1'));
+  await page.getByRole('button', { name: 'Play a' }).click();
+  await expectAddress(page, /window=/);
+  await page.getByRole('button', { name: 'Degrees' }).click();
+  // The slider holds the new window still, and it reaches 360.
+  await expectAddress(page, /window=-\d+(\.\d+)?,[34]\d\d/);
+});
+
+test('E9 on a graph under 480 px wide, trig in radians opens one turn wide, and both axes are always there', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, linkTo(['y = sin x']));
+  await expect(pictureOf(page)).toHaveAccessibleName(/\(\u03c0, 0\)/);
+  await expect(pictureOf(page)).not.toHaveAccessibleName(/2\u03c0/);
+  await open(page, linkTo(['y = x^2 + 50']));
+  await expect(onGraph(page, 'min (0, 50)')).toBeVisible();
+  // The x-axis is there: its numbers are, and 0 on the y-axis.
+  await expect(graphOf(page).locator('svg')).toContainText('\u22124\u22122');
+  await expect(graphOf(page).locator('svg').getByText('0', { exact: true })).toBeVisible();
+});

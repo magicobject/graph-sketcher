@@ -38,6 +38,8 @@ export interface LinkWriter {
 
 export function createLinkWriter(session: Session): LinkWriter {
   let written = encodeState(session.state);
+  /** The address as this page last knew it. */
+  let knownHash = location.hash;
   let waiting: string | null = null;
   let lastMs = -WRITE_EVERY_MS;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -46,11 +48,17 @@ export function createLinkWriter(session: Session): LinkWriter {
     if (timer !== null) clearTimeout(timer);
     timer = null;
     if (waiting === null) return;
+    // A link has just been opened, and the page is about to hear of it: writing now would put the old graph back.
+    if (location.hash !== knownHash) {
+      waiting = null;
+      return;
+    }
     written = waiting;
     waiting = null;
     lastMs = performance.now();
     try {
       history.replaceState(null, '', `#${written}`);
+      knownHash = location.hash;
     } catch {
       // Some browsers limit how often an address may change. The next change writes it.
     }
@@ -69,6 +77,7 @@ export function createLinkWriter(session: Session): LinkWriter {
       timer = null;
       waiting = null;
       written = encodeState(state);
+      knownHash = location.hash;
     },
   };
 }
