@@ -15,7 +15,7 @@ PROPERTY_SEED=8 node --test "test/properties/*.test.ts"
 **Known faults.** `known-faults.ts` lists the faults found in the app and not yet fixed: twelve exact inputs and one narrow kind. `known-faults.test.ts` counts them and checks that each still happens. They are of two sorts.
 
 - On curves that oscillate without end near the edge of their domain, such as `ln(sin(ln x))`: turning points or inflections with no height where there is no curve, holes labelled as minima, and roots where the curve jumps (`cot(ln(6 - x))`, where f is 1.48).
-- With a constant f, as f(x) = 3: tidying `x/x + f(1/x)` drops the gap of `x/x` because `f(1/x)` has none at 0 either, then f is put in, and the tidied, stretched or reflected curve has a value at 0 where there was none. `docs/later.md` does not list this one.
+- With a constant f, as f(x) = 3: tidying `x/x + f(1/x)` drops the gap of `x/x` because `f(1/x)` has none at 0 either, then f is put in, and the tidied, stretched or reflected curve has a value at 0 where there was none. It is in `docs/later.md`. The last three entries of `known-faults.ts` are this one fault, and the test that it still happens tries this one example for all three.
 
 The kind excuses only a feature with no height on an oscillating curve, at most 3 in one test. The same fault met in any other way fails, on purpose: add the input, or fix the app.
 
@@ -25,7 +25,7 @@ The kind excuses only a feature with no height on an oscillating curve, at most 
 
 **Excuses, and their limits.** Each is narrow and says why in a comment. Differences put down to numbers too large to hold are capped at 40 points in a test; the most met in the seeds below was 30.
 
-**Seeds run** (the whole property suite): the default, 1 to 7, 11, 303, 5150, 86420, 20270101, 20270115, 1001 to 1040 and 40001 to 40020. 73 of these 74 passed; 40019 found one more oscillating-curve input, which is now listed and passes. Then 50001 to 50020, not used before: 17 passed and 3 failed (50005, a test judge too strict for a real root; 50006 and 50012, the constant-f fault on new inputs). Those three were cured or listed and pass. **So a new seed can still fail**: expect it roughly one night in seven on this evidence, more often from a new form of a known fault or an unmet edge of rounding than from nothing. Look at the input, then list it or cure the judge.
+**Seeds run** (the whole property suite): the default, 1 to 7, 11, 303, 5150, 86420, 20270101, 20270115, 1001 to 1040 and 40001 to 40020. 73 of these 74 passed; 40019 found one more oscillating-curve input, which is now listed and passes. Then 50001 to 50020, not used before: 17 passed and 3 failed (50005, a test judge too strict for a real root; 50006 and 50012, the constant-f fault on new inputs). Those three were cured or listed and pass. **So a new seed can still fail**: expect it roughly one night in six (7 of the 40 seeds that the builder, the lead and the reviewer had not used before), more often from a new form of a known fault or an unmet edge of rounding than from nothing. Look at the input, then list it or cure the judge.
 
 **What was hard:** judging the app without trusting it. Most first failures were the test's own: a fixed number of quadrature panels that agreed with itself and was wrong at a corner; a gradient step too wide for `cos(tanh^-1(x/pi))`; a root such as `(cot x)^(1/6)` that no computer number lands on; `1/(1/y)` at `y = 0`. Each tolerance says why in a comment.
 

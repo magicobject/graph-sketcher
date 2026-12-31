@@ -11,10 +11,10 @@ import { CASE_COUNT, corpus, type Case } from './generator.ts';
 import { KNOWN_FAULTS } from './known-faults.ts';
 import { assertOnlyKnownFaults, couldBe, describeFailure, expanded, isSameValue, show, spreadAt, type Failure } from './support.ts';
 
-/** Regrouping and tidying move a value by rounding only, which is far inside this. */
 /** More points than this excused as a number too large to hold would hide a fault. */
 const MOST_OVERFLOWED = 40;
 const HUGE = 1e6;
+/** Regrouping and tidying move a value by rounding only, which is far inside this. */
 const TOLERANCE = 1e-9;
 
 /** A domain is not written (spec 2.1). */

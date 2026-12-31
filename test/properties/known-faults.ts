@@ -14,7 +14,7 @@ export interface KnownFault {
   readonly reason: string;
 }
 
-// All but the last are one sort of curve: it oscillates without end as x comes to the edge of its domain, and features near that edge
+// All but the last three are one sort of curve: it oscillates without end as x comes to the edge of its domain, and features near that edge
 // are wrong. None was met with the default seed.
 const NO_HEIGHT = 'Turning points or points of inflection are labelled where there is no curve, with a height that is not a number.';
 const AT_A_HOLE = 'A place where the curve has no value is labelled a minimum of height 0 (and one of them a root), instead of a hole.';
