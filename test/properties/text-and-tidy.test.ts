@@ -92,10 +92,10 @@ test('property 1: writing it out and typing it back gives the same function', (c
     if (problem !== null) failures.push({ input: show(one.expr), message: describeFailure(one, `typed back as "${text}" it ${problem.what}`, problem.point) });
   }
   context.diagnostic(`checked ${checkedCount}, too long to type ${tooLongCount}, points with a value ${pointsWithValues}, points excused as rounding ${excusedPoints}`);
+  assertOnlyKnownFaults(failures);
   assert.ok(checkedCount >= 0.95 * CASE_COUNT, `only ${checkedCount} checked`);
   assert.ok(pointsWithValues >= 10 * CASE_COUNT, `only ${pointsWithValues} points had a value`);
   assert.ok(excusedPoints <= 0.01 * pointsWithValues, `${excusedPoints} points put down to rounding`);
-  assertOnlyKnownFaults(failures);
 });
 
 test('property 2: simplify changes no value and fills no gap', (context) => {
@@ -125,9 +125,9 @@ test('property 2: simplify changes no value and fills no gap', (context) => {
     }
   }
   context.diagnostic(`checked ${checkedCount}, changed by tidying ${changedCount}, points with no value ${gapPoints}, points excused as rounding ${excusedPoints}`);
+  assertOnlyKnownFaults(failures);
   assert.ok(checkedCount >= 0.99 * CASE_COUNT, `only ${checkedCount} checked`);
   assert.ok(changedCount >= 0.15 * CASE_COUNT, `tidying changed only ${changedCount}`);
   assert.ok(gapPoints >= 2 * CASE_COUNT, `only ${gapPoints} points had no value`);
   assert.ok(excusedPoints <= 0.01 * 20 * CASE_COUNT, `${excusedPoints} points put down to rounding`);
-  assertOnlyKnownFaults(failures);
 });

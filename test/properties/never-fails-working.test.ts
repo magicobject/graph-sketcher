@@ -56,8 +56,8 @@ test('property 4: values, tidying, writing and transforming never throw, hang or
     });
   }
   context.diagnostic(robustness.summary());
-  assert.ok(robustness.fewestCalls() >= 0.99 * CASE_COUNT, `a part was called only ${robustness.fewestCalls()} times`);
   assertOnlyKnownFaults(robustness.failures);
+  assert.ok(robustness.fewestCalls() >= 0.99 * CASE_COUNT, `a part was called only ${robustness.fewestCalls()} times`);
 });
 
 test('property 4: areas never throw, hang or give an infinite number (500 of the 2,000)', (context) => {
@@ -77,6 +77,6 @@ test('property 4: areas never throw, hang or give an infinite number (500 of the
     else robustness.call(one, 'polarArea', () => polarArea(curve, parameters, from, to));
   }
   context.diagnostic(robustness.summary());
-  assert.ok(robustness.fewestCalls() >= 240, `a part was called only ${robustness.fewestCalls()} times`);
   assertOnlyKnownFaults(robustness.failures);
+  assert.ok(robustness.fewestCalls() >= 240, `a part was called only ${robustness.fewestCalls()} times`);
 });

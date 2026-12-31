@@ -77,8 +77,8 @@ test('property 7: a formula for the inverse undoes the function (500 of the 2,00
     if (hasFormula) expressionCount += 1;
   }
   context.diagnostic(`${formulaCount} formulas for ${expressionCount} expressions, at ${pointCount} points, ${blurredCount} put down to rounding`);
+  assertOnlyKnownFaults(failures);
   assert.ok(expressionCount >= 140, `only ${expressionCount} expressions had a formula`);
   assert.ok(pointCount >= 4000, `only ${pointCount} points`);
   assert.ok(blurredCount <= 0.05 * pointCount, `${blurredCount} points put down to rounding`);
-  assertOnlyKnownFaults(failures);
 });

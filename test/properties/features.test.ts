@@ -111,9 +111,9 @@ test('property 5: roots give f close to 0 and turning points have gradient close
     if (judged > 0) checkedCount += 1;
   }
   context.diagnostic(`checked ${checkedCount} expressions: ${rootCount} roots, ${turningCount} turning points, ${excusedCount} roots put down to rounding`);
+  assertOnlyKnownFaults(failures);
   assert.ok(checkedCount >= 150, `only ${checkedCount} expressions had a root or turning point`);
   assert.ok(rootCount >= 200, `only ${rootCount} roots`);
   assert.ok(turningCount >= 150, `only ${turningCount} turning points`);
   assert.ok(excusedCount <= 0.03 * rootCount, `${excusedCount} roots put down to rounding`);
-  assertOnlyKnownFaults(failures);
 });

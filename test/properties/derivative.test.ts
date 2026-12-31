@@ -73,9 +73,9 @@ test('property 3: the derivative agrees with a numerical one, to 1e-5, wherever 
     if (judged > 0) checkedCount += 1;
   }
   context.diagnostic(`checked ${checkedCount} expressions at ${judgedPoints} points, ${gradientMissingPoints} points with no gradient given, ${givenUpCount} given up`);
+  assertOnlyKnownFaults(failures);
   assert.ok(checkedCount >= 0.75 * CASE_COUNT, `only ${checkedCount} checked`);
   assert.ok(judgedPoints >= 12 * CASE_COUNT, `only ${judgedPoints} points judged`);
   assert.ok(gradientMissingPoints <= 0.01 * judgedPoints, `no gradient at ${gradientMissingPoints} smooth points`);
   assert.ok(givenUpCount <= 0.01 * CASE_COUNT, `${givenUpCount} derivatives given up`);
-  assertOnlyKnownFaults(failures);
 });

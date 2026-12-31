@@ -192,8 +192,8 @@ test('property 6: areas add up and integral = above - below (600 of the 2,000)',
     }
   }
   context.diagnostic(`added up ${addedCount}, against quadrature ${comparedCount}, running totals ${totalsCount}, whole range refused ${refusedCount}`);
+  assertOnlyKnownFaults(failures);
   assert.ok(addedCount >= 300, `only ${addedCount} areas added up`);
   assert.ok(comparedCount >= 250, `only ${comparedCount} compared with the separate quadrature`);
   assert.ok(totalsCount >= 5000, `only ${totalsCount} running totals checked`);
-  assertOnlyKnownFaults(failures);
 });

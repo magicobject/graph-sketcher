@@ -163,9 +163,9 @@ test('property 8: a step, or three, followed by the opposite gives the original 
     }
   }
   context.diagnostic(`checked ${checkedCount} expressions at ${judgedPoints} points, ${movedCount} points moved, ${excusedPoints} points excused as rounding`);
+  assertOnlyKnownFaults(failures);
   assert.ok(checkedCount >= 0.9 * CASE_COUNT, `only ${checkedCount} checked`);
   assert.ok(judgedPoints >= 18 * 0.9 * CASE_COUNT, `only ${judgedPoints} points judged`);
   assert.ok(movedCount >= 10 * CASE_COUNT, `only ${movedCount} points moved`);
   assert.ok(excusedPoints <= 0.01 * judgedPoints, `${excusedPoints} points put down to rounding`);
-  assertOnlyKnownFaults(failures);
 });

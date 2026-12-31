@@ -18,6 +18,6 @@ test('property 4: inverses never throw, hang or give an infinite number (200 of 
     robustness.call(one, 'findInverseFormula', () => findInverseFormula(curve, 'radians', parameters, range));
   }
   context.diagnostic(robustness.summary());
-  assert.ok(robustness.fewestCalls() >= 195, `a part was called only ${robustness.fewestCalls()} times`);
   assertOnlyKnownFaults(robustness.failures);
+  assert.ok(robustness.fewestCalls() >= 195, `a part was called only ${robustness.fewestCalls()} times`);
 });

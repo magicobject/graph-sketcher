@@ -138,10 +138,10 @@ test('property 9: any random text is dealt with without throwing, in under 50 ms
     slowestMs = Math.max(slowestMs, ms);
   }
   context.diagnostic(`understood ${understoodCount}, refused ${refusedCount}, commands ${commandCount}, slowest ${slowestMs.toFixed(1)} ms`);
+  assertOnlyKnownFaults(failures);
   assert.ok(understoodCount >= 300, `only ${understoodCount} understood`);
   assert.ok(refusedCount >= 700, `only ${refusedCount} refused`);
   assert.ok(commandCount >= 30, `only ${commandCount} commands`);
-  assertOnlyKnownFaults(failures);
 });
 
 test('property 9: any random link is dealt with without throwing, in under 50 ms (2,000 links)', (context) => {
@@ -162,7 +162,7 @@ test('property 9: any random link is dealt with without throwing, in under 50 ms
     slowestMs = Math.max(slowestMs, ms);
   }
   context.diagnostic(`with lines ${withLinesCount}, with a tool ${withToolCount}, slowest ${slowestMs.toFixed(1)} ms`);
+  assertOnlyKnownFaults(failures);
   assert.ok(withLinesCount >= 400, `only ${withLinesCount} links had lines`);
   assert.ok(withToolCount >= 400, `only ${withToolCount} links had a tool`);
-  assertOnlyKnownFaults(failures);
 });

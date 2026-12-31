@@ -22,6 +22,6 @@ test('property 4: searching for features never throws, hangs or gives an infinit
     robustness.call(one, 'findIntersections', () => findIntersections(curve, one.definitions.g, parameters, range));
   }
   context.diagnostic(robustness.summary());
-  assert.ok(robustness.fewestCalls() >= 195, `a part was called only ${robustness.fewestCalls()} times`);
   assertOnlyKnownFaults(robustness.failures);
+  assert.ok(robustness.fewestCalls() >= 195, `a part was called only ${robustness.fewestCalls()} times`);
 });

@@ -30,6 +30,6 @@ test('property 4: drawing never throws, hangs or gives an infinite coordinate (2
     robustness.call(one, 'sampleRegion', () => sampleRegion(inY, relation, curve, parameters, view));
   }
   context.diagnostic(robustness.summary());
-  assert.ok(robustness.fewestCalls() >= 195, `a part was called only ${robustness.fewestCalls()} times`);
   assertOnlyKnownFaults(robustness.failures);
+  assert.ok(robustness.fewestCalls() >= 195, `a part was called only ${robustness.fewestCalls()} times`);
 });
