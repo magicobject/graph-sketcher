@@ -21,7 +21,7 @@ The kind excuses only a feature with no height on an oscillating curve, at most 
 
 **The judges are tested too.** `features.test.ts` checks that a jump or a gap is refused as a root, steep real roots are accepted, and a turning point of the wrong kind is refused however gentle the bend.
 
-**Shares.** The quick properties take all 2,000. The slow ones take a stated share, which is in each test's name: searching, drawing and inverses 100, areas without a throw 200, roots and turning points 250, inverse formulas 300, area sums 400. On this laptop `npm test` took 39 to 40 s, of which the property files took 13 s. No 4-core machine was measured cleanly.
+**Shares.** The quick properties take all 2,000. The slow ones take a stated share, which is in each test's name: searching, drawing and inverses 100, areas without a throw 200, roots and turning points 250, inverse formulas 300, area sums 400. On this laptop `npm test` took 39 to 53 s, of which the property files took 13 to 14 s. No 4-core machine was measured cleanly.
 
 **Excuses, and their limits.** Each is narrow and says why in a comment. Differences put down to numbers too large to hold are capped at 40 points in a test; the most met in the seeds below was 30.
 
