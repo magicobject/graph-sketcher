@@ -37,6 +37,8 @@ html:has(.app[data-layout="sheet"], .app[data-layout="side"]), html:has(.app[dat
 .app[data-layout="sheet"] .graph-area { flex: 1 1 0; height: auto; min-height: 0; }
 .app[data-layout="sheet"] .panel { position: relative; z-index: 3; flex: none; height: var(--sheet-px); margin-top: calc(var(--resting-px) - var(--sheet-px)); padding: 0 0.75rem calc(0.75rem + env(safe-area-inset-bottom, 0px)); gap: 0.625rem; overflow-y: auto; overscroll-behavior: contain; border-radius: 1rem 1rem 0 0; box-shadow: 0 -3px 12px rgb(15 36 64 / 14%); }
 .app[data-layout="sheet"] .sheet-grab { display: block; position: sticky; top: 0; z-index: 5; margin: 0 -0.75rem -0.375rem; background: var(--paper); border-radius: 1rem 1rem 0 0; }
+/* What the keyboard focuses is scrolled to clear of the grab bar, which is as tall as this. */
+.app[data-layout="sheet"][data-typing="no"] .panel { scroll-padding-top: 44px; }
 .sheet-grab button.grab { display: block; width: 100%; height: 44px; padding: 0; border: 0; border-radius: inherit; background: none; cursor: grab; touch-action: none; }
 .sheet-grab button.grab::before { content: ""; display: block; width: 3rem; height: 5px; margin: 0 auto; border-radius: 3px; background: var(--soft); }
 .sheet-grab button.grab:focus-visible { outline-offset: -5px; }

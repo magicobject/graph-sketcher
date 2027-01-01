@@ -160,3 +160,20 @@ test.describe('with a very long equation', () => {
     await expectWhollyInView(page, 'a');
   });
 });
+
+for (const size of [{ width: 320, height: 568 }, { width: 375, height: 667 }]) {
+  test.describe(`a keyboard on a scrolled panel at ${size.width} by ${size.height}`, () => {
+    test.use({ viewport: size, hasTouch: true, isMobile: true });
+    test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== 'desktop', 'the size is set here, so once is enough'));
+
+    test('Tab to the equation box brings the whole of it out from under the grab bar', async ({ page }) => {
+      await visit(page, '#line=y = a x^2 + b x + c');
+      expect(await panelScroll(page)).toBeGreaterThan(0);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(boxOf(page)).toBeFocused();
+      const bar = await boxAround(grab(page));
+      expect((await boxAround(boxOf(page))).y).toBeGreaterThanOrEqual(bar.y + bar.height - 0.5);
+    });
+  });
+}
