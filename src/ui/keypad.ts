@@ -211,12 +211,25 @@ function startsWithSpelledName(text: string): boolean {
   return first !== undefined && SPELLED_NAME.test(letters.slice(first.start, first.end));
 }
 
-/** Types a letter, figure or sign over the selection, spaced so that it joins no name. */
+/**
+ * Whether the letters either side of this place are one spelled name, being mended in the middle: exactly that name,
+ * with a bracket after it unless it is theta. A name already whole after the place is not part of a longer one.
+ */
+function isWithinMendedName(left: string, right: string): boolean {
+  const [before = ''] = /[a-z]*$/i.exec(left) ?? [];
+  const [after = ''] = /^[a-z]*/i.exec(right) ?? [];
+  const word = before + after;
+  if (after === '' || SPELLED_NAME.test(after) || !SPELLED_NAME.test(word)) return false;
+  return word.toLowerCase() === 'theta' || right.startsWith('(', after.length);
+}
+
+/** Types a letter, figure or sign over the selection, spaced so that it joins no name unless it mends one. */
 function inserted({ text, start, end }: TextState, put: string): TextState {
   const [before, after] = [text.slice(0, start), text.slice(end)];
   // What is before the cursor may be a name being spelled. What is after it was not typed as part of this word.
-  const head = `${before}${readsApart(before, put) || isSpelling(before, put) ? '' : ' '}${put}`;
-  const isJoining = !readsApart(head, after) || (/^[a-z]$/i.test(put) && startsWithSpelledName(after));
+  const isMending = isWithinMendedName(before + put, after);
+  const head = `${before}${isMending || readsApart(before, put) || isSpelling(before, put) ? '' : ' '}${put}`;
+  const isJoining = !isMending && (!readsApart(head, after) || (/^[a-z]$/i.test(put) && startsWithSpelledName(after)));
   return movedTo(`${head}${isJoining ? ' ' : ''}${after}`, head.length);
 }
 
@@ -266,13 +279,14 @@ const isCutFromName = (text: string, from: number, to: number): boolean =>
 
 /**
  * Delete, without letting what was on either side run together: the "*" of "a*sin" leaves a space. A space that
- * keeps them apart stays, and the cursor goes back past it.
+ * keeps them apart stays, and the cursor goes back past it. The two halves of a spelled name are let together.
  */
 function deletedApart(state: TextState): TextState {
   const next = deleted(state);
   const removed = state.text.length - next.text.length;
   const [left, right] = [next.text.slice(0, next.start), next.text.slice(next.start)];
-  if (removed <= 0 || readsApart(left, right) || isCutFromName(state.text, next.start, next.start + removed)) return next;
+  const keepsAsDeleted = removed <= 0 || readsApart(left, right) || isWithinMendedName(left, right);
+  if (keepsAsDeleted || isCutFromName(state.text, next.start, next.start + removed)) return next;
   return movedTo(`${left} ${right}`, left.length);
 }
 
