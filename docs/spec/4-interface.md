@@ -4,9 +4,11 @@ Pictures: [desktop](../mockups/desktop.png); on a phone, [typing](../mockups/pho
 
 ## 4.1 Layout
 
-**Wide (900 pixels and up).** Left: a panel 340 pixels wide with, from the top, the level button ("Level: A-level"), the entry box, the list of curves with "Add a curve", the five tool tabs, and the tool in use. Right: the graph, filling everything else. On the graph, bottom right: zoom in, zoom out, Fit, Sketch style. Top right: Undo, Redo, and a Menu with Share and Print.
+**Wide (900 pixels and up).** Left: a panel 340 pixels wide with, from the top, the level button ("Level: A-level"), the entry box, the list of curves with "Add a curve", the five tool tabs, and the tool in use. Right: the graph, filling everything else. On the graph, bottom right: zoom in, zoom out, Fit, Sketch style. Top right: Undo, Redo, and a Menu with Share, Print and a link to the courses.
 
-**Narrow (under 900).** The graph is at the top, with Undo, Fit and Sketch style on it, and a Menu (Redo, Zoom in, Zoom out, Level, Share, Print). Under it is a sheet with three heights:
+**The way to the courses.** The last thing in the Menu, and a line at the end of Help, is a link, "Free maths courses (new tab)", to `https://mathscourses.uk/courses/`. It opens in a new tab, so the graph is not lost, and passes on nothing about the graph (`rel="noopener noreferrer"`). The page shown when JavaScript is off has the same link. These are the only links out of the app, and the app still asks no other site for anything by itself.
+
+**Narrow (under 900).** The graph is at the top, with Undo, Fit and Sketch style on it, and a Menu (Redo, Zoom in, Zoom out, Level, Share, Print and a link to the courses). Under it is a sheet with three heights:
 
 - **Peek** (about 200 pixels): a button that looks like a box, showing the equation or "Type an equation"; the tool tabs; and the main result of the tool. For Area that is the four numbers, in a 2 by 2 grid.
 - **Half:** all of the tool's controls, scrolling inside the sheet. The list of curves is here, in Explore.
@@ -37,6 +39,8 @@ Three pages of keys, changed by keys at the bottom left. Between them they can t
 - **abc:** the slider letters, `t`, `r`, `θ`, `e`, `f(`, `g(`, `'`, comma, `<`, `>`, `≤`, `≥`, `for`.
 
 On every page: delete, left, right, and **Done**, which closes the keypad. At most five rows, so the keypad is at most 260 pixels high. Every key is at least 44 pixels high and, at 320 pixels wide, at least 40 wide; it has a spoken name, and puts in text the parser understands. Function keys put in both brackets with the cursor between them. Pressing `)` (or the closing `|`) just before one that a function key put in steps over it, as a calculator would have it closed. A power key straight after a trig or hyperbolic name puts the power on the name, as sin²x is written: `sin` then `x²` gives `sin^2()` with the cursor between the brackets. For sin(x²), press `sin`, `x`, `x²`. No key ever changes the letters of a function name that is already there, except delete. While typing, the box and the keys stay where they are when a message or an offer comes or goes, on every screen with the height for it.
+
+**Mending a name.** A name spelled with the letter keys can be mended in the middle. Where the letters on both sides of the cursor together make exactly one name that could be spelled from the start and a bracket follows it, no space is put between them: `ep(x)` with x put in after the e gives `exp(x)`. The same goes for `theta`, which needs no bracket. Where what follows the cursor is already a whole name, it is left alone: `x` before `sin(x)` is still x × sin x. Delete does the same: `exqp(x)` with the q taken out gives `exp(x)`.
 
 While typing, the line under the box shows the equation as it was read, properly set out, where the screen is at least 680 pixels high. A mistake takes its place. When Done brings a new slider, the panel shows it at once.
 
