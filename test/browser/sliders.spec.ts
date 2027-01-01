@@ -1,6 +1,6 @@
 // The line under the sliders that says what they are for (spec 3, E7).
 import type { Locator, Page } from '@playwright/test';
-import { boxAround, boxOf, expect, expectAddress, expectNoViolations, linkTo, open, raisePanel, test } from './app.ts';
+import { boxAround, boxOf, expect, expectAddress, expectNoViolations, linkTo, lowerPanel, open, raisePanel, test } from './app.ts';
 
 const WINDOW = '&window=-5,5,-6,6';
 const ONE = 'c can be any number. Drag the slider to change it.';
@@ -177,6 +177,7 @@ test.describe('on a phone', () => {
 
   test('E7 at small the sliders and their line are put away', async ({ page }) => {
     await page.goto(linkTo(['y = x^2 + c'], WINDOW));
+    await lowerPanel(page);
     await expect(page.locator('.app')).toHaveAttribute('data-sheet', 'peek');
     await expect(hint(page)).toBeHidden();
     await raisePanel(page);

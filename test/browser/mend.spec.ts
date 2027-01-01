@@ -1,6 +1,6 @@
 // A mended name stays open to being parted only for the very next keypad key (spec 4.3, "Mending a name").
 import type { Page } from '@playwright/test';
-import { boxOf, expect, graphOf, linkTo, test } from './app.ts';
+import { boxOf, expect, graphOf, linkTo, lowerPanel, test } from './app.ts';
 
 test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name === 'desktop', 'a phone: the maths keys'));
 
@@ -24,6 +24,7 @@ async function typeAt(page: Page, line: string, at: number): Promise<void> {
   await page.goto('about:blank');
   await page.goto(linkTo([line]));
   await expect(graphOf(page)).toBeVisible();
+  await lowerPanel(page);
   await page.locator('.peek-box').tap();
   await expect(keys(page)).toBeVisible();
   await placeCursor(page, line.length);

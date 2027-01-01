@@ -1,7 +1,7 @@
 // The phone sheet and the maths keypad (spec 4.1, 4.3 and 4.6), with fingers.
 import type { Locator, Page } from '@playwright/test';
 import { APP_PATH } from '../../scripts/test-server.ts';
-import { boxAround, boxOf, curveList, expect, expectAddress, expectNoViolations, graphOf, linkTo, onGraph, open, pictureOf, test } from './app.ts';
+import { boxAround, boxOf, curveList, expect, expectAddress, expectNoViolations, graphOf, linkTo, lowerPanel, onGraph, open, pictureOf, test } from './app.ts';
 
 const PHONE = { hasTouch: true, isMobile: true } as const;
 
@@ -115,7 +115,6 @@ test.describe('the sheet', () => {
 
   test('a finger taken away leaves the sheet where it was, and only the header moves it', async ({ page }) => {
     await visit(page, linkTo(['y = a x', 'y = x + b']));
-    await grab(page).tap();
     const before = await sheetTop(page);
     const device = await page.context().newCDPSession(page);
     const touch = (type: 'touchStart' | 'touchMove' | 'touchCancel' | 'touchEnd', at: readonly { x: number; y: number }[]) => device.send('Input.dispatchTouchEvent', { type, touchPoints: [...at] });
@@ -199,6 +198,7 @@ test.describe('the sheet', () => {
 
   test('at every height there are no axe violations', async ({ page }) => {
     await visit(page, linkTo(['y = a x^2', 'r = 1 + 2cos \u03b8']));
+    await lowerPanel(page);
     for (const height of ['peek', 'half', 'full'] as const) {
       await atHeight(page, height);
       await expectNoViolations(page);
@@ -446,6 +446,8 @@ for (const [width, height] of [[320, 568], [844, 390]] as const) {
 
     test('nothing of the page scrolls, and typing shows box, keys and graph together', async ({ page }) => {
       await visit(page, linkTo(['y = a x']));
+      // On its side the panel has no heights.
+      if (width !== 844) await lowerPanel(page);
       expect(await page.evaluate(() => [document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth])).toEqual([0, 0]);
       if (width === 844) await boxOf(page).tap();
       else await peekBox(page).tap();
@@ -577,6 +579,8 @@ async function dragGraph(page: Page): Promise<void> {
   for (let move = 1; move <= 5; move += 1) await touch('touchMove', [{ x: start.x + move * 6, y: start.y - move * 3, id: 1 }]);
   await touch('touchEnd', []);
 }
+/** Chrome ignores a tap within about a tenth of a second of a drag (it stops the glide). No student is that quick. */
+const moveFingerAway = (page: Page): Promise<void> => page.waitForTimeout(300);
 async function pinchGraph(page: Page): Promise<void> {
   const touch = await fingers(page);
   const graph = await boxAround(graphOf(page));
@@ -611,6 +615,7 @@ test.describe('round two', () => {
           if (height === 'full') {
             await grab(page).tap();
             await move(page);
+            await moveFingerAway(page);
             await grab(page).tap();
             await grab(page).tap();
           } else await move(page);
@@ -652,6 +657,7 @@ test.describe('round two', () => {
     await grab(page).tap();
     await page.getByRole('slider', { name: 'a', exact: true }).fill('2');
     await dragGraph(page);
+    await moveFingerAway(page);
     await grab(page).tap();
     await grab(page).tap();
     const before = await placeOfCircle(page);
@@ -1043,6 +1049,7 @@ test.describe('keypad fixes', () => {
     await visit(page, CIRCLE);
     await dragGraph(page);
     const before = await placeOfCircle(page);
+    await moveFingerAway(page);
     await menuButton(page).tap();
     await page.getByRole('button', { name: 'Share' }).tap();
     const shared = await page.evaluate(() => navigator.clipboard.readText());

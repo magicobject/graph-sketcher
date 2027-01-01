@@ -14,6 +14,8 @@ Pictures: [desktop](../mockups/desktop.png); on a phone, [typing](../mockups/pho
 - **Half:** all of the tool's controls, scrolling inside the sheet. The list of curves is here, in Explore.
 - **Full:** the same, taller. Only at this height may the sheet cover the graph.
 
+**Opening with a slider.** When the page opens at an address whose curves have a slider, the sheet starts at Half with the first slider in view, whole, with its name, value and track: a lesson that says "change k" must show k. The graph is above it as usual at Half. The same goes for a phone on its side. This happens once, when the page opens. With no slider the sheet starts at Peek as before.
+
 Tapping the equation gives the **typing** arrangement: a strip of graph, the box, and the keypad. The tabs are hidden until Done.
 
 The sheet moves by dragging its header only; its contents scroll. In the wide layout the panel keeps its place when the page is redrawn. Tapping the grab bar (a button named "Panel size") goes to the next height. When the graph changes size, its scale and centre stay the same.
