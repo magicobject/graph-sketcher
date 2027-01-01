@@ -737,12 +737,28 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostC
     else if (cursorPx < box.scrollLeft) box.scrollLeft = Math.max(0, cursorPx - roomPx / 2);
   }
 
-  /** What the last key left, if it mended a name. It counts only while the text and cursor are still that. */
+  const shownState = (): TextState => ({ text: box.value, start: box.selectionStart ?? box.value.length, end: box.selectionEnd ?? box.value.length });
+
+  /** What the last key left, if it mended a name. Only the very next keypad key may part it again (spec 4.3). */
   let mended: TextState | null = null;
+  const forgetMend = (): void => {
+    mended = null;
+  };
+  // So it is forgotten at anything else: a press or a key stroke elsewhere, leaving the box, closing the keys, and a
+  // text or cursor that is no longer what the key left. The keypad's own writing is heard of late, and changes neither.
+  for (const kind of ['pointerdown', 'keydown'] as const) {
+    document.addEventListener(kind, (event) => {
+      if (!(event.target instanceof Node && root.contains(event.target))) forgetMend();
+    }, { capture: true });
+  }
+  box.addEventListener('blur', forgetMend);
+  document.addEventListener('selectionchange', () => {
+    if (mended !== null && !isUnchanged(mended, shownState())) forgetMend();
+  }, { capture: true });
 
   /** Puts the key's work in the box, and tells the box as typing would, so that everything else follows as usual. */
   function apply(edit: KeyEdit): void {
-    const shown: TextState = { text: box.value, start: box.selectionStart ?? box.value.length, end: box.selectionEnd ?? box.value.length };
+    const shown = shownState();
     const state = mended !== null && isUnchanged(mended, shown) ? mended : shown;
     const isAllSelected = state.start === 0 && state.end === state.text.length && state.text !== '';
     const isReplacingOwn = isAllSelected && edit.kind !== 'left' && edit.kind !== 'right' && isOwnEquation();
@@ -895,6 +911,7 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostC
       setHidden(swap, false);
     },
     close() {
+      forgetMend();
       isOpen = false;
       usesPhoneKeyboard = false;
       showSwap();
