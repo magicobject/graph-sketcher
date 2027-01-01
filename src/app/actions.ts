@@ -7,6 +7,8 @@ export type Action =
   | { readonly kind: 'remove-line'; readonly line: number }
   | { readonly kind: 'select-line'; readonly line: number }
   | { readonly kind: 'set-parameter'; readonly name: ParameterName; readonly value: number }
+  /** New ends typed on the screen. A step is kept if it still fits them. */
+  | { readonly kind: 'set-slider-ends'; readonly name: ParameterName; readonly from: number; readonly to: number }
   | { readonly kind: 'set-tool'; readonly tool: Tool }
   | { readonly kind: 'set-level'; readonly level: Level }
   | { readonly kind: 'set-angle-unit'; readonly unit: AngleUnit }
@@ -24,7 +26,6 @@ export interface UiState {
   readonly traceAt: number | null;
   /** The marked point in Transform. */
   readonly markedPointAt: number | null;
-  readonly sliderRanges: Readonly<Partial<Record<ParameterName, { readonly from: number; readonly to: number }>>>;
   readonly showsRunningTotal: boolean;
   readonly showsDerivativeFormula: boolean;
 }

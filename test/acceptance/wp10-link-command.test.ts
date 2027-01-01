@@ -16,6 +16,7 @@ for (const tool of TOOLS) {
   packageTest('WP10', `a link keeps everything (${tool.kind})`, () => {
     const state: AppState = {
       level: 'further', angleUnit: 'degrees', lines: ['y = a x^2 + 1 & #?', 'r = 1 + cos θ'], selectedLine: 1, parameters: { a: 2.5, k: -1 }, tool,
+      sliderRanges: { a: { from: 0, to: 4.5, step: null }, k: { from: -3, to: 9, step: 0.5 } },
       window: { left: -2, right: 5.5, bottom: -3, top: 9 }, sketchStyle: true, hidesNegativeR: true,
     };
     assert.deepEqual(decodeState(encodeState(state)), state);
@@ -41,6 +42,27 @@ packageTest('WP10', 'a bad link is harmless', () => {
   assert.equal(flood.lines.length, 6);
   assert.equal(flood.selectedLine, 0);
   assert.ok(decodeState(`#v=1&line=${'x'.repeat(5000)}`).lines.every((line) => line.length <= 200));
+});
+
+packageTest('WP10', 'a link gives the ends and the step of a slider', () => {
+  const ranges = (hash: string): AppState['sliderRanges'] => decodeState(hash).sliderRanges;
+  assert.deepEqual(ranges('#line=y=k^x&k=2&range=k,0,5'), { k: { from: 0, to: 5, step: null } });
+  assert.deepEqual(ranges('#line=r=2cos(n theta)&range=n,1,8,1&range=a,-1,1,0.25'), { n: { from: 1, to: 8, step: 1 }, a: { from: -1, to: 1, step: 0.25 } });
+  assert.deepEqual(ranges('#range=a,-5,5'), {}, 'the usual ends are the same as none');
+  assert.deepEqual(ranges('#range=a,-5,5,1'), { a: { from: -5, to: 5, step: 1 } });
+  assert.deepEqual(ranges('#range=a,0,1&range=a,0,2'), { a: { from: 0, to: 1, step: null } }, 'the first for a letter wins');
+  assert.deepEqual(ranges('#range=a,1,0&range=a,0,2'), {}, 'even if it is bad');
+  assert.deepEqual(ranges('#range=a,0,1000,1'), { a: { from: 0, to: 1000, step: 1 } }, 'a thousand steps');
+  const bad = ['', 'a', 'a,0', 'a,0,1,0.1,2', 'a,0,1,', 'a,5,0', 'a,1,1', 'x,0,1', 'e,0,1', 'ab,0,1', '__proto__,0,1', 'a,NaN,1', 'a,0,Infinity', 'a,0,0x10', 'a,-2e6,0', 'a,0,1e999',
+    'a,0,1e-9', 'a,1000000,1000000.1', 'a,0,1,0', 'a,0,1,-0.1', 'a,0,1,2', 'a,0,1001,1', 'a,0,1,x'];
+  for (const range of bad) assert.deepEqual(ranges(`#range=${range}`), {}, range);
+  assert.deepEqual(ranges(`#${'range=a,0,1&'.repeat(900)}`), { a: { from: 0, to: 1, step: null } });
+});
+
+packageTest('WP10', 'a link writes the ranges after the letters, readable, and leaves out what is usual', () => {
+  const state: AppState = { ...defaultState(), lines: ['r=2cos(nθ)'], parameters: { n: 3, b: 2 }, sliderRanges: { n: { from: 1, to: 8, step: 1 }, b: { from: 0, to: 2.5, step: null } } };
+  assert.equal(encodeState(state), 'v=1&line=r=2cos(nθ)&b=2&n=3&range=b,0,2.5&range=n,1,8,1');
+  assert.ok(!encodeState(defaultState()).includes('range'));
 });
 
 const COMMANDS: readonly (readonly [string, Command])[] = [

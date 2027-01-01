@@ -1,4 +1,5 @@
-import { PARAMETER_NAMES, type AngleUnit, type AppState, type Level, type ParameterName, type ParameterValues, type Tool, type TransformStep } from './types.ts';
+import { isAllowedRange, isUsualRange } from './slider-range.ts';
+import { PARAMETER_NAMES, type AngleUnit, type AppState, type Level, type ParameterName, type ParameterValues, type SliderRange, type SliderRanges, type Tool, type TransformStep } from './types.ts';
 
 // A link is untrusted text: anyone can send a student one. Decoding never throws, never loops over its input more than
 // once or twice, and checks every value against what the spec allows, ignoring what it cannot use (docs/spec/5-architecture.md, 5.2).
@@ -51,6 +52,7 @@ export function encodeState(state: AppState): string {
     const value = state.parameters[name];
     if (value !== undefined) pairs.push([name, String(value)]);
   }
+  pairs.push(...encodeRanges(state.sliderRanges));
   pairs.push(...encodeTool(state.tool));
   if (state.window !== null) {
     const { left, right, bottom, top } = state.window;
@@ -79,6 +81,7 @@ export function decodeState(hash: string): AppState {
     lines,
     selectedLine: usableSelectedLine,
     parameters: readParameters(values),
+    sliderRanges: readRanges(values.get('range') ?? []),
     tool: readTool(values, lines.length, usableSelectedLine),
     window: readWindow(firstValue(values, 'window')),
     sketchStyle: firstValue(values, 'sketch') === '1',
@@ -93,6 +96,7 @@ export function defaultState(): AppState {
     lines: [],
     selectedLine: 0,
     parameters: {},
+    sliderRanges: {},
     tool: { kind: 'explore' },
     window: null,
     sketchStyle: false,
@@ -186,6 +190,31 @@ function readParameters(values: LinkValues): ParameterValues {
   return parameters;
 }
 
+const isParameterName = (text: string): text is ParameterName => PARAMETER_NAMES.some((name) => name === text);
+
+/** "k,0,5" or "n,1,8,1". The first for a letter wins, even if it is bad; a bad one is ignored whole. */
+function readRanges(texts: readonly string[]): SliderRanges {
+  const ranges: Partial<Record<ParameterName, SliderRange>> = {};
+  const seen = new Set<ParameterName>();
+  for (const text of texts) {
+    const [name = '', ...numberTexts] = text.split(',');
+    if (!isParameterName(name) || seen.has(name)) continue;
+    seen.add(name);
+    const range = readRange(numberTexts);
+    if (range !== null && !isUsualRange(range)) ranges[name] = range;
+  }
+  return ranges;
+}
+
+/** The two ends and perhaps a step, within the limits of spec 3, E7a. */
+function readRange(numberTexts: readonly string[]): SliderRange | null {
+  const [from = null, to = null, step = null] = numberTexts.map((text) => readNumber(text));
+  const hasStep = numberTexts.length === 3;
+  if (from === null || to === null || (!hasStep && numberTexts.length !== 2) || (hasStep && step === null)) return null;
+  const range: SliderRange = { from: from + 0, to: to + 0, step };
+  return isAllowedRange(range) ? range : null;
+}
+
 function readTool(values: LinkValues, lineCount: number, selectedLine: number): Tool {
   const kind = TOOL_KIND_BY_NAME.get(firstValue(values, 'tool') ?? '');
   if (kind === 'transform') return { kind, steps: readTransformSteps(values.get('step') ?? []) };
@@ -269,6 +298,16 @@ function readWindow(text: string | undefined): AppState['window'] {
 }
 
 // ---------- Writing the address ----------
+
+/** Only ranges that reading would give back, in the order of the letters. */
+function encodeRanges(ranges: SliderRanges): NameValuePair[] {
+  return PARAMETER_NAMES.flatMap((name): NameValuePair[] => {
+    const range = ranges[name];
+    if (range === undefined || isUsualRange(range) || !isAllowedRange(range)) return [];
+    const { from, to, step } = range;
+    return [['range', [name, from, to, ...(step === null ? [] : [step])].join(',')]];
+  });
+}
 
 function encodeTool(tool: Tool): NameValuePair[] {
   switch (tool.kind) {

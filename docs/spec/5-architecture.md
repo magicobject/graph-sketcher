@@ -32,6 +32,7 @@ After `#`, so the graph is never sent to a server or kept in its logs. Written a
 | `line` | one curve; repeat for more. If it cannot be decoded, its raw text is kept, so that line numbers do not shift. Control characters and characters that change the direction of text (U+061C among them) become spaces. First 6 kept, each cut to 200 characters | none |
 | `selected` | 0 to 5, and a line that exists | 0 |
 | a slider letter | a finite number from -1e6 to 1e6 | absent |
+| `range` | the ends of a slider, and its step if it has one: `k,0,5` or `n,1,8,1`. Repeat for more letters; the first for a letter wins, even if it is bad. Exactly three or four parts, a slider letter first, within the limits of spec 3, E7a | -5 to 5 with no step. A bad one is ignored whole, never mended |
 | `tool` | explore, transform, inverse, gradient, area | explore |
 | `at` | for gradient, a number from -1e6 to 1e6; for inverse, the same, an x inside the chosen stretch | 0; null |
 | `chord` | for gradient, the distance h, from 0 to 1e6 | null |
@@ -41,7 +42,7 @@ After `#`, so the graph is never sent to a server or kept in its logs. Written a
 | `sketch` | 1 | off |
 | `negr` | hide | r < 0 is drawn dashed |
 
-Unknown names are ignored. `encodeState` leaves out defaults. Numbers are written in full so nothing changes on a round trip. Links stay readable: only characters that would change the meaning (`& # %`), that an address cannot hold, or that could end a link early when it is pasted into a page or a message (`"`, `<`, `>` and the backtick) are escaped. Commas, `=`, `+`, `^`, `|` and brackets are not. The address is replaced, not added to the browser's history, at most once every half second.
+Unknown names are ignored. `encodeState` leaves out defaults. It writes each `range` after the slider letters, in the order of the letters. A range that says only the default (`a,-5,5`) is the same as none, in a link and on the screen. Numbers are written in full so nothing changes on a round trip. Links stay readable: only characters that would change the meaning (`& # %`), that an address cannot hold, or that could end a link early when it is pasted into a page or a message (`"`, `<`, `>` and the backtick) are escaped. Commas, `=`, `+`, `^`, `|` and brackets are not. The address is replaced, not added to the browser's history, at most once every half second.
 
 The core allows a link with no lines. The interface then shows the first-visit example.
 

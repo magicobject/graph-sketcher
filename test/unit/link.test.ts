@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeState, defaultState, encodeState } from '../../src/core/link.ts';
-import type { AppState, Tool, TransformStep } from '../../src/core/types.ts';
+import { PARAMETER_NAMES, type AppState, type ParameterName, type SliderRange, type Tool, type TransformStep } from '../../src/core/types.ts';
 
 const withTool = (tool: AppState['tool']): AppState => ({ ...defaultState(), tool });
 
@@ -159,6 +159,15 @@ test('escaping stays minimal: commas, equals, plus, caret and brackets read as t
   assert.equal(encodeState({ ...defaultState(), lines: ['y=|x|^2+1, (a)+b%'] }), 'v=1&line=y=|x|^2+1,%20(a)+b%25');
 });
 
+test('only a range that a link can be read back from is written', () => {
+  const state: AppState = { ...defaultState(), sliderRanges: { a: { from: -5, to: 5, step: null }, b: { from: 2, to: 1, step: null }, c: { from: 0, to: 1, step: 5 } } };
+  assert.equal(encodeState(state), 'v=1');
+});
+
+test('a range for a hostile or unknown name does nothing', () => {
+  assert.deepEqual(decodeState('#range=constructor,0,1&range=toString,0,1&range=,0,1&range=A,0,1'), defaultState());
+});
+
 // ---------- Random valid states, round trip ----------
 
 /** A seeded generator, so a failing state can be reproduced from its index. */
@@ -202,6 +211,14 @@ function randomWindow(random: Random): AppState['window'] {
   return null;
 }
 
+/** A range spec 3, E7a allows, or null. Built from whole numbers of steps, so the test does not share the code it checks. */
+function randomRange(random: Random): SliderRange | null {
+  const from = randomNumber(random, 9e5);
+  const to = from + Math.max(1, Math.abs(from)) * 10 ** (random() * 5 - 4);
+  if (!(to <= 1e6 && to - from >= 1e-6 * Math.max(1, Math.abs(from), Math.abs(to)))) return null;
+  return { from, to, step: random() < 0.5 ? null : (to - from) / (1 + Math.floor(random() * 999)) };
+}
+
 /** The rule in docs/spec/5-architecture.md, written out again here so the test does not share the code it checks. */
 function isSideOk(side: number, edgeA: number, edgeB: number): boolean {
   return side >= 1e-7 && side <= 1e8 && side >= 1e-10 * Math.max(Math.abs(edgeA), Math.abs(edgeB)) && side > 0;
@@ -237,9 +254,16 @@ function randomState(random: Random): AppState {
   const lineCount = Math.floor(random() * 7);
   const lines = Array.from({ length: lineCount }, () => randomLine(random));
   const selectedLine = lineCount === 0 ? 0 : Math.floor(random() * Math.min(lineCount, 6));
-  const parameters: Partial<Record<'a' | 'b' | 'c' | 'd' | 'h' | 'k' | 'm' | 'n' | 'p' | 'q', number>> = {};
-  for (const name of ['a', 'b', 'c', 'd', 'h', 'k', 'm', 'n', 'p', 'q'] as const) {
+  const parameters: Partial<Record<ParameterName, number>> = {};
+  for (const name of PARAMETER_NAMES) {
     if (random() < 0.3) parameters[name] = randomNumber(random, 1e6);
+  }
+  const sliderRanges: Partial<Record<ParameterName, SliderRange>> = {};
+  for (const name of PARAMETER_NAMES) {
+    if (random() < 0.3) {
+      const range = randomRange(random);
+      if (range !== null) sliderRanges[name] = range;
+    }
   }
   return {
     level: pick(['gcse', 'a-level', 'further'] as const, random),
@@ -247,6 +271,7 @@ function randomState(random: Random): AppState {
     lines,
     selectedLine,
     parameters,
+    sliderRanges,
     tool: randomTool(random, lineCount, selectedLine),
     window: randomWindow(random),
     sketchStyle: random() < 0.5,
