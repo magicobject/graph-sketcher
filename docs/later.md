@@ -60,3 +60,4 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **A slider's range in a link.** Every slider opened from a link runs from -5 to 5. A lesson on `y = k^x` needs k above 0, and a rose `r = 2cos(nθ)` needs whole numbers, so a link could give a slider's ends and its step.
 - **Opening a link in the same page** leaves a scrolled panel where it was, in the wide layout.
 - **Large text or strong zoom:** the page scrolls as a whole, and at a link with a slider the slider starts off the screen.
+- **Done from the keyboard on a narrow phone-sized screen.** After typing a new slider, Enter on the Done key puts the focus back in the box, which scrolls the panel to the top and leaves the new slider below the screen. A tap on Done is fine.
