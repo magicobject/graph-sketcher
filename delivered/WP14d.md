@@ -6,8 +6,10 @@
 
 - A name is mended only where the whole run of letters is that one name: `ep(x)` mends, `xep(x)` does not.
 - The bracket that follows must be `(`, straight after the letters.
+- No mend where the letters before the cursor end in a whole name, or where delete took out a sign.
 - Nothing is changed in a name that is whole already: `artanh` is not made into `arctanh` by typing the `c`, nor `atan(x)` into `atanh(x)`.
-- The line about sliders goes when a dragged slider is let go, so nothing moves under a finger.
+- The line about sliders goes out of sight at once when one is used, and keeps its space until the sliders themselves change, so nothing moves under a finger or a mouse.
+- Straight after a name is mended, anything typed parts the letters again first. So does a letter that would otherwise go inside `theta`.
 - The address and words of the link are in `src/ui/courses.ts`. The build puts the same link in the page shown without JavaScript.
 
 ## Tests changed

@@ -62,6 +62,7 @@ button.add-curve { align-self: flex-start; padding-inline: 0.25rem; font-weight:
 
 .sliders { display: flex; flex-direction: column; gap: 0.75rem; }
 .slider-hint { margin: 0; color: var(--soft); }   /* 6.9 on paper */
+.slider-hint.is-used { visibility: hidden; }
 .slider { padding: 0.5rem 0.75rem; background: var(--white); border: 1px solid var(--line); border-radius: 0.625rem; }
 .slider-main, .slider-track, .point-row { display: flex; align-items: center; gap: 0.5rem; }
 .slider-name { font-weight: 700; font-size: 1.125rem; }

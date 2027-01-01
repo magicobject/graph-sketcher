@@ -79,6 +79,8 @@ test('E7 the line is plain words that a screen reader reads once, not a message 
   await expect(slider(page, 'c')).not.toHaveAttribute('aria-describedby', /./);
 });
 
+const frames = (page: Page): Promise<unknown> => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
 /** Holds a slider's handle and drags it along, with a finger on a phone, and says where the slider was before and is while held. */
 async function dragSlider(page: Page, name: string, hasTouch: boolean): Promise<{ readonly before: number; readonly held: number }> {
   const range = slider(page, name);
@@ -96,20 +98,67 @@ async function dragSlider(page: Page, name: string, hasTouch: boolean): Promise<
     for (let step = 1; step <= 5; step += 1) await finger.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + ((to.x - from.x) * step) / 5, y }] });
   }
   await expect(range).not.toHaveValue('1');
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await frames(page);
   const held = (await boxAround(range)).y;
-  await expect(hint(page)).toBeVisible();
+  await expect(hint(page)).toBeHidden();
   if (finger === null) await page.mouse.up();
   else await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   return { before: at.y, held };
 }
 
-test('E7 the slider being dragged does not move, and the line goes when it is let go', async ({ page, hasTouch }) => {
+test('E7 the slider being dragged does not move, and the line goes as it is dragged', async ({ page, hasTouch }) => {
   await open(page, linkTo(['y = a x^2 + b x + c'], WINDOW));
   const { before, held } = await dragSlider(page, 'c', hasTouch);
   expect(held).toBe(before);
   await expect(hint(page)).toBeHidden();
 });
+
+test('E7 the line keeps its space when it goes, until the sliders themselves change', async ({ page }) => {
+  await openOne(page);
+  /** How tall the line is, and how far under the sliders, wherever the panel has scrolled to. */
+  const spaceOfLine = async (): Promise<readonly number[]> => {
+    const [line, last] = [await boxAround(hint(page)), await boxAround(page.locator('.slider').last())];
+    return [line.height, Math.round(line.y - last.y)];
+  };
+  const before = await spaceOfLine();
+  await slider(page, 'c').fill('2');
+  await expect(hint(page)).toBeHidden();
+  expect(await spaceOfLine()).toEqual(before);
+  await boxOf(page).fill('y = x^2 + c + d');
+  await expect(slider(page, 'd')).toBeVisible();
+  await expect(hint(page)).toBeHidden();
+  expect(await hint(page).boundingBox()).toBeNull();
+});
+
+/** A press as a hand makes it: down, a moment in which the page is drawn again, then up, wherever things now are. */
+async function pressWhereItIs(page: Page, target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded();
+  const at = await boxAround(target);
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await frames(page);
+  await page.mouse.up();
+}
+
+/** What is pressed straight after typing a value, without Enter, and what shows that the press arrived. */
+const PRESSED_NEXT: readonly (readonly [string, string, (page: Page) => Locator, (page: Page) => Promise<void>])[] = [
+  ['Key features', 'y = x^2 + c', (page) => page.locator('.key-features summary'),
+    async (page) => expect(page.getByRole('table', { name: 'Key features' })).toBeVisible()],
+  ['Play the curve', 'r = c + cos \u03b8', (page) => page.getByRole('button', { name: 'Play the curve' }),
+    async (page) => expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()],
+  ['Play c', 'y = x^2 + c', (page) => page.getByRole('button', { name: 'Play c' }),
+    async (page) => expect(page.getByRole('button', { name: 'Pause c' })).toBeVisible()],
+];
+for (const [name, line, target, arrived] of PRESSED_NEXT) {
+  test(`E7 a press on ${name} is not lost when it also takes a typed value`, async ({ page }) => {
+    await open(page, linkTo([line], WINDOW));
+    await target(page).scrollIntoViewIfNeeded();
+    await page.getByRole('textbox', { name: 'c value' }).fill('3');
+    await pressWhereItIs(page, target(page));
+    await expectAddress(page, /c=/);
+    await arrived(page);
+  });
+}
 
 test.describe('on a phone', () => {
   test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name === 'desktop', 'a phone'));

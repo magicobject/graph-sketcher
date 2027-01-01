@@ -50,9 +50,13 @@ export function createSliders(session: Session): Sliders {
   const hint = element('p', { class: 'slider-hint' });
   /** Whether a slider has been moved, played or given a typed value. It lasts only while the page is open. */
   let hasBeenUsed = false;
+  /** Gone from sight, the line keeps its space until the sliders change, so that nothing moves under a press. */
+  let isSpaceKept = false;
   const noteUse = (): void => {
+    if (hasBeenUsed) return;
     hasBeenUsed = true;
-    setHidden(hint, true);
+    isSpaceKept = true;
+    hint.classList.add('is-used');
   };
   /** The session knows which slider is playing and how far it has got. This is only the clock that moves it. */
   let clock: ReturnType<typeof setInterval> | null = null;
@@ -111,16 +115,8 @@ export function createSliders(session: Session): Sliders {
       noteUse();
       play(name);
     }, { class: 'play', 'aria-label': `Play ${name}` });
-    // A drag counts once it is let go: nothing on the page changes under the finger. "change" alone would miss one
-    // that ends where it began.
-    let isDragged = false;
-    for (const letGo of ['change', 'pointerup', 'pointercancel']) {
-      range.addEventListener(letGo, () => {
-        if (isDragged) noteUse();
-      });
-    }
     range.addEventListener('input', () => {
-      isDragged = true;
+      noteUse();
       session.stopPlaying();
       session.dispatch({ kind: 'set-parameter', name, value: tidy(Number(range.value)) }, `slide-${name}`);
     });
@@ -140,6 +136,7 @@ export function createSliders(session: Session): Sliders {
     const signature = names.join('');
     if (root.getAttribute('data-shown') !== signature) {
       root.setAttribute('data-shown', signature);
+      isSpaceKept = false;
       root.replaceChildren(...names.map((name) => {
         const row = rows.get(name) ?? makeRow(name);
         rows.set(name, row);
@@ -147,7 +144,7 @@ export function createSliders(session: Session): Sliders {
       }), hint);
     }
     setHidden(root, names.length === 0);
-    setHidden(hint, hasBeenUsed);
+    setHidden(hint, hasBeenUsed && !isSpaceKept);
     if (names.length > 0) setText(hint, whatSlidersAreFor(names));
     for (const name of names) {
       const row = rows.get(name);
