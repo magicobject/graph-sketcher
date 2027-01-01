@@ -67,7 +67,8 @@ button.add-curve { align-self: flex-start; padding-inline: 0.25rem; font-weight:
 .slider-main, .slider-track, .point-row { display: flex; align-items: center; gap: 0.5rem; }
 .slider-name { font-weight: 700; font-size: 1.125rem; }
 .slider input.slider-value[type="text"] { flex: 1; min-width: 0; }
-.slider input.slider-end[type="text"] { flex: none; width: 3.25rem; padding-inline: 0.25rem; text-align: center; font-size: 1rem; border-color: var(--line); }
+/* As wide as its number, and no narrower than 3.25rem, so that a long end is never cut to look like another number. */
+.slider input.slider-end[type="text"] { flex: 0 1 auto; width: max(3.25rem, calc(var(--characters, 0) * 1ch + 0.5rem + 2px)); padding-inline: 0.25rem; text-align: center; font-size: 1rem; border-color: var(--line); }
 .slider input[type="range"] { flex: 1; min-width: 0; min-height: var(--touch); margin: 0; accent-color: var(--navy); }
 button.play { flex: none; }
 

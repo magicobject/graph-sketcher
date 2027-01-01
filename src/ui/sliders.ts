@@ -110,11 +110,12 @@ export function createSliders(session: Session): Sliders {
 
   function setEnd(name: ParameterName, end: 'from' | 'to', box: NumberBox, typed: number | null | 'unreadable'): void {
     if (typeof typed === 'number') {
-      const before = session.state;
-      const ends = { ...rangeOf(name), [end]: typed };
+      // The range, not the whole state: a playing slider changes the state all the time.
+      const before = rangeOf(name);
+      const ends = { ...before, [end]: typed };
       session.closeGroup();
       session.dispatch({ kind: 'set-slider-ends', name, from: ends.from, to: ends.to });
-      if (session.state !== before) return;
+      if (rangeOf(name) !== before) return;
     }
     // Ends that are not allowed, and what is not a number, are put back as they were.
     box.putBack();
@@ -129,9 +130,13 @@ export function createSliders(session: Session): Sliders {
 
   function makeRow(name: ParameterName): Row {
     const range = element('input', { type: 'range', 'aria-label': name });
-    const value = createNumberBox({ class: 'slider-value', 'aria-label': `${name} value` }, (typed) => {
+    const value: NumberBox = createNumberBox({ class: 'slider-value', 'aria-label': `${name} value` }, (typed) => {
       session.stopPlaying();
-      if (typeof typed !== 'number') return session.notify();
+      if (typeof typed !== 'number') {
+        // What cannot be read is not left looking like the value.
+        if (typed === 'unreadable') value.putBack();
+        return session.notify();
+      }
       noteUse();
       session.closeGroup();
       session.dispatch({ kind: 'set-parameter', name, value: typed });

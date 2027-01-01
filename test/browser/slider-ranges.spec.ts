@@ -144,8 +144,7 @@ test('E7a a typed value outside the ends stretches the track, and the next move 
   await typeInto(valueBox(page, 'n'), '-2.5', 'Enter');
   await expect(slider(page, 'n')).toHaveAttribute('min', '-3');
   await expect(endBox(page, 'n', 'from')).toHaveValue('1');
-  // A box with the focus is left alone, and a finger on the slider does not take the focus from it.
-  await valueBox(page, 'n').blur();
+  // A finger on the slider does not take the focus from the value box, which must follow all the same.
   const [seen] = await dragTo(page, 'n', [1], hasTouch);
   expect(seen).toBe('8');
 });
@@ -301,4 +300,166 @@ test('E7a a key that takes the slider nowhere is not a step to undo', async ({ p
   await slider(page, 'n').press('ArrowRight');
   await expect(valueBox(page, 'n')).toHaveValue('8');
   await expect(button(page, 'Undo')).toBeDisabled();
+});
+
+// ---------- A box with the focus still shows the true number ----------
+
+/** Moves another slider without taking the focus from anywhere, so that the page is drawn again. */
+async function redrawPage(page: Page): Promise<void> {
+  await slider(page, 'a').evaluate((range: HTMLInputElement) => {
+    range.value = '2';
+    range.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expectAddress(page, /&a=2&/);
+}
+
+const selectionOf = (box: Locator): Promise<readonly (number | null)[]> => box.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd]);
+
+for (const which of ['to', 'value'] as const) {
+  test(`E7a the ${which} box with the focus follows Undo, Redo and a changed address`, async ({ page }) => {
+    await openWhole(page, '&n=3');
+    const box = which === 'to' ? endBox(page, 'n', 'to') : valueBox(page, 'n');
+    const before = which === 'to' ? '8' : '3';
+    await typeInto(box, '7', 'Enter');
+    await expect(box).toBeFocused();
+    await box.press('Control+z');
+    await expect(box).toHaveValue(before);
+    await box.press('Control+y');
+    await expect(box).toHaveValue('7');
+    await expect(box).toBeFocused();
+    await page.evaluate((address) => location.assign(address), linkTo(['y = x^2 + n'], `${WINDOW}&n=2&range=n,0,4`));
+    // Found by its label: on a phone a new address puts the panel down, out of reach of a screen reader's names.
+    await expect(page.locator(`input[aria-label="n ${which}"]`)).toHaveValue(which === 'to' ? '4' : '2');
+  });
+}
+
+test('E7a the value box with the focus follows Play, keeping what is selected', async ({ page }) => {
+  await openWhole(page, '&n=3');
+  await button(page, 'Play n').click();
+  const box = valueBox(page, 'n');
+  await box.focus();
+  await box.selectText();
+  await expect(box).toHaveValue('4', { timeout: 3_000 });
+  await expect(box).toHaveValue('5', { timeout: 3_000 });
+  expect(await selectionOf(box)).toEqual([0, 1]);
+});
+
+test('E7a a number that has not changed is not written again, so the caret stays', async ({ page }) => {
+  await open(page, linkTo(['y = a x + n'], `${WHOLE}&n=2.25`));
+  const box = valueBox(page, 'n');
+  await box.focus();
+  await box.evaluate((input: HTMLInputElement) => input.setSelectionRange(1, 2));
+  await redrawPage(page);
+  expect(await selectionOf(box)).toEqual([1, 2]);
+});
+
+test('E7a what is half typed survives Play, and leaving the box enters it', async ({ page }) => {
+  await openWhole(page, '&n=3');
+  await button(page, 'Play n').click();
+  const box = valueBox(page, 'n');
+  await box.focus();
+  await box.selectText();
+  await box.pressSequentially('6.');
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1_700)));
+  await expect(box).toHaveValue('6.');
+  await box.pressSequentially('5');
+  await box.press('Tab');
+  await expect(box).toHaveValue('6.5');
+  await expectAddress(page, /&n=6\.5&/);
+  await expect(button(page, 'Play n')).toBeVisible();
+});
+
+test('E7a typing that is taken back again leaves the box showing the true number', async ({ page }) => {
+  await openWhole(page, '&n=3');
+  await button(page, 'Play n').click();
+  const box = valueBox(page, 'n');
+  await box.focus();
+  await box.press('End');
+  await box.press('1');
+  await box.press('Backspace');
+  // Play has moved on while the box was being typed in.
+  await expect(slider(page, 'n')).not.toHaveAttribute('aria-valuetext', '3', { timeout: 3_000 });
+  await expect(box).toHaveValue('3');
+  await box.press('Tab');
+  await expect(button(page, 'Pause n')).toBeVisible();
+  await expect.poll(async () => (await box.inputValue()) === (await slider(page, 'n').getAttribute('aria-valuetext'))).toBe(true);
+});
+
+test('E7a a refused end is put back while a slider plays', async ({ page }) => {
+  await openWhole(page, '&n=3');
+  await button(page, 'Play n').click();
+  await expect(valueBox(page, 'n')).not.toHaveValue('3', { timeout: 3_000 });
+  const box = endBox(page, 'n', 'to');
+  await typeInto(box, '0', 'Enter');
+  await expect(box).toHaveValue('8');
+  await expect(button(page, 'Pause n')).toBeVisible();
+});
+
+test('E7a what cannot be read in a value box is put back', async ({ page }) => {
+  await openWhole(page, '&n=3');
+  await typeInto(valueBox(page, 'n'), 'seven', 'Enter');
+  await expect(valueBox(page, 'n')).toHaveValue('3');
+});
+
+test('E7a the point box keeps words it cannot read, to be put right', async ({ page }) => {
+  await open(page, linkTo(['y = a x + n'], `${WHOLE}&n=3`));
+  const box = page.getByRole('textbox', { name: 'Point on the curve: x =' });
+  await typeInto(box, 'seven', 'Enter');
+  await redrawPage(page);
+  await expect(box).toHaveValue('seven');
+});
+
+// ---------- Long ends ----------
+
+const LONG_ENDS: readonly (readonly [string, string, string, string])[] = [
+  ['-1000000', '1000000', '\u22121000000', '1000000'],
+  ['-10000', '0.125', '\u221210000', '0.125'],
+  ['-0.0001', '0.0001', '\u22120.0001', '0.0001'],
+];
+
+for (const [from, to, shownFrom, shownTo] of LONG_ENDS) {
+  test(`E7a the ends ${from} and ${to} are shown whole at 320 wide and up`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, linkTo(['y = a x'], `${WINDOW}&a=0&range=a,${from},${to}`));
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 700 });
+      await raisePanel(page);
+      for (const [end, words] of [['from', shownFrom], ['to', shownTo]] as const) {
+        const box = endBox(page, 'a', end);
+        await box.scrollIntoViewIfNeeded();
+        await expect(box).toHaveValue(words);
+        expect(await box.evaluate((input: HTMLInputElement) => input.scrollWidth - input.clientWidth), `${words} at ${width}`).toBeLessThanOrEqual(0);
+        expect((await boxAround(box)).height).toBeGreaterThanOrEqual(44);
+      }
+      const track = await boxAround(slider(page, 'a'));
+      expect(track.height).toBeGreaterThanOrEqual(44);
+      expect(track.width).toBeGreaterThanOrEqual(88);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      expect(await page.locator('.panel').evaluate((panel) => panel.scrollWidth - panel.clientWidth)).toBeLessThanOrEqual(0);
+      if (width === 320) {
+        testInfo.annotations.push({ type: 'track', description: `${track.width} px` });
+        process.stdout.write(`track at 320 with ${from} and ${to}: ${Math.round(track.width)} px\n`);
+        await page.locator('.sliders').screenshot({ path: testInfo.outputPath('long-ends.png') });
+      }
+    }
+  });
+}
+
+test('E7a short ends leave their boxes as they were', async ({ page }) => {
+  await open(page, linkTo(['y = a x'], `${WINDOW}&a=0`));
+  for (const end of ['from', 'to'] as const) expect((await boxAround(endBox(page, 'a', end))).width).toBe(52);
+});
+
+test('E7a a box entered again before the page is drawn keeps what was entered', async ({ page }) => {
+  await openWhole(page, '&n=3');
+  const after = await valueBox(page, 'n').evaluate((input: HTMLInputElement) => {
+    input.focus();
+    input.value = '7';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    input.blur();
+    input.focus();
+    return input.value;
+  });
+  expect(after).toBe('7');
 });
