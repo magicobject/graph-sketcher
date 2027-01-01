@@ -292,6 +292,8 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
     if (names.size === 0 || (layout !== 'sheet' && layout !== 'side')) return;
     // On its side the panel has no heights, but the state says Half all the same, for when the phone is turned.
     setHeight('half');
+    // At Peek the list could not be measured, and a long equation makes it taller once it is fitted.
+    fitMaths(panel);
     bringIntoSight([...names], 'just-in-view');
   }
 

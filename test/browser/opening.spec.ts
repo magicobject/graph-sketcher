@@ -149,3 +149,14 @@ test.describe('once, when the page opens', () => {
     expect(words === '').toBe(withoutSlider === '');
   });
 });
+
+test.describe('with a very long equation', () => {
+  test.use({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== 'desktop', 'the size is set here, so once is enough'));
+
+  // The list of curves is taller once the maths that does not fit is written as words.
+  test('the first slider is still whole and in view', async ({ page }) => {
+    await visit(page, '#line=y = a sin(2x + 30) + 3cos(3x - 45) + 2sin(5x) + 4cos(7x + 10) - sin(9x) + cos(11x)');
+    await expectWhollyInView(page, 'a');
+  });
+});
