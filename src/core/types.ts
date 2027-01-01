@@ -9,6 +9,10 @@ export type VariableName = 'x' | 'y' | 't' | 'theta';
 export const PARAMETER_NAMES = ['a', 'b', 'c', 'd', 'h', 'k', 'm', 'n', 'p', 'q'] as const;
 export type ParameterName = (typeof PARAMETER_NAMES)[number];
 export type ParameterValues = Readonly<Partial<Record<ParameterName, number>>>;
+/** The ends of a slider, and how far apart its stops are, counted from the left end. null means it moves freely (spec 3, E7a). */
+export interface SliderRange { readonly from: number; readonly to: number; readonly step: number | null }
+/** Only the sliders whose range is not the usual one, -5 to 5 with no step. */
+export type SliderRanges = Readonly<Partial<Record<ParameterName, SliderRange>>>;
 
 export type FunctionName =
   | 'sin' | 'cos' | 'tan' | 'sec' | 'cosec' | 'cot'
@@ -218,6 +222,7 @@ export interface AppState {
   /** Which line the tool acts on (0 is the first). */
   readonly selectedLine: number;
   readonly parameters: ParameterValues;
+  readonly sliderRanges: SliderRanges;
   readonly tool: Tool;
   /** null means "fit the curves". */
   readonly window: { readonly left: number; readonly right: number; readonly bottom: number; readonly top: number } | null;

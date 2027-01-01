@@ -1,6 +1,6 @@
 {
-  "src/core/types.ts": "05f7c9258fea86f73ad5b1aac514f6e5bcc164a2773cdaa1026174bb69f076ab",
-  "src/app/actions.ts": "ffd50483e9490923a340cb87f9152e80c45d207243a01472b4329882137d1d84",
+  "src/core/types.ts": "49ac889e8645bc0251d0144428112b5e4b7191fff5b6fd59fc1b5810ce9193ec",
+  "src/app/actions.ts": "eb851bedfd26886e8f147e4728a775767656bef76935edd4db11753257f0849c",
   "test/support/helpers.ts": "f4af2aea482c67927a5fa71857aaf2e321db921df3c0e0b8683bc14bba9e8689",
   "test/support/package-test.ts": "d627868ac6ae57f115b5eab27b956c48154d9973a17632274aa13b645371f279",
   "fixtures/areas.json": "4b2504344befc5383a70a0a7f676c640607472c79465e2463af0b53be6cced4c",
@@ -18,6 +18,6 @@
   "test/acceptance/wp07-integrate.test.ts": "74bceb692a2cc2e8fbdaccfbac2f16155921a52bac19bba33b2241bf6f1111f5",
   "test/acceptance/wp08-transform-inverse.test.ts": "ecb1ae285818e8df7f7149e7a3bf5b1b21634f4ed6e39b6e55743111266e5134",
   "test/acceptance/wp09-view.test.ts": "9fc9aa1a7f629dc9668f53f363a5a372e3fa4814082072fc29a734473a6005eb",
-  "test/acceptance/wp10-link-command.test.ts": "b84b268a38eb67fb7b26ab89fd04525b40e139dfcc4902ade2d2cec31408cd6e",
+  "test/acceptance/wp10-link-command.test.ts": "957b96ea5d79ed115ce3d6469e86ff73179d522de5c6ab5d6b4f6ed87749114c",
   "test/acceptance/wp11-cli.test.ts": "3a9717356cf76c374ea730bd07c00ccbc9952d02db89196ba588964cdde109c2"
 }
