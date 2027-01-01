@@ -61,3 +61,5 @@ Small things found in reviews that did not hold up a merge. Take one out when it
 - **Large text or strong zoom:** the page scrolls as a whole, and at a link with a slider the slider starts off the screen.
 - **Done from the keyboard on a narrow phone-sized screen.** After typing a new slider, Enter on the Done key puts the focus back in the box, which scrolls the panel to the top and leaves the new slider below the screen. A tap on Done is fine.
 - **A step on the screen.** Only a link can give a slider a step, so a teacher who wants whole numbers adds `range=n,1,8,1` to the address by hand.
+- **Sliders in very large text.** At 150% text or more with ends as long as `-1000000`, the boxes leave little or no track; at 200% there is none even from -5 to 5, as before. Letting the row wrap, with a smallest width for the track, would cure both.
+- **Point on the curve, rare.** Words that are not a number, entered twice with Enter and then Tab, leave the message beside the box until the next change, though the box is right again.
