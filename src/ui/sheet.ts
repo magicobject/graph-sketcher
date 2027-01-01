@@ -141,6 +141,8 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
   let isClickFromDrag = false;
   let isChoosing = isChoosingLevel(session.state);
   let sliderNames: ReadonlySet<string> | null = null;
+  /** True until the curves the page opened with have been seen. Another address opened later does not set it again. */
+  let isOpening = true;
   /** What the screen was like when typing began, to go back to. */
   let beforeTyping: { readonly height: SheetHeight; readonly lines: readonly string[]; readonly sliders: ReadonlySet<string> } | null = null;
 
@@ -262,18 +264,35 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
     if (lines !== session.state.lines) forgetFit();
     session.setScreen({ isTyping: false, sheet: height === 'peek' && hasMoreToShow ? 'half' : height });
     arrange();
-    bringIntoSight(newSliders);
+    bringIntoSight(newSliders, 'at-top');
   }
 
-  /** Scrolls the panel so that the first of these sliders is at its top, under the grab bar. */
-  function bringIntoSight(names: readonly string[]): void {
+  /**
+   * Scrolls the panel to the first of these sliders: to its top, under the grab bar, or only as far as shows the whole
+   * of it, so that as much as possible of what is above it stays to be read.
+   */
+  function bringIntoSight(names: readonly string[], place: 'at-top' | 'just-in-view'): void {
     const slider = [...panel.querySelectorAll('.slider')].find((found) => names.includes(found.querySelector('input[type="range"]')?.getAttribute('aria-label') ?? ''));
     if (slider === undefined) return;
     if (app.dataset['layout'] === 'page') return slider.scrollIntoView({ block: 'start' });
-    const target = panel.scrollTop + slider.getBoundingClientRect().top - panel.getBoundingClientRect().top - grabRow.offsetHeight - 4;
+    const sliderBox = slider.getBoundingClientRect();
+    const panelBox = panel.getBoundingClientRect();
+    const toTopPx = panel.scrollTop + sliderBox.top - panelBox.top - grabRow.offsetHeight - 4;
+    // Never so far that its top goes under the grab bar.
+    const target = place === 'at-top' ? toTopPx : Math.max(0, Math.min(toTopPx, panel.scrollTop + sliderBox.bottom - panelBox.bottom + 4));
     // With little under the slider, room is added so that it can still come to the top.
     panel.style.setProperty('--tail', `${Math.max(0, target - (panel.scrollHeight - panel.clientHeight))}px`);
     panel.scrollTop = target;
+  }
+
+  /** A page opened with a slider shows it: a lesson that says "change k" must show k (spec 4.1). */
+  function showOpeningSliders(names: ReadonlySet<string>): void {
+    const layout = app.dataset['layout'];
+    // From 900 px the panel is beside the graph, and a page that scrolls has no sheet.
+    if (names.size === 0 || (layout !== 'sheet' && layout !== 'side')) return;
+    // On its side the panel has no heights, but the state says Half all the same, for when the phone is turned.
+    setHeight('half');
+    bringIntoSight([...names], 'just-in-view');
   }
 
   function done(): void {
@@ -367,6 +386,10 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
     const hasStartedChoosing = !isChoosing && isChoosingLevel(snapshot.state);
     isChoosing = isChoosingLevel(snapshot.state);
     if ((hasNewSlider || hasStartedChoosing) && !session.screen.isTyping) raise();
+    if (isOpening) {
+      isOpening = false;
+      showOpeningSliders(names);
+    }
     if (session.screen.sheet === 'peek' && app.dataset['layout'] === 'sheet') showPeek(snapshot);
   }
 
