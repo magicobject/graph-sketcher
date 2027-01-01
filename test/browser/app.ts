@@ -46,6 +46,17 @@ export async function raisePanel(page: Page): Promise<void> {
   }
 }
 
+/** A phone's link with a slider opens with the panel at Half. This puts it down to Peek, as a student would. */
+export async function lowerPanel(page: Page): Promise<void> {
+  const app = page.locator('.app');
+  const grab = page.getByRole('button', { name: 'Panel size' });
+  await expect(app).toHaveAttribute('data-sheet', 'half');
+  await grab.click();
+  await expect(app).toHaveAttribute('data-sheet', 'full');
+  await grab.click();
+  await expect(app).toHaveAttribute('data-sheet', 'peek');
+}
+
 export const graphOf = (page: Page): Locator => page.getByRole('group', { name: 'Graph', exact: true });
 export const boxOf = (page: Page): Locator => page.getByRole('textbox', { name: 'Equation' });
 export const curveList = (page: Page): Locator => page.getByRole('list', { name: 'Curves' });
