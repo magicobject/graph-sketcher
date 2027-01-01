@@ -11,6 +11,8 @@ export interface TextState {
   readonly text: string;
   readonly start: number;
   readonly end: number;
+  /** Set where the last key mended a name, so that the next can part it again (spec 4.3). */
+  readonly isMended?: true;
 }
 
 export type KeyEdit =
@@ -211,13 +213,32 @@ function startsWithSpelledName(text: string): boolean {
   return first !== undefined && SPELLED_NAME.test(letters.slice(first.start, first.end));
 }
 
-/** Types a letter, figure or sign over the selection, spaced so that it joins no name. */
+/** Letters that end in one of the spelled names: they are left as they are, and make no longer one. */
+const ENDS_IN_SPELLED_NAME = /(?:exp|theta|tanh?|cbrt)$/i;
+
+/**
+ * Whether the letters either side of this place are one spelled name, being mended in the middle: exactly that name,
+ * with a bracket after it unless it is theta. A name already whole before or after the place is not part of a longer
+ * one. "typed" is what has just been put at the end of "left".
+ */
+function isWithinMendedName(left: string, right: string, typed = ''): boolean {
+  if (ENDS_IN_SPELLED_NAME.test(left.slice(0, left.length - typed.length))) return false;
+  const [before = ''] = /[a-z]*$/i.exec(left) ?? [];
+  const [after = ''] = /^[a-z]*/i.exec(right) ?? [];
+  const word = before + after;
+  if (after === '' || SPELLED_NAME.test(after) || !SPELLED_NAME.test(word)) return false;
+  return word.toLowerCase() === 'theta' || right.startsWith('(', after.length);
+}
+
+/** Types a letter, figure or sign over the selection, spaced so that it joins no name unless it mends one. */
 function inserted({ text, start, end }: TextState, put: string): TextState {
   const [before, after] = [text.slice(0, start), text.slice(end)];
   // What is before the cursor may be a name being spelled. What is after it was not typed as part of this word.
-  const head = `${before}${readsApart(before, put) || isSpelling(before, put) ? '' : ' '}${put}`;
-  const isJoining = !readsApart(head, after) || (/^[a-z]$/i.test(put) && startsWithSpelledName(after));
-  return movedTo(`${head}${isJoining ? ' ' : ''}${after}`, head.length);
+  const isMending = isWithinMendedName(before + put, after, put);
+  const head = `${before}${isMending || readsApart(before, put) || isSpelling(before, put) ? '' : ' '}${put}`;
+  const isJoining = !isMending && (!readsApart(head, after) || (/^[a-z]$/i.test(put) && startsWithSpelledName(after)));
+  const typed = movedTo(`${head}${isJoining ? ' ' : ''}${after}`, head.length);
+  return isMending ? { ...typed, isMended: true } : typed;
 }
 
 /**
@@ -266,12 +287,15 @@ const isCutFromName = (text: string, from: number, to: number): boolean =>
 
 /**
  * Delete, without letting what was on either side run together: the "*" of "a*sin" leaves a space. A space that
- * keeps them apart stays, and the cursor goes back past it.
+ * keeps them apart stays, and the cursor goes back past it. Taking out letters or a space, but not a sign, lets the
+ * two halves of a spelled name together.
  */
 function deletedApart(state: TextState): TextState {
   const next = deleted(state);
   const removed = state.text.length - next.text.length;
   const [left, right] = [next.text.slice(0, next.start), next.text.slice(next.start)];
+  const isMending = removed > 0 && /^[a-z\s]+$/i.test(state.text.slice(next.start, next.start + removed)) && isWithinMendedName(left, right);
+  if (isMending) return { ...next, isMended: true };
   if (removed <= 0 || readsApart(left, right) || isCutFromName(state.text, next.start, next.start + removed)) return next;
   return movedTo(`${left} ${right}`, left.length);
 }
@@ -454,8 +478,22 @@ function raised(state: TextState, from: number, base: string, exponent: '' | '2'
   return movedTo(head + put + after, head.length + put.length - cursorBack);
 }
 
-/** The text after a key, as a new value: nothing here touches the page. */
+const isUnchanged = (next: TextState, state: TextState): boolean => next.text === state.text && next.start === state.start && next.end === state.end;
+
+/**
+ * The text after a key, as a new value: nothing here touches the page. Mending a name is a guess, which the next key
+ * can undo. Anything typed then would fall in the middle of the name, so the letters are parted again first, and the
+ * key does what it would have done. Delete and the arrows act on the name as it stands.
+ */
 export function pressKey(state: TextState, edit: KeyEdit): TextState {
+  if (state.isMended !== true || edit.kind === 'delete' || edit.kind === 'left' || edit.kind === 'right') return keyed(state, edit);
+  const apart = movedTo(`${state.text.slice(0, state.start)} ${state.text.slice(state.start)}`, state.start);
+  const next = keyed(apart, edit);
+  return isUnchanged(next, apart) ? state : next;
+}
+
+/** What a key does to the text as it stands. */
+function keyed(state: TextState, edit: KeyEdit): TextState {
   const { text, start, end } = state;
   const selected = text.slice(start, end);
   /** What a function or a power can take in: not a whole equation. */
@@ -465,7 +503,7 @@ export function pressKey(state: TextState, edit: KeyEdit): TextState {
   // After sin^3, what is not more of the exponent goes into the brackets still waiting.
   const isForBrackets = edit.kind !== 'delete' && edit.kind !== 'left' && edit.kind !== 'right'
     && !(edit.kind === 'insert' && /^[\d.]$/.test(edit.text) && /[\d.]$/.test(before));
-  if (isForBrackets && selected === '' && after.startsWith('()') && endsWithPoweredTrig(before)) return pressKey(movedTo(text, start + 1), edit);
+  if (isForBrackets && selected === '' && after.startsWith('()') && endsWithPoweredTrig(before)) return keyed(movedTo(text, start + 1), edit);
   if (edit.kind === 'power') {
     const named = powerOnName(state, edit.exponent);
     if (named !== null) return named;
@@ -699,14 +737,35 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostC
     else if (cursorPx < box.scrollLeft) box.scrollLeft = Math.max(0, cursorPx - roomPx / 2);
   }
 
+  const shownState = (): TextState => ({ text: box.value, start: box.selectionStart ?? box.value.length, end: box.selectionEnd ?? box.value.length });
+
+  /** What the last key left, if it mended a name. Only the very next keypad key may part it again (spec 4.3). */
+  let mended: TextState | null = null;
+  const forgetMend = (): void => {
+    mended = null;
+  };
+  // So it is forgotten at anything else: a press or a key stroke elsewhere, leaving the box, closing the keys, and a
+  // text or cursor that is no longer what the key left. The keypad's own writing is heard of late, and changes neither.
+  for (const kind of ['pointerdown', 'keydown'] as const) {
+    document.addEventListener(kind, (event) => {
+      if (!(event.target instanceof Node && root.contains(event.target))) forgetMend();
+    }, { capture: true });
+  }
+  box.addEventListener('blur', forgetMend);
+  document.addEventListener('selectionchange', () => {
+    if (mended !== null && !isUnchanged(mended, shownState())) forgetMend();
+  }, { capture: true });
+
   /** Puts the key's work in the box, and tells the box as typing would, so that everything else follows as usual. */
   function apply(edit: KeyEdit): void {
-    const state: TextState = { text: box.value, start: box.selectionStart ?? box.value.length, end: box.selectionEnd ?? box.value.length };
+    const shown = shownState();
+    const state = mended !== null && isUnchanged(mended, shown) ? mended : shown;
     const isAllSelected = state.start === 0 && state.end === state.text.length && state.text !== '';
     const isReplacingOwn = isAllSelected && edit.kind !== 'left' && edit.kind !== 'right' && isOwnEquation();
     const next = pressKey(isReplacingOwn && edit.kind !== 'delete' ? { text: '', start: 0, end: 0 } : state, edit);
     // A key that would pass the limit types nothing, so that nothing already there is cut off.
     if (next.text.length > mostCharacters && next.text.length > state.text.length) return onTooLong();
+    mended = next.isMended === true ? next : null;
     const isChanged = next.text !== box.value;
     if (isChanged) box.value = next.text;
     box.setSelectionRange(next.start, next.end);
@@ -852,6 +911,7 @@ export function createKeypad({ box, boxRow, isOwnEquation, onDone, onSwap, mostC
       setHidden(swap, false);
     },
     close() {
+      forgetMend();
       isOpen = false;
       usesPhoneKeyboard = false;
       showSwap();

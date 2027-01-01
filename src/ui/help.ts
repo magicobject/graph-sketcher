@@ -1,5 +1,6 @@
 // How to type maths, the keys and the commands (spec 3, C1), opened with "?" or from the menu.
 import { element } from '../draw/element.ts';
+import { coursesLink } from './courses.ts';
 import { button } from './dom.ts';
 
 export interface Help {
@@ -68,6 +69,7 @@ export function createHelp(): Help {
       element('div', { class: 'keyboard-only' }, [table('Keys', ['Key', 'What it does'], KEYS)]),
       table(commandsTitle, ['Command', 'What it does'], COMMANDS),
       element('label', {}, [singleKeys, 'Single-key shortcuts ( / and ? )']),
+      element('p', { class: 'help-courses' }, [coursesLink()]),
     ]),
   );
   return {

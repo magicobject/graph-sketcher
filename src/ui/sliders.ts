@@ -14,6 +14,12 @@ const PLAY_EVERY_MS = 60;
 const STILL_STEPS = 10;
 const STILL_EVERY_MS = 800;
 
+/** What the sliders are for, naming each letter: "a, b and c". */
+function whatSlidersAreFor(names: readonly ParameterName[]): string {
+  if (names.length === 1) return `${names[0] ?? ''} can be any number. Drag the slider to change it.`;
+  return `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''} can be any numbers. Drag a slider to change one.`;
+}
+
 export interface Sliders {
   readonly root: HTMLElement;
   update(snapshot: Snapshot): void;
@@ -40,6 +46,18 @@ const FURTHEST_END = 1e6;
 export function createSliders(session: Session): Sliders {
   const root = element('div', { class: 'sliders' });
   const rows = new Map<ParameterName, Row>();
+  /** Under the sliders, so that taking it away moves none of them. */
+  const hint = element('p', { class: 'slider-hint' });
+  /** Whether a slider has been moved, played or given a typed value. It lasts only while the page is open. */
+  let hasBeenUsed = false;
+  /** Gone from sight, the line keeps its space until the sliders change, so that nothing moves under a press. */
+  let isSpaceKept = false;
+  const noteUse = (): void => {
+    if (hasBeenUsed) return;
+    hasBeenUsed = true;
+    isSpaceKept = true;
+    hint.classList.add('is-used');
+  };
   /** The session knows which slider is playing and how far it has got. This is only the clock that moves it. */
   let clock: ReturnType<typeof setInterval> | null = null;
 
@@ -87,13 +105,18 @@ export function createSliders(session: Session): Sliders {
     const value = createNumberBox({ class: 'slider-value', 'aria-label': `${name} value` }, (typed) => {
       session.stopPlaying();
       if (typeof typed !== 'number') return session.notify();
+      noteUse();
       session.closeGroup();
       session.dispatch({ kind: 'set-parameter', name, value: typed });
     });
     const from = createNumberBox({ class: 'slider-end', 'aria-label': `${name} from` }, (typed) => setRange(name, 'from', typed));
     const to = createNumberBox({ class: 'slider-end', 'aria-label': `${name} to` }, (typed) => setRange(name, 'to', typed));
-    const playButton = button('\u25b6', () => play(name), { class: 'play', 'aria-label': `Play ${name}` });
+    const playButton = button('\u25b6', () => {
+      noteUse();
+      play(name);
+    }, { class: 'play', 'aria-label': `Play ${name}` });
     range.addEventListener('input', () => {
+      noteUse();
       session.stopPlaying();
       session.dispatch({ kind: 'set-parameter', name, value: tidy(Number(range.value)) }, `slide-${name}`);
     });
@@ -113,13 +136,16 @@ export function createSliders(session: Session): Sliders {
     const signature = names.join('');
     if (root.getAttribute('data-shown') !== signature) {
       root.setAttribute('data-shown', signature);
+      isSpaceKept = false;
       root.replaceChildren(...names.map((name) => {
         const row = rows.get(name) ?? makeRow(name);
         rows.set(name, row);
         return row.root;
-      }));
+      }), hint);
     }
     setHidden(root, names.length === 0);
+    setHidden(hint, hasBeenUsed && !isSpaceKept);
+    if (names.length > 0) setText(hint, whatSlidersAreFor(names));
     for (const name of names) {
       const row = rows.get(name);
       if (row === undefined) continue;

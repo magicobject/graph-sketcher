@@ -2,6 +2,7 @@
 // (spec 4.6, X10): box (and its keys), curves, then (from WP13) the tool tabs and the tool, the graph and its view buttons.
 import { element } from './draw/element.ts';
 import { createAnnouncer } from './ui/announce.ts';
+import { coursesLink } from './ui/courses.ts';
 import { createCurves } from './ui/curves.ts';
 import { button, setHidden } from './ui/dom.ts';
 import { createEntry, MOST_CHARACTERS } from './ui/entry.ts';
@@ -124,6 +125,7 @@ const menu = createMenu([
   { name: 'Print', run: () => printing.print('graph') },
   { name: 'Print blank axes', run: () => printing.print('blank') },
   { name: 'Help', run: () => help.open() },
+  { link: coursesLink() },
 ]);
 
 const zoomOutButton = button('\u2212', () => graph.zoom(1 / ZOOM_STEP), { class: 'wide-only', 'aria-label': 'Zoom out' });

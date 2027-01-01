@@ -160,6 +160,10 @@ button {
 button.primary, button[aria-pressed="true"], button[aria-checked="true"] { color: var(--white); background: var(--navy); border-color: var(--navy); }
 button:disabled { cursor: default; border-color: var(--line); color: var(--soft); background: var(--paper); }
 
+/* The link out of the app: underlined so that it is seen to be one, and as tall as anything else to tap. */
+
+.courses-link { display: inline-flex; align-items: center; min-height: var(--touch); color: var(--navy); text-decoration: underline; border-radius: var(--radius); }
+
 /* Inputs */
 
 label { font-size: 0.875rem; color: var(--soft); }
