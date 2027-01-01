@@ -192,3 +192,68 @@ test('E7 nothing about the line is put in the address', async ({ page }) => {
   await expectAddress(page, /c=2/);
   expect(new URL(page.url()).hash).not.toMatch(/hint|moved/);
 });
+
+/** Scrolled to the end, then a value typed without Enter: the redraw that takes it must leave the panel where it is. */
+const THREE_PRESSED: readonly (readonly [string, (page: Page) => Locator, (page: Page) => Promise<void>])[] = [
+  ['Play c', (page) => page.getByRole('button', { name: 'Play c' }), async (page) => expect(page.getByRole('button', { name: 'Pause c' })).toBeVisible()],
+  ['Key features', (page) => page.locator('.key-features summary'), async (page) => expect(page.getByRole('table', { name: 'Key features' })).toBeVisible()],
+];
+test.describe('in a wide window', () => {
+  test.beforeEach(({}, testInfo) => test.skip(testInfo.project.name !== 'desktop', 'a wide window'));
+
+  for (const heightPx of [600, 700, 760, 800, 900]) {
+    for (const [name, target, arrived] of THREE_PRESSED) {
+      test(`E7 ${heightPx}px high, a press on ${name} at the end of the panel is not lost to a typed value`, async ({ page }) => {
+        await page.setViewportSize({ width: 1280, height: heightPx });
+        await open(page, linkTo(['y = a x^2 + b x + c'], WINDOW));
+        await page.getByRole('textbox', { name: 'c value' }).fill('3');
+        await page.locator('.panel').evaluate((panel) => (panel.scrollTop = panel.scrollHeight));
+        await pressWhereItIs(page, target(page));
+        await expectAddress(page, /c=3/);
+        await arrived(page);
+      });
+    }
+  }
+});
+
+const panelScroll = (page: Page): Promise<number> => page.locator('.panel').evaluate((panel) => panel.scrollTop);
+const scrollPanelToEnd = (page: Page): Promise<number> => page.locator('.panel').evaluate((panel) => (panel.scrollTop = panel.scrollHeight));
+/** Any change redraws the page; a new end for a slider is one that no press is needed for. */
+const redraw = async (page: Page): Promise<void> => {
+  await page.getByRole('textbox', { name: 'c to' }).evaluate((box: HTMLInputElement) => {
+    box.value = '20';
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await frames(page);
+};
+
+/** The window, its layout, and whether the panel keeps its place there when the page is redrawn. */
+const PLACES: readonly (readonly [number, number, string])[] = [
+  [900, 600, 'wide'],
+  [844, 390, 'side'],
+];
+for (const [width, height, layout] of PLACES) {
+  test(`E7 ${width} by ${height}, the panel keeps its place when the page is redrawn`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, linkTo(['y = a x^2 + b x + c'], WINDOW));
+    await expect(page.locator('.app')).toHaveAttribute('data-layout', layout);
+    const place = await scrollPanelToEnd(page).then(() => panelScroll(page));
+    expect(place).toBeGreaterThan(0);
+    await redraw(page);
+    await expect(page.getByRole('textbox', { name: 'c to' })).toHaveValue('20');
+    expect(await panelScroll(page)).toBe(place);
+  });
+}
+
+test('E7 a wide window narrowed to a sheet at Small shows the top of the panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await page.goto(linkTo(['y = a x^2 + b x + c'], WINDOW));
+  await expect(page.locator('.app')).toHaveAttribute('data-layout', 'wide');
+  await scrollPanelToEnd(page);
+  await page.setViewportSize({ width: 899, height: 700 });
+  await expect(page.locator('.app')).toHaveAttribute('data-layout', 'sheet');
+  await expect(page.locator('.app')).toHaveAttribute('data-sheet', 'peek');
+  await expect.poll(() => panelScroll(page)).toBe(0);
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect(page.locator('.app')).toHaveAttribute('data-layout', 'wide');
+});

@@ -166,7 +166,8 @@ export function createSheet({ session, app, panel, entry, keypad, topButtons, an
     setText(heightNow, `Now ${HEIGHT_NAMES[sheet]}.`);
     if (drag?.moved === true) return;
     app.dataset['sheet'] = sheet;
-    if (sheet === 'peek' || isTyping) panel.scrollTop = 0;
+    // Only a sheet at Small, and typing, show the top of the panel. Elsewhere it stays where it was scrolled to.
+    if ((layout === 'sheet' && sheet === 'peek') || isTyping) panel.scrollTop = 0;
     if (layout !== 'sheet') return;
     heights = sheetHeights({ appPx: app.clientHeight, peekPx: probe.offsetHeight, stripPx: topButtons.offsetTop + topButtons.offsetHeight + STRIP_GAP_PX, isChoosing: isChoosingLevel(session.state) });
     app.style.setProperty('--sheet-px', `${heights[sheet]}px`);
