@@ -2,7 +2,10 @@
 import { element } from '../draw/element.ts';
 import { button } from './dom.ts';
 
-export interface MenuItem {
+/** Something the app does, or a link to somewhere else. */
+export type MenuItem = MenuCommand | { readonly link: HTMLAnchorElement };
+
+export interface MenuCommand {
   readonly name: string;
   readonly run: () => void;
   /** Only where the buttons on the graph have no room for it. */
@@ -43,13 +46,26 @@ export function createMenu(items: readonly MenuItem[]): Menu {
   addEventListener('scroll', place, { passive: true });
   addEventListener('resize', place);
 
-  list.append(...items.map((item) => element('li', item.isNarrowOnly === true ? { class: 'narrow-only' } : {}, [
-    button(item.name, () => {
-      setOpen(false);
-      toggle.focus();
-      item.run();
-    }),
-  ])));
+  /** Any item, once chosen, puts the list away and leaves the focus on the Menu button. */
+  function putAway(): void {
+    setOpen(false);
+    toggle.focus();
+  }
+
+  function entryFor(item: MenuItem): HTMLLIElement {
+    if ('link' in item) {
+      item.link.addEventListener('click', putAway);
+      return element('li', {}, [item.link]);
+    }
+    return element('li', item.isNarrowOnly === true ? { class: 'narrow-only' } : {}, [
+      button(item.name, () => {
+        putAway();
+        item.run();
+      }),
+    ]);
+  }
+
+  list.append(...items.map(entryFor));
 
   root.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || list.hidden === true) return;

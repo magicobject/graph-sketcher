@@ -19,13 +19,16 @@ test('dist holds the page, one stylesheet, one script, the fonts and their licen
   expect(readFileSync(join(DIST, 'fonts', 'LICENSE.txt'), 'utf8')).toContain('SIL Open Font License');
 });
 
-test('the page has no inline script or style, and only relative addresses', () => {
+test('the page has no inline script or style, and only relative addresses but for the link to the courses', () => {
   const page = readFileSync(join(DIST, 'index.html'), 'utf8');
   const scripts = [...page.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
   expect(scripts).toHaveLength(1);
   expect(scripts[0]?.[2]).toBe('');
   expect(page).not.toMatch(/<style\b|\sstyle=|\son[a-z]+=/);
-  for (const [, address] of page.matchAll(/(?:src|href)="([^"]*)"/g)) expect(address).toMatch(/^\.\//);
+  // What the page fetches is its own. The one address elsewhere is a link a student chooses to follow (spec 4.1).
+  const outward = [...page.matchAll(/(?:src|href)="([^"]*)"/g)].map(([, address = '']) => address).filter((address) => !address.startsWith('./'));
+  expect(outward).toEqual(['https://mathscourses.uk/courses/']);
+  expect(page).toMatch(/<noscript>[\s\S]*<a [^>]*href="https:\/\/mathscourses\.uk\/courses\/"[\s\S]*<\/noscript>/);
   const stylesheet = readFileSync(join(DIST, readdirSync(DIST).find((name) => name.endsWith('.css')) ?? ''), 'utf8');
   for (const [, address] of stylesheet.matchAll(/url\("?([^")]*)/g)) expect(address).toMatch(/^\.\/fonts\//);
 });

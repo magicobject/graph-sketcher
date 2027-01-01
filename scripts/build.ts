@@ -2,6 +2,7 @@
 import { build } from 'esbuild';
 import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { COURSES_ATTRIBUTES, COURSES_WORDS } from '../src/ui/courses.ts';
 
 const ROOT = join(import.meta.dirname, '..');
 const DIST = join(ROOT, 'dist');
@@ -41,9 +42,13 @@ const stylesheet = await build({
 
 copyFileSync(join(FONT_PACKAGE, 'LICENSE'), join(DIST, 'fonts', 'LICENSE.txt'));
 
+// The page shown without JavaScript gets the same link as the app. Both parts are fixed words of the app's own.
+const coursesAttributes = Object.entries(COURSES_ATTRIBUTES).map(([name, value]) => `${name}="${value}"`).join(' ');
+
 const page = readFileSync(join(ROOT, 'src', 'index.html'), 'utf8')
   .replace('{{stylesheet}}', outputName(stylesheet.metafile.outputs, '.css'))
-  .replace('{{script}}', outputName(script.metafile.outputs, '.js'));
+  .replace('{{script}}', outputName(script.metafile.outputs, '.js'))
+  .replace('{{coursesLink}}', `<a ${coursesAttributes}>${COURSES_WORDS}</a>`);
 writeFileSync(join(DIST, 'index.html'), page);
 
 const commandSource = join(ROOT, 'cli', 'sketch.ts');
