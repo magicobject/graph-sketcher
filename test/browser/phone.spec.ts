@@ -579,6 +579,8 @@ async function dragGraph(page: Page): Promise<void> {
   for (let move = 1; move <= 5; move += 1) await touch('touchMove', [{ x: start.x + move * 6, y: start.y - move * 3, id: 1 }]);
   await touch('touchEnd', []);
 }
+/** Chrome ignores a tap within about a tenth of a second of a drag (it stops the glide). No student is that quick. */
+const moveFingerAway = (page: Page): Promise<void> => page.waitForTimeout(300);
 async function pinchGraph(page: Page): Promise<void> {
   const touch = await fingers(page);
   const graph = await boxAround(graphOf(page));
@@ -613,6 +615,7 @@ test.describe('round two', () => {
           if (height === 'full') {
             await grab(page).tap();
             await move(page);
+            await moveFingerAway(page);
             await grab(page).tap();
             await grab(page).tap();
           } else await move(page);
@@ -654,6 +657,7 @@ test.describe('round two', () => {
     await grab(page).tap();
     await page.getByRole('slider', { name: 'a', exact: true }).fill('2');
     await dragGraph(page);
+    await moveFingerAway(page);
     await grab(page).tap();
     await grab(page).tap();
     const before = await placeOfCircle(page);
@@ -1045,6 +1049,7 @@ test.describe('keypad fixes', () => {
     await visit(page, CIRCLE);
     await dragGraph(page);
     const before = await placeOfCircle(page);
+    await moveFingerAway(page);
     await menuButton(page).tap();
     await page.getByRole('button', { name: 'Share' }).tap();
     const shared = await page.evaluate(() => navigator.clipboard.readText());
