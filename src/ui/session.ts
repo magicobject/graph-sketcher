@@ -13,7 +13,7 @@ export interface ScreenState extends UiState {
 }
 
 const QUIET_SCREEN: ScreenState = {
-  sheet: 'peek', isTyping: false, dragging: 'nothing', traceAt: null, markedPointAt: null, sliderRanges: {},
+  sheet: 'peek', isTyping: false, dragging: 'nothing', traceAt: null, markedPointAt: null,
   showsRunningTotal: true, showsDerivativeFormula: false, playAngle: null, unreadableLines: new Set(),
 };
 

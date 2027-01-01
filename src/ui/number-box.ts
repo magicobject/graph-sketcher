@@ -8,6 +8,8 @@ export interface NumberBox {
   readonly input: HTMLInputElement;
   /** Shows a number, or nothing for null. A box being typed in is left alone. */
   show(value: number | null): void;
+  /** Puts back what it last showed, even while it has the focus: for something typed that was not taken. */
+  putBack(): void;
 }
 
 const inFull = (value: number): string => String(value).replace('-', MINUS_SIGN);
@@ -42,6 +44,10 @@ export function createNumberBox(attributes: Attributes, take: (value: number | n
     show(value) {
       current = value;
       if (document.activeElement !== input) input.value = wordsFor(value);
+    },
+    putBack() {
+      typed = null;
+      input.value = wordsFor(current);
     },
   };
 }

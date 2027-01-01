@@ -59,10 +59,10 @@ function textFor(index: number): string {
 
 // ---------- Links ----------
 
-const NAMES = ['v', 'level', 'unit', 'line', 'selected', 'a', 'k', 'q', 'tool', 'step', 'at', 'chord', 'from', 'to', 'strips', 'against', 'window', 'sketch', 'negr', '__proto__', 'constructor', '', '%', '%6c%69ne'];
+const NAMES = ['v', 'level', 'unit', 'line', 'selected', 'a', 'k', 'q', 'tool', 'step', 'at', 'chord', 'from', 'to', 'strips', 'against', 'window', 'range', 'sketch', 'negr', '__proto__', 'constructor', '', '%', '%6c%69ne'];
 const VALUES = [
   '1', '2', '0', '-1', '5', '6', '1e6', '1e7', '1e999', '-0', 'NaN', 'Infinity', '0x10', '', ' ', 'gcse', 'further', 'deg', 'rad', 'explore', 'transform', 'inverse', 'gradient', 'area',
-  'move,3,-2', 'move,1e999,0', 'move,,', 'sx,0.5', 'sy,0', 'sx,-1000', 'rx', 'ry', 'modout', 'modin', 'recip', 'recip,1', '-10,10,-8,8', '10,-10,1,2', '0,1e-9,0,1', '1,2,3', 'x^2 - 4', 'y=sin x', '%', '%zz', '%E0%A4%A', '%00', '%e2%80%ae',
+  'move,3,-2', 'move,1e999,0', 'move,,', 'sx,0.5', 'sy,0', 'sx,-1000', 'rx', 'ry', 'modout', 'modin', 'recip', 'recip,1', '-10,10,-8,8', 'k,0,5', 'n,1,8,1', 'a,0,1,0.1', 'a,-5,5', 'q,1e6,0', 'b,0,1,0', 'b,-1e6,1e6,1e-9', 'a,,', 'k,-0,1e-6', '10,-10,1,2', '0,1e-9,0,1', '1,2,3', 'x^2 - 4', 'y=sin x', '%', '%zz', '%E0%A4%A', '%00', '%e2%80%ae',
 ];
 
 function linkFor(index: number): string {
@@ -153,7 +153,7 @@ test('property 9: any random link is dealt with without throwing, in under 50 ms
     const link = linkFor(index);
     const ms = attempt(failures, 'link', index, link, () => {
       const state = decodeState(link);
-      decodeState(encodeState(state));
+      assert.deepEqual(decodeState(encodeState(state)).sliderRanges, state.sliderRanges);
       if (state.lines.length > 0) withLinesCount += 1;
       if (state.tool.kind !== 'explore') withToolCount += 1;
       // The lines of a link are read next, as the app would.

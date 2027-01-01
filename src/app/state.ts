@@ -1,6 +1,7 @@
 // The one state and the only way it changes (spec 5.1). Pure: no page, no clock.
 import { defaultAngleUnitFor, defaultState, isWindowSideUsable, MAX_LINES } from '../core/link.ts';
-import type { AppState, Level, Tool } from '../core/types.ts';
+import { isUsualRange, rangeWithEnds, sliderRangeOf } from '../core/slider-range.ts';
+import type { AppState, Level, ParameterName, SliderRange, SliderRanges, Tool } from '../core/types.ts';
 import type { Action } from './actions.ts';
 import { FIRST_GRAPH } from './levels.ts';
 
@@ -28,6 +29,13 @@ function toolWithoutLine(tool: Tool, removed: number): Tool {
   if (tool.kind !== 'area' || tool.against === null) return tool;
   if (tool.against === removed) return { ...tool, against: null };
   return tool.against > removed ? { ...tool, against: tool.against - 1 } : tool;
+}
+
+/** The ranges with this one in them; the usual one is not held at all. */
+function rangesWith(ranges: SliderRanges, name: ParameterName, range: SliderRange): SliderRanges {
+  const next: Partial<Record<ParameterName, SliderRange>> = { ...ranges, [name]: range };
+  if (isUsualRange(range)) delete next[name];
+  return next;
 }
 
 function isUsableWindow(shown: AppState['window']): boolean {
@@ -61,8 +69,15 @@ export function update(state: AppState, action: Action): AppState {
       return !hasLine(state, action.line) || action.line === state.selectedLine ? state : { ...state, selectedLine: action.line };
     case 'set-parameter': {
       if (!Number.isFinite(action.value)) return state;
-      const value = Math.max(-MAX_SLIDER_VALUE, Math.min(MAX_SLIDER_VALUE, action.value));
+      // "+ 0" turns -0 into 0, which is all a link can hold.
+      const value = Math.max(-MAX_SLIDER_VALUE, Math.min(MAX_SLIDER_VALUE, action.value)) + 0;
       return state.parameters[action.name] === value ? state : { ...state, parameters: { ...state.parameters, [action.name]: value } };
+    }
+    case 'set-slider-ends': {
+      const shown = sliderRangeOf(state.sliderRanges, action.name);
+      const next = rangeWithEnds(shown, action.from, action.to);
+      if (next === null || (next.from === shown.from && next.to === shown.to)) return state;
+      return { ...state, sliderRanges: rangesWith(state.sliderRanges, action.name, next) };
     }
     case 'set-tool':
       return { ...state, tool: action.tool };
@@ -88,9 +103,11 @@ export function update(state: AppState, action: Action): AppState {
       return action.isOn === state.sketchStyle ? state : { ...state, sketchStyle: action.isOn };
     case 'set-hides-negative-r':
       return action.isOn === state.hidesNegativeR ? state : { ...state, hidesNegativeR: action.isOn };
-    case 'clear':
-      if (state.lines.length === 0 && state.window === null && state.tool.kind === 'explore') return state;
-      return { ...state, lines: [], selectedLine: 0, parameters: {}, tool: { kind: 'explore' }, window: null };
+    case 'clear': {
+      const hasRanges = Object.keys(state.sliderRanges).length > 0;
+      if (state.lines.length === 0 && state.window === null && state.tool.kind === 'explore' && !hasRanges) return state;
+      return { ...state, lines: [], selectedLine: 0, parameters: {}, sliderRanges: {}, tool: { kind: 'explore' }, window: null };
+    }
     default: {
       const unreachable: never = action;
       return unreachable;
