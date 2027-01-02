@@ -435,3 +435,45 @@ test('a height close to an asymptote, or on a large scale, is still a height', (
   assert.deepEqual(values('\u221a(x^2 - 200000x + 9999999997)', 100000, 100010), ['[0, 9.8488578]']);
   assert.deepEqual(values('|x^2 - 200000x + 9999999997|', 100000, 100010), ['[0, 97]']);
 });
+
+// Expected heights worked out to 60 figures at the number a computer holds for each typed end. So close to the asymptote
+// a computer is itself a few parts in a hundred out, so they are compared to within 5 in a hundred.
+test('a root of a fraction, on a range that ends almost on its asymptote, still goes up as far as it does', () => {
+  const cases: readonly (readonly [string, number, number, number, number])[] = [
+    // The text, the range, the lowest height and the highest.
+    ['\u221a(1/(x^2 - 3))', 1.73205080756888, 2.732, 0.473310859131997, 10178793.0052357],
+    ['\u221a(1/(12 - x^2))', 0, 3.46410161513775, 0.288675134594813, 5576428.34149194],
+    ['\u221a(1/(x^2 - 12))', 3.46410161513776, 4.5, 0.348155311911396, 5089396.50261783],
+    ['\u221a(1/(x^2 - 17))', 4.12310562561767, 5.5, 0.274721127897378, 3516669.24791169],
+    ['\u221a(1/(20 - x^2))', 0, 4.47213595499957, 0.223606797749979, 3421093.41976778],
+  ];
+  for (const [text, from, to, lowest, highest] of cases) {
+    const [part, ...others] = valuesOnStretch(typed(text), {}, between(from, to));
+    assert.ok(part !== undefined && others.length === 0, text);
+    assertClose(part.from, lowest, 1e-9, text);
+    assertClose(part.to / highest, 1, 0.05, text);
+    assert.deepEqual([part.includesFrom, part.includesTo], [true, true], text);
+  }
+});
+
+test('a root of a fraction, on a range typed just past its asymptote, still goes up without limit', () => {
+  const [part, ...others] = valuesOnStretch(typed('\u221a(1/(x^2 - 3))'), {}, between(1.73205080756887, 2.5));
+  assert.ok(part !== undefined && others.length === 0);
+  assertClose(part.from, 0.554700196225229, 1e-9, 'lowest');
+  assert.deepEqual([part.to, part.includesFrom, part.includesTo], [Infinity, true, false]);
+});
+
+// Beside a repeated zero, multiplied out and large, the input of the root is all rounding noise, and smaller than its error.
+test('a root of a repeated zero, multiplied out with a large coefficient, still starts at exactly 0', () => {
+  const cases: readonly (readonly [string, number, number])[] = [
+    // The text, the top of the range and the highest height, worked out to 60 figures.
+    ['\u221a(10^14(x^3 - 3\u221a7x^2 + 21x - 7\u221a7))', 5.645751311064591, 51961524.227066],
+    ['\u221a(10^8(x^6 - 3027x^4 + 3054243x^2 - 1027243729))', 34.76476034853718, 28197036.9897082],
+  ];
+  for (const [text, to, highest] of cases) {
+    const [part, ...others] = valuesOnStretch(typed(text), {}, between(0, to));
+    assert.ok(part !== undefined && others.length === 0, text);
+    assert.deepEqual([part.from, part.includesFrom, part.includesTo], [0, true, true], text);
+    assertClose(part.to / highest, 1, 1e-6, text);
+  }
+});
