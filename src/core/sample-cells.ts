@@ -1,5 +1,5 @@
 // Cuts the window into square cells, small wherever a larger one cannot be trusted to show the curve (spec 2.6).
-import { firstIndex, isInsideWindow, isPositive, nameOf, pointAt, type Field, type Layer } from './sample-field.ts';
+import { firstIndex, isInsideWindow, isPositive, nameOf, pointAt, squareOf, type Field, type Layer } from './sample-field.ts';
 import { lineBetween, placesBesideMiddle } from './sample-lines.ts';
 import { isCrowded, pointOfMark, sideFinder, type Side, type SideFinder, type SideMark, type SidePlace } from './sample-sides.ts';
 import { TOLERANCE_PX } from './sample-trace.ts';
@@ -15,6 +15,8 @@ export interface Cells {
   /** Whether a cell has been cut into four. */
   readonly isCut: (cell: Cell) => boolean;
   readonly keyOf: (cell: Cell) => number;
+  /** The squares judged to be empty, and in which no cell has been cut or has a line since. */
+  readonly emptySquares: ReadonlySet<number>;
 }
 
 /** The work of looking at a cell, besides finding values. */
@@ -56,7 +58,7 @@ const crossingCount = ({ marks }: Side): number => (marks.length === 0 ? 0 : mar
 
 /** The first cells with a side that is crossed, or that may be crossed more often than its ends show, or that breaks. */
 function cellsToLookAt(field: Field): readonly Cell[] {
-  const { columns, rows, cellParts } = field;
+  const { columns, rows, cellParts, squares } = field;
   const isWanted = new Uint8Array(columns * rows);
   const isQuiet = ({ first }: Layer, start: number, step: number): boolean => {
     const [value, next] = [first[start] ?? NaN, first[start + step] ?? NaN];
@@ -70,6 +72,7 @@ function cellsToLookAt(field: Field): readonly Cell[] {
   };
   for (let row = 0; row <= rows; row += 1) {
     for (let column = 0; column <= columns; column += 1) {
+      if (squares?.empty.has(squareOf(squares, column, row)) === true) continue;
       const start = firstIndex(field, column, row);
       if (column < columns && !layers.every((layer) => isQuiet(layer, start, 1))) {
         mark(column, row);
@@ -210,7 +213,8 @@ function neighboursMissingSome(tree: CutTree, sideAt: SideFinder, cell: Cell): r
  * between the lines matters too, not only the lines.
  */
 export function cutIntoCells(field: Field, isForFill: boolean): Cells {
-  const { work, stepsPerPlace } = field;
+  const { work, stepsPerPlace, squares } = field;
+  const isForWaves = squares !== null;
   const sideAt = sideFinder(field);
   const tree = cutTree(field);
   const { keyOf, isCut } = tree;
@@ -219,6 +223,8 @@ export function cutIntoCells(field: Field, isForFill: boolean): Cells {
   /** The cells still to be looked at, by size, and those that something other than their outline has shown must be cut. */
   const waiting = new Map<number, Cell[]>([[field.cellParts, [...cellsToLookAt(field)]]]);
   const mustCut = new Set<number>();
+  const emptySquares = new Set(squares?.empty.keys());
+  let round = 1;
   /** The cells that will not be cut, whose lines are still to be worked out. isChecked: the line must be on the curve. */
   let undrawn: { readonly cell: Cell; readonly marks: readonly SideMark[]; readonly isChecked: boolean }[] = [];
 
@@ -235,9 +241,13 @@ export function cutIntoCells(field: Field, isForFill: boolean): Cells {
     mustCut.add(keyOf(cell));
     addWaiting(cell);
   };
+  const markNotEmpty = ({ across, up }: Cell): void => {
+    if (squares !== null) emptySquares.delete(squareOf(squares, Math.floor(across / field.cellParts), Math.floor(up / field.cellParts)));
+  };
   const cutUp = (cell: Cell): void => {
     if (isCut(cell)) return;
     tree.cut(cell);
+    markNotEmpty(cell);
     linesByCell.delete(keyOf(cell));
     quartersOf(cell).forEach(addWaiting);
     neighboursMissingSome(tree, sideAt, cell).forEach(cutLater);
@@ -256,13 +266,20 @@ export function cutIntoCells(field: Field, isForFill: boolean): Cells {
       if (size > 1 && (!isTrusted || !isEdgeKnown || (count !== 0 && count !== 2) || mustCut.has(keyOf(cell)))) untrusted.push({ cell, marks });
       else if (count > 0) undrawn.push({ cell, marks, isChecked: count === 2 && size > LARGEST_UNCHECKED_PARTS });
     }
-    // Every cell not cut has its line drawn in the end, and a cell that is cut becomes about three with a line.
-    const forDrawing = (undrawn.length + untrusted.length) * stepsPerLine;
-    const affordable = evenly(untrusted, (work.left - forDrawing) / (VALUES_PER_CUT * stepsPerPlace + 4 * STEPS_PER_CELL + 2 * stepsPerLine));
+    // Every cell not cut has its line drawn in the end, and a cell that is cut becomes about three with a line. Cells
+    // with nothing to draw need no work kept back, nor do those drawn in an earlier round.
+    const undrawnCount = undrawn.length + untrusted.filter(({ cell, marks }) => !isForWaves || (marks.some(isCrossing) && !linesByCell.has(keyOf(cell)))).length;
+    const forDrawing = undrawnCount * stepsPerLine;
+    const stepsPerCut = VALUES_PER_CUT * stepsPerPlace + 4 * STEPS_PER_CELL + 2 * stepsPerLine;
+    // Cut as small as they go, all along a line through them, these may cost more than there is. Then those the curve is
+    // known to cross come first, and the others get what that leaves.
+    const isShort = isForWaves && round === 1 && untrusted.length * size * stepsPerCut > work.left - forDrawing;
+    const first = isShort ? untrusted.filter(({ cell, marks }) => mustCut.has(keyOf(cell)) || marks.some(isCrossing)) : untrusted;
+    const affordable = evenly(first, (work.left - forDrawing) / stepsPerCut);
     for (const kept of untrusted) {
       if (affordable.has(kept)) cutUp(kept.cell);
       else {
-        undrawn.push({ ...kept, isChecked: false });
+        if (!isForWaves || kept.marks.some(isCrossing)) undrawn.push({ ...kept, isChecked: false });
         postponed.push(kept.cell);
       }
     }
@@ -277,6 +294,7 @@ export function cutIntoCells(field: Field, isForFill: boolean): Cells {
       if (isCut(cell)) continue;
       const lines = linesAsTheyAre(field, cell, marks);
       if (lines.length === 0) continue;
+      markNotEmpty(cell);
       const [start, end] = lines[0] ?? [];
       const line = isChecked && work.left > 0 && start !== undefined && end !== undefined ? lineBetween(field, start, end) : [];
       if (line === null) cutLater(cell);
@@ -284,13 +302,14 @@ export function cutIntoCells(field: Field, isForFill: boolean): Cells {
     }
   };
 
-  // Drawing often takes less than was kept back for it, so then the cells there was no work for are tried again.
-  for (let cutCount = 1; cutCount > 0; postponed.splice(0).forEach(addWaiting)) {
+  // Drawing often takes less than was kept back for it, so then the cells there was no work for are tried again: always
+  // after the first drawing, and after that for as long as some are cut. A cell can only be cut so small, so it ends.
+  for (let cutCount = 0; round === 1 || cutCount > 0 || (isForWaves && round === 2); postponed.splice(0).forEach(addWaiting), round += 1) {
     cutCount = 0;
     while (waiting.size > 0 || undrawn.length > 0) {
       if (waiting.size > 0) cutCount += cutSize(Math.max(...waiting.keys()));
       else drawLines();
     }
   }
-  return { sideAt, linesByCell, isCut, keyOf };
+  return { sideAt, linesByCell, isCut, keyOf, emptySquares };
 }
