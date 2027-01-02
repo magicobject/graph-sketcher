@@ -19,6 +19,9 @@ const DOMAIN_ENDS: Readonly<Partial<Record<FunctionName, readonly DomainEnd[]>>>
   asin: [-1, 1], acos: [-1, 1], asec: [-1, 1], acosec: [-1, 1], acosh: [1], asech: [1],
 };
 
+/** How far to each side of a place, for the size of x, the input is read to see how big it usually is there. */
+const BESIDE_PLACE = 1e-6;
+
 const exactly = (end: DomainEnd): Expr =>
   (end === -1 ? { kind: 'negate', operand: { kind: 'number', value: 1 } } : { kind: 'number', value: end });
 
@@ -28,11 +31,24 @@ function heightIn(read: Reader, place: Place): Height | null {
   return gap === null ? { value, error } : null;
 }
 
+/**
+ * The size of the input a little to each side of the place, and at least 1. Almost on an asymptote, as 1/(x^2 - 3) is beside
+ * \u221a3, the error in the input can be bigger than the input itself: it is then no reason to call the input 0.
+ */
+function usualSizeNear(read: Reader, { x, xError }: Place): number {
+  const step = BESIDE_PLACE * Math.max(1, Math.abs(x));
+  const heights = [x - step, x + step].map((besideX) => heightIn(read, { x: besideX, xError }));
+  return Math.max(1, ...heights.map((height) => (height === null ? 0 : Math.abs(height.value))));
+}
+
 /** The expression with the input of every root, power and inverse function that is at the end of its domain put exactly there. */
 function withExactDomainEnds(expr: Expr, variable: VariableName, place: Place): Expr {
   const exactInput = (input: Expr, ends: readonly DomainEnd[]): Expr => {
-    const height = heightIn(readerOf(input, variable, false), place);
-    const end = ends.find((candidate) => height !== null && Math.abs(height.value - candidate) <= height.error);
+    const read = readerOf(input, variable, false);
+    const height = heightIn(read, place);
+    if (height === null) return input;
+    const furthestFromEnd = Math.min(height.error, usualSizeNear(read, place));
+    const end = ends.find((candidate) => Math.abs(height.value - candidate) <= furthestFromEnd);
     return end === undefined ? input : exactly(end);
   };
   // From the inside out: in \u221a(1 - \u221a(5 - x^2)) the inner root must be exactly 0 first.
