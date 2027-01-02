@@ -462,3 +462,18 @@ test('a root of a fraction, on a range typed just past its asymptote, still goes
   assertClose(part.from, 0.554700196225229, 1e-9, 'lowest');
   assert.deepEqual([part.to, part.includesFrom, part.includesTo], [Infinity, true, false]);
 });
+
+// Beside a repeated zero, multiplied out and large, the input of the root is all rounding noise, and smaller than its error.
+test('a root of a repeated zero, multiplied out with a large coefficient, still starts at exactly 0', () => {
+  const cases: readonly (readonly [string, number, number])[] = [
+    // The text, the top of the range and the highest height, worked out to 60 figures.
+    ['\u221a(10^14(x^3 - 3\u221a7x^2 + 21x - 7\u221a7))', 5.645751311064591, 51961524.227066],
+    ['\u221a(10^8(x^6 - 3027x^4 + 3054243x^2 - 1027243729))', 34.76476034853718, 28197036.9897082],
+  ];
+  for (const [text, to, highest] of cases) {
+    const [part, ...others] = valuesOnStretch(typed(text), {}, between(0, to));
+    assert.ok(part !== undefined && others.length === 0, text);
+    assert.deepEqual([part.from, part.includesFrom, part.includesTo], [0, true, true], text);
+    assertClose(part.to / highest, 1, 1e-6, text);
+  }
+});
